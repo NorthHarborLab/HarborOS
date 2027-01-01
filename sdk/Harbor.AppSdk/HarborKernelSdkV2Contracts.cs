@@ -339,6 +339,7 @@ public sealed record HarborSdkAiCliCompleteResponse(
 /// <param name="SystemInstructions">可选洁净室模式系统指令覆写文本</param>
 /// <param name="McpSignedTicket">洁净室模式下可选挂载的单轮受限 MCP 签名票据</param>
 /// <param name="McpServerName">洁净室模式下可选注册的受控 MCP 服务名</param>
+/// <param name="ControlId">前台工作区 Codex 单轮随机标识, 缺省关闭交互</param>
 public sealed record HarborSdkAiCliTurnRequest(
     string Engine,
     string Prompt,
@@ -352,7 +353,31 @@ public sealed record HarborSdkAiCliTurnRequest(
     string? TaskId = null,
     string? SystemInstructions = null,
     string? McpSignedTicket = null,
-    string? McpServerName = null);
+    string? McpServerName = null,
+    string? ControlId = null);
+
+/// <summary>
+/// 限定工作区中的交互操作, 不允许调用方指定任意 RPC 方法或路径
+/// </summary>
+/// <param name="WorkspaceId">当前账号的共享工作区编号</param>
+/// <param name="Action">控制动作或原生历史查询类型</param>
+/// <param name="ControlId">运行轮次的随机标识</param>
+/// <param name="RequestId">单次审批或回答标识</param>
+/// <param name="Text">追加指令或原生历史游标</param>
+/// <param name="Answers">按问题顺序排列的答案</param>
+/// <param name="ThreadId">原生线程编号</param>
+/// <param name="Revision">原生历史预览版本</param>
+/// <param name="ThroughTurnId">分叉保留的最后一个轮次编号</param>
+public sealed record HarborSdkCodexRequest(
+    string WorkspaceId, string Action, string? ControlId = null, string? RequestId = null,
+    string? Text = null, string[][]? Answers = null, string? ThreadId = null,
+    string? Revision = null, string? ThroughTurnId = null);
+
+/// <summary>
+/// 返回已过滤的交互确认, 历史预览或工具目录
+/// </summary>
+/// <param name="Data">对应操作的结构化结果</param>
+public sealed record HarborSdkCodexResponse(System.Text.Json.Nodes.JsonObject Data);
 
 /// <summary>
 /// 描述内核统一流式 CLI 轮次推送的归一化事件帧

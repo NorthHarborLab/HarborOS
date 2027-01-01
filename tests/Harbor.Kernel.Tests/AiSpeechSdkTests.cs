@@ -335,10 +335,10 @@ public sealed class AiSpeechSdkTests : IDisposable
     }
 
  /// <summary>
- /// 验证内核 SDK ChatBody 按模型 metadata_json 自动切换 max_completion_tokens 与默认 max_tokens
+ /// 验证内核 SDK ChatPolicy 按模型 metadata_json 自动切换 max_completion_tokens 与默认 max_tokens
  /// </summary>
     [Fact]
-    public void ChatBody_HonorsMaxCompletionTokensFromModelMetadata()
+    public void ChatPolicy_HonorsMaxCompletionTokensFromModelMetadata()
     {
         var paramName = KernelSdkSocketHost.ResolveMaxOutputTokenParam(
             """{"capabilities":"Text","maxOutputTokenParameter":"max_completion_tokens"}""");
@@ -346,14 +346,14 @@ public sealed class AiSpeechSdkTests : IDisposable
         Assert.Equal("max_tokens", KernelSdkSocketHost.ResolveMaxOutputTokenParam("""{"capabilities":"Text"}"""));
 
         var req = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 1024);
-        var modernBody = KernelSdkSocketHost.ChatBody("gpt-6.3-astra", req, streaming: true, policyMaxOutputTokens: 512, paramName);
+        var modernBody = KernelSdkSocketHost.ChatPolicy("gpt-6.3-astra", req, streaming: true, policyMaxOutputTokens: 512, paramName);
         Assert.Equal(512, modernBody["max_completion_tokens"]!.GetValue<int>());
         Assert.Null(modernBody["max_tokens"]);
         Assert.False(modernBody.ContainsKey("temperature"));
-        var explicitTemperature = KernelSdkSocketHost.ChatBody("custom", req with { Temperature = 0.55 }, streaming: false);
+        var explicitTemperature = KernelSdkSocketHost.ChatPolicy("custom", req with { Temperature = 0.55 }, streaming: false);
         Assert.Equal(0.55, explicitTemperature["temperature"]!.GetValue<double>());
 
-        var legacyBody = KernelSdkSocketHost.ChatBody("gpt-4o", req, streaming: false, policyMaxOutputTokens: 512);
+        var legacyBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", req, streaming: false, policyMaxOutputTokens: 512);
         Assert.Equal(512, legacyBody["max_tokens"]!.GetValue<int>());
         Assert.Null(legacyBody["max_completion_tokens"]);
         Assert.False(legacyBody.ContainsKey("temperature"));

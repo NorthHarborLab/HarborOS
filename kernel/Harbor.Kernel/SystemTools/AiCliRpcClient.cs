@@ -53,6 +53,11 @@ internal sealed class AiCliRpcClient : IAsyncDisposable
     private readonly Task _readerTask;
 
     /// <summary>
+    /// 当 CLI 退出或读流断开时完成, 防止在启动成功后无限等待终态
+    /// </summary>
+    internal Task Completion => _readerTask;
+
+    /// <summary>
     /// 递增的 JSON-RPC 请求序号
     /// </summary>
     private long _nextId;

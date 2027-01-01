@@ -504,17 +504,17 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         await using var _a = aiDb;
         using var _au = audit;
 
-        // 1. 验证 ChatBody 的 max_tokens 转发与策略夹紧
+        // 1. 验证 ChatPolicy 的 max_tokens 转发与策略夹紧
         var reqWithLargeMax = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 4096);
-        var clampedBody = KernelSdkSocketHost.ChatBody("gpt-4o", reqWithLargeMax, streaming: false, policyMaxOutputTokens: 512);
+        var clampedBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithLargeMax, streaming: false, policyMaxOutputTokens: 512);
         Assert.Equal(512, clampedBody["max_tokens"]!.GetValue<int>());
 
         var reqWithSmallMax = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 256);
-        var preservedBody = KernelSdkSocketHost.ChatBody("gpt-4o", reqWithSmallMax, streaming: false, policyMaxOutputTokens: 512);
+        var preservedBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithSmallMax, streaming: false, policyMaxOutputTokens: 512);
         Assert.Equal(256, preservedBody["max_tokens"]!.GetValue<int>());
 
         var reqWithoutMax = new HarborSdkAiChatRequest(Prompt: "hello");
-        var policyDefaultBody = KernelSdkSocketHost.ChatBody("gpt-4o", reqWithoutMax, streaming: false, policyMaxOutputTokens: 768);
+        var policyDefaultBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithoutMax, streaming: false, policyMaxOutputTokens: 768);
         Assert.Equal(768, policyDefaultBody["max_tokens"]!.GetValue<int>());
 
         // 2. 启动独立 KernelSdkSocketHost 并在无嵌入模型时验证显式 503 embedding_model_not_configured
@@ -661,12 +661,20 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
     [Fact]
     public async Task EmbeddingsReserveBeforeDispatchAndReconcileOnRestart()
     {
-        var (opts, core, secrets, ops, ai, audit, vault) = await CreateMigratedStoresAsync("metered");
-        using var coreStore = core;
-        using var secretStore = secrets;
-        using var operations = ops;
-        using var ledger = ai;
-        using var auditStore = audit;
+        await using var app = await KernelApplication.BuildInitializedAsync([], o =>
+        {
+            o.DataDirectory = Path.Combine(_tempDir, "metered");
+            o.AutoSyncLinuxUsersOnStartup = false;
+        }, bindKestrelPorts: false);
+        var services = app.Services;
+        var opts = services.GetRequiredService<KernelOptions>();
+        var core = services.GetRequiredService<SqliteDatabase>();
+        var ops = services.GetRequiredKeyedService<SqliteDatabase>("Ops");
+        var ai = services.GetRequiredKeyedService<SqliteDatabase>("Ai");
+        var audit = services.GetRequiredService<RollingAuditStore>();
+        var vault = services.GetRequiredService<SecretVaultService>();
+        var supervisor = services.GetRequiredService<AppProcessSupervisor>();
+        await AiRuntimeFixture.InstallAsync(services);
         await core.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
             VALUES('meter','Meter','1',1,1,'test','{}',1,1);
@@ -698,7 +706,6 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 : """{"data":[{"index":0,"embedding":[0,0]}],"usage":{"prompt_tokens":1}}""";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply, Encoding.UTF8, "application/json") };
         }));
-        await using var supervisor = new AppProcessSupervisor(opts, core, NullLogger<AppProcessSupervisor>.Instance);
         await using var host = new KernelSdkSocketHost(opts, supervisor, core, ops, ai, vault, http, audit,
             NullLogger<KernelSdkSocketHost>.Instance);
         await supervisor.WithCallerAsync("meter", new HarborCallerIdentity(88, "owner", 1000, false, false, "test"), async actor =>

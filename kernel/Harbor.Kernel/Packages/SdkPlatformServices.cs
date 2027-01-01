@@ -1110,6 +1110,17 @@ public sealed partial class KernelSdkSocketHost
             resolvedWorkspaceRoot = workspace.RootPath;
         }
 
+        SystemTools.AiCliService.ControlKey? control = null;
+        if (input.ControlId is { } controlId)
+        {
+            if (hasDelegatedHeader || billingTask is not null || prepared.Engine != "codex" ||
+                resolvedWorkspaceRoot is null || !Guid.TryParseExact(controlId, "N", out _))
+            {
+                return Error(ctx, 403, "capability_denied");
+            }
+            control = new(identity.AppId, caller.AccountId, input.WorkspaceId!.Trim(), resolvedWorkspaceRoot, controlId);
+        }
+
         string? cleanroomMcpTicket = null;
         var mcpBinding = McpBinding(ctx, identity);
         if (prepared.ExecutionMode == "cleanroom" && !string.IsNullOrWhiteSpace(input.McpSignedTicket))
@@ -1221,7 +1232,7 @@ public sealed partial class KernelSdkSocketHost
                     await ctx.Response.Body.FlushAsync(token).ConfigureAwait(false);
                 },
                 ct,
-                cleanroomMcpFactory).ConfigureAwait(false);
+                cleanroomMcpFactory, control).ConfigureAwait(false);
             return Results.Empty;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1294,10 +1305,15 @@ public sealed partial class KernelSdkSocketHost
 
         var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionsRequest).ConfigureAwait(false);
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+            (input.Kind == "mcp" && !await HasCapabilityAsync(identity.AppId, "mcp.invoke", ctx.RequestAborted)))
+        {
+            return Error(ctx, 403, "capability_denied");
+        }
         var result = await aiCli.ListExtensionsAsync(
-            caller?.AccountId ?? 0,
-            caller?.LinuxUid,
-            caller?.SudoActive == true,
+            caller.AccountId,
+            caller.LinuxUid,
+            caller.SudoActive == true,
             input.Engine,
             input.Kind,
             input.WorkingDirectory,
@@ -1338,10 +1354,15 @@ public sealed partial class KernelSdkSocketHost
 
         var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionChangeRequest).ConfigureAwait(false);
         var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+            (input.Kind == "mcp" && !await HasCapabilityAsync(identity.AppId, "mcp.invoke", ctx.RequestAborted)))
+        {
+            return Error(ctx, 403, "capability_denied");
+        }
         var result = await aiCli.ChangeExtensionAsync(
-            caller?.AccountId ?? 0,
-            caller?.LinuxUid,
-            caller?.SudoActive == true,
+            caller.AccountId,
+            caller.LinuxUid,
+            caller.SudoActive == true,
             input.Engine,
             input.Kind,
             new Harbor.Kernel.Contracts.AiCliExtensionChangeRequest(input.Name, input.Enabled, input.ReviewId),

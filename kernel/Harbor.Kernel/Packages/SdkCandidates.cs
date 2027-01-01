@@ -152,7 +152,7 @@ public sealed partial class KernelSdkSocketHost
                 {
                     if (approvals.FirstOrDefault(a => a.Key == target.Channel.Key) is { } approved)
                     {
-                        scoped.Add(approved.Key, new OnlineDecisionAdapter(target, approved.MaximumUsd, externalHttp, secretVault));
+                        scoped.Add(approved.Key, new OnlineDecisionAdapter(target, approved.MaximumUsd, externalHttp, secretVault, supervisor));
                     }
                 }
                 adapters = scoped;

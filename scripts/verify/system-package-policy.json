@@ -20,6 +20,16 @@
     "aptDependencies": null,
     "headless": false
   },
+  "ai-runtime": {
+    "capabilities": [],
+    "backend": {
+      "entrypoint": "harbor-ai-runtime",
+      "headless": true,
+      "lifecycle": "daemon"
+    },
+    "aptDependencies": null,
+    "headless": true
+  },
   "ai-settings": {
     "capabilities": [
       "ai.settings/read",

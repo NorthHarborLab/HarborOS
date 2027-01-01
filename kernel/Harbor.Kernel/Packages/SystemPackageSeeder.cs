@@ -119,7 +119,16 @@ public sealed class SystemPackageSeeder
 
         string? bestPath = null;
         HarborPackageManifest? bestManifest = null;
-        foreach (var path in Directory.EnumerateFiles(systemPackagesDirectory, "*.hpkg").Order(StringComparer.Ordinal))
+        IEnumerable<string> paths = Directory.EnumerateFiles(systemPackagesDirectory, "*.hpkg").Order(StringComparer.Ordinal);
+        var manual = Path.Combine(systemPackagesDirectory, "manual");
+        var baseline = Path.Combine(manual, "ai-runtime.hpkg");
+        if (appId == AppProcessSupervisor.RuntimeId && Directory.Exists(manual) &&
+            new DirectoryInfo(manual).LinkTarget is null && File.Exists(baseline))
+        {
+            // 手动激活的工厂归档只用于身份检查和出厂回退, 不参与启动播种
+            paths = paths.Append(baseline);
+        }
+        foreach (var path in paths)
         {
             var name = Path.GetFileName(path);
             if (!HpkgPackageInstaller.ValidPackageName(name) || File.ResolveLinkTarget(path, false) is not null)
@@ -243,6 +252,14 @@ public sealed class SystemPackageSeeder
                 await using var fs = File.OpenRead(path);
                 await _installer.InstallSystemSeedAsync(fs, ct).ConfigureAwait(false);
                 installedCount++;
+                continue;
+            }
+
+            // 禁止将旧版本系统中同名的普通软件直接提升为受信运行时
+            if (manifest.Id == AppProcessSupervisor.RuntimeId && !existing.IsSystem)
+            {
+                rejected.Add(Path.GetFileName(path));
+                _logger.LogWarning("Reserved AI runtime id already used by a non-system package");
                 continue;
             }
 

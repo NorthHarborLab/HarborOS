@@ -30,7 +30,8 @@ export function useSessionSync(
   let stream: string | undefined;
   let channel: BroadcastChannel | undefined;
   let scheduled: ReturnType<typeof setTimeout> | undefined;
-  let polling: ReturnType<typeof setInterval> | undefined;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
   let epoch = 0;
   let serial = 0;
   let applied = 0;
@@ -49,8 +50,9 @@ export function useSessionSync(
   }
 
   function stop() {
-    clearInterval(polling);
-    polling = undefined;
+    clearTimeout(reconnect);
+    reconnect = undefined;
+    failures = 0;
     const previous = stream;
     stream = undefined;
     if (previous) void api.stopSessionStream(previous).catch(() => undefined);
@@ -78,13 +80,25 @@ export function useSessionSync(
     }
   }
 
+  // 断流后按退避时间重新订阅, 健康流不发起周期性查询。
+  function retry(id: string) {
+    const version = epoch;
+    if (!current(id, version) || reconnect !== undefined || failures >= 5) return;
+    reconnect = setTimeout(
+      () => {
+        reconnect = undefined;
+        if (current(id, version)) void pull(id);
+      },
+      500 * 2 ** failures++,
+    );
+  }
+
   function follow(id: string) {
-    if (polling !== undefined || !current(id, epoch)) return;
-    // 先占用订阅槽。SSE 可能早于 streamSession 回包到达，异常结束只保留增量轮询。
+    if (stream || reconnect !== undefined || !current(id, epoch)) return;
+    // 先占用订阅槽。SSE 可能早于 streamSession 回包到达。
     const version = epoch;
     const key = `stream-${id}-${Date.now()}-${++serial}`;
     stream = key;
-    polling = setInterval(() => void pull(id), 2600);
     void api
       .streamSession(id, state.cursor.value, key)
       .then(({ streamId }) => {
@@ -95,6 +109,7 @@ export function useSessionSync(
         if (stream !== key) return;
         stream = undefined;
         reject(id, version, error);
+        retry(id);
       });
   }
 
@@ -144,7 +159,8 @@ export function useSessionSync(
     if (!session || !current(id, epoch) || !stream || message.streamId !== stream) return;
     if (message.type !== "event") {
       stream = undefined;
-      void pull(id);
+      if (message.type === "error") retry(id);
+      else void pull(id);
       return;
     }
     if (
@@ -157,6 +173,7 @@ export function useSessionSync(
       schedule();
       return;
     }
+    failures = 0;
     state.receive([entry]);
     state.update({
       ...session,

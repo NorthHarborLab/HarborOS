@@ -206,7 +206,14 @@ public sealed partial class AppProcessSupervisor
     /// <returns>处理结果</returns>
     internal IDisposable PauseDaemon(string appId)
     {
-        paused[appId] = 1;
+        lock (registry)
+        {
+            if (appId == RuntimeId && (runtimeCalls > 0 || paused.ContainsKey(appId)))
+            {
+                throw new HpkgInstallException(409, "ai_runtime_busy", "AI runtime is processing requests");
+            }
+            paused[appId] = 1;
+        }
         return new PauseScope(() =>
         {
             // 计划内的停机不应让新版本继承上一实例的崩溃退避

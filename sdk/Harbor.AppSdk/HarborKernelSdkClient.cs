@@ -1123,6 +1123,17 @@ public sealed class HarborKernelSdkClient : IHarborKernelSdkClient, IDisposable
             executionSeconds: 100);
 
     /// <summary>
+    /// 在当前前台身份下操作已授权工作区内的 Codex 会话
+    /// </summary>
+    /// <param name="request">受限操作和目标标识</param>
+    /// <param name="ct">调用取消信号</param>
+    /// <returns>已过滤的操作结果</returns>
+    public Task<HarborSdkCodexResponse> ControlCodexAsync(HarborSdkCodexRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/sdk/v1/ai/cli/codex",
+            JsonBody(request, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest),
+            HarborAppSdkJsonContext.Default.HarborSdkCodexResponse, ct, executionSeconds: 60);
+
+    /// <summary>
     /// 在当前调用身份上下文内与内核建立流式 CLI 会话 SSE 连接并返回可后台消费的流对象
     /// </summary>
     /// <param name="request">流式 CLI 轮次请求</param>

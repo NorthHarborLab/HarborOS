@@ -58,6 +58,9 @@
 - [0051 主脑记忆与只读流程复用](0051-mind-memory.md)
 - [0052 主脑受控执行与离线传承](0052-mind-local-workflows.md)
 - [0053 主脑成长、资料整理和提醒审批](0053-mind-evolution.md)
+- [0054 工作区 Codex 双向交互](0054-codex-interactions.md)
+- [0055 独立的 Harbor AI Runtime 系统服务](0055-ai-runtime.md)
+- [0056 引擎适配、手动激活与本机配置同步](0056-runtime-engine-adapters.md)
 
 ## 新建记录
 

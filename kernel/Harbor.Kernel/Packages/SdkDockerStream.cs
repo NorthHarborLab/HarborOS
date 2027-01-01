@@ -36,6 +36,7 @@ public sealed partial class KernelSdkSocketHost
         routes.MapGet("/ai/cli-engines", Handle("ai.invoke", ListAiCliEnginesAsync));
         routes.MapPost("/ai/cli/discover", Handle("ai.invoke", DiscoverAiCliEngineAsync));
         routes.MapPost("/ai/cli/complete", Handle("ai.invoke", CompleteAiCliTextAsync));
+        routes.MapPost("/ai/cli/codex", Handle("ai.invoke", CodexControlAsync));
         routes.MapPost("/ai/cli/turns/stream", Handle("ai.invoke", StreamAiCliTurnAsync));
         routes.MapPost("/ai/cli/extensions/list", Handle("ai.invoke", ListAiCliExtensionsAsync));
         routes.MapPost("/ai/cli/extensions/change", Handle("ai.invoke", ChangeAiCliExtensionAsync));

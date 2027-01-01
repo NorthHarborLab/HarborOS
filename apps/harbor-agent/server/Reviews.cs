@@ -122,6 +122,42 @@ internal sealed partial class Agent
         var args = input["args"]?.AsArray() ?? throw new ArgumentException();
         switch (operation)
         {
+            case "pinProject":
+                var root = await Resolve(args[0]!.GetValue<string>());
+                return db.Atomic(() =>
+                {
+                    var project = Project(root);
+                    Check(project.Num("version") == args[1]!.GetValue<int>() && db.Find(owner, "worktree", root.Id) is null);
+                    project["pinned"] = args[2]!.GetValue<bool>();
+                    project["version"] = project.Num("version") + 1;
+                    return db.Save(owner, "project", root.Id, project);
+                });
+            case "archivedHistory":
+                return (await sdk.ControlCodexAsync(new(args[0]!.GetValue<string>(), "archived",
+                    Text: args.Count > 1 ? args[1]?.ToString() : null), ct)).Data;
+            case "archiveHistory":
+                var workspaceId = args[0]!.GetValue<string>();
+                var change = args[1]!.AsObject();
+                var thread = change.Need("externalId");
+                Check(!db.List(owner, "session").Any(s => s.Str("workspaceId") == workspaceId &&
+                    s.Str("externalSessionId") == thread && s.Str("status") is "running" or "waiting-approval"));
+                return (await sdk.ControlCodexAsync(new(workspaceId, change.Flag("archived") ? "archive" : "unarchive",
+                    ThreadId: thread, Revision: change.Need("revision")), ct)).Data;
+            case "compactSession":
+                var target = Get("session", args[0]!.GetValue<string>());
+                Check(target.Str("engine") == "codex" && target["externalSessionId"] is not null);
+                return await Submit(target.Need("id"), new JsonObject
+                {
+                    ["prompt"] = "/compact", ["clientRequestId"] = args[1]!.GetValue<string>(),
+                    ["expectedSequence"] = args[2]!.GetValue<int>()
+                });
+            case "steerTurn" or "answerInput" or "approveAction":
+                return await ControlTurn(operation, args);
+            case "nativeHistory" or "previewHistory" or "connectHistory":
+                return await History(operation, args);
+            case "mcpTools":
+                var catalog = await sdk.ControlCodexAsync(new(args[0]!.GetValue<string>(), "tools"), ct);
+                return catalog.Data["items"]!;
             case "extensions":
             {
                 var wsId = args[0]?.ToString() ?? string.Empty;
@@ -142,6 +178,7 @@ internal sealed partial class Agent
                 var result = await sdk.ListAiCliExtensionsAsync(new(engine, kind, rootPath), ct);
                 return new JsonObject
                 {
+                    ["workspaceId"] = wsId,
                     ["engine"] = result.Engine,
                     ["kind"] = result.Kind,
                     ["items"] = new JsonArray(result.Items.Select(item => (JsonNode)new JsonObject
@@ -161,6 +198,7 @@ internal sealed partial class Agent
                 var name = args[3]?.ToString() ?? string.Empty;
                 var enabled = args[4]?.GetValue<bool>() ?? false;
                 var reviewId = args.Count > 5 ? args[5]?.ToString() : null;
+                await Resolve(args[0]!.GetValue<string>());
                 var result = await sdk.ChangeAiCliExtensionAsync(new(engine, kind, name, enabled, reviewId), ct);
                 return new JsonObject
                 {
@@ -204,8 +242,9 @@ internal sealed partial class Agent
                     return s;
                 }).Where(s => query.Str("scope") switch
                 {
-                    "active" => s.Str("status") == "running" || s.Num("queued") > 0,
+                    "active" => s.Str("status") is "running" or "waiting-approval" || s.Num("queued") > 0,
                     "running" => s.Str("status") == "running",
+                    "approval" => s.Str("status") == "waiting-approval",
                     "queue" => s.Num("queued") > 0,
                     "complete" => s.Str("status") is "completed" or "failed" or "interrupted",
                     _ => false
@@ -213,15 +252,48 @@ internal sealed partial class Agent
                 var size = Math.Clamp(query.Num("pageSize", 20), 1, 100);
                 return new JsonObject { ["total"] = tasks.Count, ["items"] = new JsonArray(tasks.Skip((query.Num("page", 1) - 1) * size).Take(size).ToArray()) };
             case "searchMessages":
-                var matches = new List<JsonObject>();
-                foreach (var session in db.List(owner, "session").Where(s => s.Str("workspaceId") == args[0]!.ToString()))
+                var workspace = await Resolve(args[0]!.GetValue<string>());
+                var term = args[1]!.GetValue<string>().Trim();
+                if (term.Length is 0 or > 256)
                 {
-                    foreach (var e in db.Events(owner, session.Need("id"), 0).Where(e => e.Str("content").Contains(args[1]!.ToString(), StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException();
+                }
+                var before = args.Count > 2 ? args[2]?.ToString() : null;
+                var sessions = db.List(owner, "session").Where(s => s.Str("workspaceId") == workspace.Id).ToList();
+                var start = string.IsNullOrEmpty(before) ? 0 : sessions.FindIndex(s => s.Str("id") == before) + 1;
+                Check(string.IsNullOrEmpty(before) || start > 0);
+                var matches = new JsonArray();
+                var index = start;
+                for (; index < sessions.Count && matches.Count < 30; index++)
+                {
+                    var sid = sessions[index].Need("id");
+                    var entries = db.Events(owner, sid, 0);
+                    for (var n = entries.Count - 1; n >= 0; n--)
                     {
-                        matches.Add(new JsonObject { ["sessionId"] = session.Str("id"), ["sequence"] = e.Num("sequence"), ["excerpt"] = e.Str("content") });
+                        var last = entries[n];
+                        var kind = last.Str("kind");
+                        if (kind is not ("user" or "assistant") && last["payload"]?.Str("type") != "dev.steer.requested")
+                        {
+                            continue;
+                        }
+                        var first = n;
+                        while (kind == "assistant" && first > 0 && entries[first - 1].Str("kind") == kind)
+                        {
+                            first--;
+                        }
+                        var text = string.Concat(entries.GetRange(first, n - first + 1).Select(e => e.Str("content")));
+                        n = first;
+                        var offset = text.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+                        if (offset >= 0)
+                        {
+                            var left = Math.Max(0, offset - 64);
+                            matches.Add((JsonNode)new JsonObject { ["sessionId"] = sid, ["sequence"] = entries[first].Num("sequence"),
+                                ["excerpt"] = text[left..Math.Min(text.Length, offset + term.Length + 64)] });
+                            break;
+                        }
                     }
                 }
-                return new JsonObject { ["items"] = new JsonArray(matches.ToArray()), ["beforeSessionId"] = null };
+                return new JsonObject { ["items"] = matches, ["beforeSessionId"] = index < sessions.Count ? sessions[index - 1].Str("id") : null };
             case "sessionGoal" when args[1]!.Str("action") == "snapshot":
                 var id = args[0]!.ToString();
                 return new JsonObject { ["sessionId"] = id, ["status"] = "empty", ["revision"] = 0, ["latestSequence"] = Get("session", id).Num("latestSequence") };

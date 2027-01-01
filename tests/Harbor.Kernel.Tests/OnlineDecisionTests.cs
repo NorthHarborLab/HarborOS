@@ -156,6 +156,7 @@ public sealed partial class M3PackageRuntimeTests
     {
         await server.StartAsync();
         await StartKernelAsync(tidalGate: new TidalExecutionGate(telemetryOverride: () => (5, 30)), upstream: server.Client);
+        await AiRuntimeFixture.InstallAsync(_app!.Services);
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         await SendJsonAsync("system/secrets", """
             {"secretKey":"decision-test","name":"key","category":"ai","description":"","allowedAppIds":[],"plaintext":"synthetic-value"}

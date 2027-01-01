@@ -182,11 +182,12 @@ describe("当前会话跨窗口同步", () => {
     const streamId = start.mock.calls[0]![2]!;
     sync.event({ sessionId: "1", streamId, type: "error" });
     await vi.advanceTimersByTimeAsync(5300);
-    expect(read).toHaveBeenCalledTimes(4);
-    expect(start).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls[1]![1]).toBe(1);
     scope.stop();
     await vi.advanceTimersByTimeAsync(6000);
-    expect(read).toHaveBeenCalledTimes(4);
+    expect(read).toHaveBeenCalledTimes(2);
   });
   it("旧会话或旧权限下的回包不能接流或覆盖新选择", async () => {
     const { scope, sync, session, allowed, read, start, cursor } = setup();

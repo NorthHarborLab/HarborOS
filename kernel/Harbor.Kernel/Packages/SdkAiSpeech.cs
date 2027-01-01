@@ -252,7 +252,7 @@ public sealed partial class KernelSdkSocketHost
                     watch.ElapsedMilliseconds),
                 KernelJsonContext.Default.HarborAiSpeechSynthesizeResponse);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or InvalidOperationException)
         {
             if (gate.InvocationId is { } failedId)
             {
@@ -418,7 +418,7 @@ public sealed partial class KernelSdkSocketHost
                     watch.ElapsedMilliseconds),
                 KernelJsonContext.Default.HarborAiAudioTranscriptionResponse);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or InvalidOperationException)
         {
             if (gate.InvocationId is { } failedId)
             {
@@ -673,14 +673,12 @@ public sealed partial class KernelSdkSocketHost
         AiBudgetGateResult gate,
         CancellationToken ct)
     {
-        var body = new JsonObject
+        var body = await supervisor.InvokeRuntimeAsync(new JsonObject
         {
-            ["model"] = route.UpstreamModel,
-            ["input"] = text,
-            ["voice"] = voiceId,
-            ["response_format"] = format,
-            ["speed"] = speedRatio,
-        };
+            ["operation"] = "speech", ["provider"] = "openai-compatible", ["text"] = text,
+            ["voice"] = voiceId, ["speed"] = speedRatio, ["format"] = format
+        }, null, ct);
+        body["model"] = route.UpstreamModel;
         using var response = await ModelRequest(
             route.BaseUrl.TrimEnd('/') + "/audio/speech",
             route.SecretKeyRef,
@@ -739,31 +737,12 @@ public sealed partial class KernelSdkSocketHost
         var appId = Harbor.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(rawSecret, "appId", "app_id") ?? "harbor";
 
         var endpoint = route.BaseUrl.TrimEnd('/') + "/api/v1/tts";
-        var payload = new JsonObject
+        var payload = await supervisor.InvokeRuntimeAsync(new JsonObject
         {
-            ["app"] = new JsonObject
-            {
-                ["appid"] = appId,
-                ["token"] = "access_token",
-                ["cluster"] = "volcano_tts",
-            },
-            ["user"] = new JsonObject
-            {
-                ["uid"] = "harbor-mind",
-            },
-            ["audio"] = new JsonObject
-            {
-                ["voice_type"] = voiceId,
-                ["encoding"] = format,
-                ["speed_ratio"] = speedRatio,
-            },
-            ["request"] = new JsonObject
-            {
-                ["reqid"] = Guid.NewGuid().ToString("N"),
-                ["text"] = text,
-                ["operation"] = "query",
-            },
-        };
+            ["operation"] = "speech", ["provider"] = "volcengine-speech", ["text"] = text,
+            ["voice"] = voiceId, ["speed"] = speedRatio, ["format"] = format
+        }, null, ct);
+        payload["app"]!["appid"] = appId;
 
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer;", token);
@@ -806,49 +785,52 @@ public sealed partial class KernelSdkSocketHost
         AiBudgetGateResult gate,
         CancellationToken ct)
     {
-        using var form = new MultipartFormDataContent();
-        var fileContent = new ByteArrayContent(audioBytes);
         var safeMime = string.IsNullOrWhiteSpace(mimeType) ? "audio/wav" : mimeType.Trim();
-        fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(safeMime);
-        var ext = safeMime.Contains("webm", StringComparison.OrdinalIgnoreCase)
-            ? "webm"
-            : safeMime.Contains("ogg", StringComparison.OrdinalIgnoreCase)
-                ? "ogg"
-                : "wav";
-        form.Add(fileContent, "file", $"speech.{ext}");
-        form.Add(new StringContent(route.UpstreamModel, Encoding.UTF8), "model");
-        if (!string.IsNullOrWhiteSpace(language))
+        var result = await supervisor.InvokeRuntimeAsync(new JsonObject
         {
-            form.Add(new StringContent(language.Trim(), Encoding.UTF8), "language");
-        }
+            ["operation"] = "transcription", ["mime"] = safeMime, ["language"] = language
+        }, async channel =>
+        {
+            var options = await channel.ReadAsync(ct);
+            var ext = options["extension"]?.ToString();
+            if (ext is not ("wav" or "webm" or "ogg"))
+            {
+                throw new InvalidDataException();
+            }
+            using var form = new MultipartFormDataContent();
+            var fileContent = new ByteArrayContent(audioBytes);
+            fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(safeMime);
+            form.Add(fileContent, "file", $"speech.{ext}");
+            form.Add(new StringContent(route.UpstreamModel, Encoding.UTF8), "model");
+            if (options["language"]?.ToString() is { Length: > 0 } locale)
+            {
+                form.Add(new StringContent(locale, Encoding.UTF8), "language");
+            }
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, route.BaseUrl.TrimEnd('/') + "/audio/transcriptions")
-        {
-            Content = form,
-        };
-        if (!string.IsNullOrWhiteSpace(route.SecretKeyRef))
-        {
-            var rawToken = await secretVault.TryResolveReferenceAsync(route.SecretKeyRef, null, ct).ConfigureAwait(false);
-            var token = Harbor.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(
-                rawToken,
-                "apiKey",
-                "api_key",
-                "token",
-                "value") ?? throw new InvalidDataException("Missing transcription credential");
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+            using var req = new HttpRequestMessage(HttpMethod.Post, route.BaseUrl.TrimEnd('/') + "/audio/transcriptions")
+            {
+                Content = form,
+            };
+            if (!string.IsNullOrWhiteSpace(route.SecretKeyRef))
+            {
+                var rawToken = await secretVault.TryResolveReferenceAsync(route.SecretKeyRef, null, ct).ConfigureAwait(false);
+                var token = Harbor.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(
+                    rawToken,
+                    "apiKey",
+                    "api_key",
+                    "token",
+                    "value") ?? throw new InvalidDataException("Missing transcription credential");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
 
-        await MarkDispatchedAsync(gate, ct).ConfigureAwait(false);
-        using var resp = await externalHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-        var json = await resp.Content.ReadFromJsonAsync(KernelJsonContext.Default.JsonObject, ct).ConfigureAwait(false);
-        var text = json?["text"]?.ToString()?.Trim();
-        if (string.IsNullOrEmpty(text))
-        {
-            throw new InvalidDataException("Empty transcription response");
-        }
-
-        return text;
+            await MarkDispatchedAsync(gate, ct).ConfigureAwait(false);
+            using var resp = await externalHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+            var json = await resp.Content.ReadFromJsonAsync(KernelJsonContext.Default.JsonObject, ct).ConfigureAwait(false);
+            await channel.SendAsync(new JsonObject { ["body"] = json }, ct);
+            return await channel.ResultAsync(ct);
+        }, ct);
+        return result["text"]!.ToString();
     }
 
  /// <summary>

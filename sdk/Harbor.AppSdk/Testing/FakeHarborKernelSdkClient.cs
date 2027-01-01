@@ -957,6 +957,19 @@ public sealed class FakeHarborKernelSdkClient : IHarborKernelSdkClient
     }
 
     /// <summary>
+    /// 在当前前台身份下操作已授权工作区内的 Codex 会话
+    /// </summary>
+    /// <param name="request">受限操作和目标标识</param>
+    /// <param name="ct">调用取消信号</param>
+    /// <returns>已过滤的操作结果</returns>
+    public Task<HarborSdkCodexResponse> ControlCodexAsync(HarborSdkCodexRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        RecordCall(nameof(ControlCodexAsync), request.Action);
+        return Task.FromResult(new HarborSdkCodexResponse(new JsonObject()));
+    }
+
+    /// <summary>
     /// 在内存桩中构造包含单轮完成 SSE 事件的流式 CLI 句柄
     /// </summary>
     /// <param name="request">流式 CLI 轮次请求</param>

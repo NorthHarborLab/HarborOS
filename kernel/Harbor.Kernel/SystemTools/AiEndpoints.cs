@@ -1,3 +1,4 @@
+using Harbor.AppSdk;
 using Harbor.Kernel.Contracts;
 using Harbor.Kernel.Packages;
 using Harbor.Kernel.SystemTools;
@@ -654,17 +655,15 @@ internal sealed partial class CoreApi
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
         }
 
-        request.Content = JsonContent.Create(input, KernelJsonContext.Default.UpstreamRequest);
-        using var response = await Client.SendAsync(request, Ct);
-        response.EnsureSuccessStatusCode();
-        var data = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.UpstreamResponse, Ct);
-        if (data?.Choices is not [{ Message.Content: { } reply }, ..] ||
-            data.Usage is not { PromptTokens: >= 0, CompletionTokens: >= 0 })
+        var chat = new HarborSdkAiChatRequest(Messages: input.Messages.Select(m => new HarborSdkAiMessage(m.Role, m.Content)).ToArray(),
+            Temperature: input.Temperature);
+        var policy = KernelSdkSocketHost.ChatPolicy(input.Model, chat, false);
+        var (reply, usage, _, _, _) = await Supervisor.ChatRuntimeAsync(chat, policy, body =>
         {
-            throw new InvalidDataException();
-        }
-
-        return (reply, data.Usage);
+            request.Content = JsonContent.Create(body, KernelJsonContext.Default.JsonObject);
+            return Client.SendAsync(request, Ct);
+        }, null, Ct, requireUsage: true);
+        return (reply, usage);
     }
 
     /// <summary>

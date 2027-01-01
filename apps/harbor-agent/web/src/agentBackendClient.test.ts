@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentClient as client, openPhotoResults } from "./agentBackendClient";
+import {
+  agentClient as client,
+  openPhotoResults,
+  pinProject,
+  archivedHistory,
+  archiveHistory,
+} from "./agentBackendClient";
 
 const api = vi.hoisted(() => ({
   request: vi.fn(),
@@ -42,6 +48,50 @@ describe("package transport", () => {
     ]);
     expect(api.request.mock.calls[0]![0].body.workspaceId).toBe("w");
     expect(api.request.mock.calls[1]![0].body.relativePath).toBe("a.txt");
+  });
+  it("keeps native history, project pins and live control scoped to their targets", async () => {
+    await pinProject("w", 2, true);
+    await archivedHistory("w", "next");
+    await archiveHistory("w", "thread", "version", false);
+    await client.devWorkbench.steerTurn("s", "4", "request", "note");
+    await client.devWorkbench.answerInput("s", "question", [["answer"]]);
+    await client.devWorkbench.approveAction("s", "a", false);
+    expect(api.request.mock.calls.map(([r]) => [r.path, r.body.args])).toEqual([
+      ["/workbench/pinProject", ["w", 2, true]],
+      ["/workbench/archivedHistory", ["w", "next"]],
+      [
+        "/workbench/archiveHistory",
+        ["w", { externalId: "thread", revision: "version", archived: false }],
+      ],
+      ["/workbench/steerTurn", ["s", "4", "request", "note"]],
+      ["/workbench/answerInput", ["s", "question", [["answer"]]]],
+      ["/workbench/approveAction", ["s", "a", false]],
+    ]);
+  });
+  it("passes only the issued review ID to the second MCP change request", async () => {
+    api.request
+      .mockResolvedValueOnce({ status: 200, bodyText: '{"reviewId":"once"}' })
+      .mockResolvedValueOnce({ status: 200, bodyText: '{"reviewId":null}' });
+    const review = await client.devWorkbench.changeExtension(
+      "w",
+      "codex",
+      "mcp",
+      "docs",
+      true,
+      null,
+    );
+    expect(review).toBe("once");
+    expect(
+      await client.devWorkbench.changeExtension("w", "codex", "mcp", "docs", true, review),
+    ).toBeNull();
+    expect(api.request.mock.calls[1]![0].body.args).toEqual([
+      "w",
+      "codex",
+      "mcp",
+      "docs",
+      true,
+      "once",
+    ]);
   });
   it("preserves version conflict details", async () => {
     api.request.mockResolvedValueOnce({

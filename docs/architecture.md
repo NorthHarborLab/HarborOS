@@ -26,6 +26,7 @@ flowchart LR
     P -->|"应用套接字"| App["应用后端"]
     App -->|"内核 SDK 套接字"| S["KernelSdkSocketHost"]
     S -->|"核验能力与服务清单"| P
+    P <-->|"专用 Unix 套接字"| R["Harbor AI Runtime"]
     K --> B["Harbor.HostBridge"]
     S --> B
     B -->|"宿主机套接字"| H["Harbor.HostAgent"]
@@ -36,6 +37,7 @@ flowchart LR
 - [桌面目录](../kernel/Harbor.Kernel/Core/DesktopEndpoints.cs)从 `installed_apps` 读取清单并按账号授权过滤。[白名单](../kernel/Harbor.Kernel/Core/SystemPackageWhitelist.cs)决定系统包保护范围，不应在 UI 复制一份权限目录。
 - [进程监管器](../kernel/Harbor.Kernel/Packages/AppProcessSupervisor.cs)负责应用实例与代理。应用调用 [SDK 网关](../kernel/Harbor.Kernel/Packages/KernelSdkSocketHost.cs)时，分别校验实例、能力和所需的用户或任务身份。跨应用 RPC 走[服务总线](../kernel/Harbor.Kernel/Packages/SdkAppServices.cs)，不得直连目标进程或读取其私有库。
 - [事件总线](../kernel/Harbor.Kernel/Packages/KernelEventBus.cs)负责持久化与重放。[MCP 网关](../kernel/Harbor.Kernel/Packages/McpTicketAndGateway.cs)使用静态工具表与任务票据。新增入口必须复用[授权与审计规则](security.md)。
+- [AI 运行时](../apps/system/ai-runtime/README.md) 将模型和编程协议与内核分离。内核保留实际调用身份、预算、密钥和进程执行。安装器与控制请求共享升级互斥机制。引擎适配与用户主动同步的范围见 [ADR 0055](adr/0055-ai-runtime.md) 和 [ADR 0056](adr/0056-runtime-engine-adapters.md)。
 
 ## 变更审阅
 

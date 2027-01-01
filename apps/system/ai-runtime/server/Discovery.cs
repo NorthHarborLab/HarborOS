@@ -1,0 +1,305 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Harbor.AppSdk;
+
+namespace Harbor.AiRuntime;
+
+/// <summary>
+/// 通过应用 SDK 数据契约返回引擎目录与订阅状态
+/// </summary>
+internal sealed partial class RuntimeSession
+{
+    /// <summary>
+    /// 查询工作区原生技能与模型列表
+    /// </summary>
+    /// <param name="command">执行器选择及已解析工作区</param>
+    /// <param name="discover">当前引擎的原生目录查询函数</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>可用于 SDK 的目录字段</returns>
+    private static async Task<JsonObject> DiscoverAsync(JsonObject command,
+        Func<string, string, CancellationToken, Task<HarborSdkAiCliCatalogResponse>> discover, CancellationToken ct)
+    {
+        var cwd = command["cwd"]!.ToString();
+        var captured = command["captured"]!.ToString();
+        var catalog = await discover(cwd, captured, ct);
+        return JsonSerializer.SerializeToNode(catalog, HarborAppSdkJsonContext.Default.HarborSdkAiCliCatalogResponse)!.AsObject();
+    }
+
+    /// <summary>
+    /// 读取 ACP 会话模型并收集异步命令通知
+    /// </summary>
+    /// <param name="cwd">工作目录</param>
+    /// <param name="captured">采样时间</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>会话目录</returns>
+    private async Task<HarborSdkAiCliCatalogResponse> DiscoverAgyAsync(string cwd, string captured, CancellationToken ct)
+    {
+        var discoveredCommands = new List<HarborSdkAiCliCommand>();
+        using var rpc = new AiCliRpcClient(this,
+            (frame, _) =>
+            {
+                if (frame.GetString("method") == "session/update")
+                {
+                    var update = frame.GetField("params").GetField("update");
+                    if (update.GetString("sessionUpdate") == "available_commands_update")
+                    {
+                        foreach (var cmd in update.GetItems("availableCommands"))
+                        {
+                            var name = cmd.GetString("name");
+                            if (!string.IsNullOrWhiteSpace(name))
+                            {
+                                lock (discoveredCommands)
+                                {
+                                    if (!discoveredCommands.Any(c => c.Name == name))
+                                    {
+                                        discoveredCommands.Add(new HarborSdkAiCliCommand(name, cmd.GetString("description") ?? name, cmd.GetField("input").GetString("hint"), "user"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return Task.CompletedTask;
+            },
+            ct);
+        _ = await rpc.RequestAsync("initialize", w =>
+        {
+            w.WriteStartObject();
+            w.WriteNumber("protocolVersion", 1);
+            w.WriteStartObject("clientCapabilities");
+            w.WriteEndObject();
+            w.WriteStartObject("clientInfo");
+            w.WriteString("name", "harbor-os");
+            w.WriteString("version", "1.0.0");
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }, ct).ConfigureAwait(false);
+
+        var session = await rpc.RequestAsync("session/new", w =>
+        {
+            w.WriteStartObject();
+            w.WriteString("cwd", cwd);
+            w.WriteStartArray("mcpServers");
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }, ct).ConfigureAwait(false);
+
+        var (models, modes) = AiCliParsers.ParseAgySession(session);
+        lock (discoveredCommands)
+        {
+            return new("agy", "acp", models.Length == 0 ? null : "antigravity", models.Length == 0, models,
+                modes, discoveredCommands.ToArray(), [], captured, false, []);
+        }
+    }
+
+    /// <summary>
+    /// 分页读取 Codex 模型, 可见技能与订阅状态
+    /// </summary>
+    /// <param name="cwd">工作目录</param>
+    /// <param name="captured">采样时间</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>会话目录</returns>
+    private async Task<HarborSdkAiCliCatalogResponse> DiscoverCodexAsync(string cwd, string captured, CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        var models = new List<HarborSdkAiCliModelOption>();
+        HarborSdkAiCliCommand[] commands = [];
+        HarborSdkAiCliQuotaWindow[] quotas = [];
+        string? accountType = null;
+        var loginRequired = false;
+
+        try
+        {
+            using var rpc = new AiCliRpcClient(this, null, ct);
+            await InitializeCodexAsync(rpc, ct).ConfigureAwait(false);
+
+            var accountResp = await rpc.RequestAsync("account/read", w =>
+            {
+                w.WriteStartObject();
+                w.WriteBoolean("refreshToken", false);
+                w.WriteEndObject();
+            }, ct).ConfigureAwait(false);
+            (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(accountResp);
+
+            if (!loginRequired)
+            {
+                string? cursor = null;
+                var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+                do
+                {
+                    var currentCursor = cursor;
+                    var page = await rpc.RequestAsync("model/list", w =>
+                    {
+                        w.WriteStartObject();
+                        if (currentCursor is not null)
+                        {
+                            w.WriteString("cursor", currentCursor);
+                        }
+
+                        w.WriteNumber("limit", 100);
+                        w.WriteBoolean("includeHidden", false);
+                        w.WriteEndObject();
+                    }, ct).ConfigureAwait(false);
+                    models.AddRange(AiCliParsers.ParseCodexModels(page));
+                    cursor = page.GetString("nextCursor");
+                }
+                while (cursor is not null && seenCursors.Count < 10 && seenCursors.Add(cursor));
+
+                try
+                {
+                    var skillsResp = await rpc.RequestAsync("skills/list", w =>
+                    {
+                        w.WriteStartObject();
+                        w.WriteStartArray("cwds");
+                        w.WriteStringValue(cwd);
+                        w.WriteEndArray();
+                        w.WriteEndObject();
+                    }, ct).ConfigureAwait(false);
+                    commands = AiCliParsers.ParseCodexSkills(skillsResp);
+                }
+                catch (InvalidOperationException)
+                {
+                    warnings.Add("Codex 未返回技能列表");
+                }
+
+                try
+                {
+                    var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w =>
+                    {
+                        w.WriteNullValue();
+                    }, ct).ConfigureAwait(false);
+                    quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
+                }
+                catch (InvalidOperationException)
+                {
+                    warnings.Add("未能读取 Codex 订阅额度");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException)
+        {
+            warnings.Add($"Codex app-server 探测未完成: {ex.Message}");
+        }
+
+        return new("codex", "app-server", accountType, loginRequired, models.ToArray(), ["plan", "accept-edits", "auto"],
+            commands, quotas, captured, false, warnings.ToArray());
+    }
+
+    /// <summary>
+    /// 归一化配额查询, Codex 空窗口时仅刷新一次账号
+    /// </summary>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>配额窗口与订阅状态</returns>
+    private async Task<JsonObject> CodexQuotaAsync(CancellationToken ct)
+    {
+        HarborSdkAiCliQuotaWindow[] quotas = [];
+        string? accountType = null;
+        var loginRequired = false;
+        string? warning = null;
+
+        {
+            using var rpc = new AiCliRpcClient(this, null, ct);
+            await InitializeCodexAsync(rpc, ct).ConfigureAwait(false);
+            var accountResp = await rpc.RequestAsync("account/read", w =>
+            {
+                w.WriteStartObject();
+                w.WriteBoolean("refreshToken", false);
+                w.WriteEndObject();
+            }, ct).ConfigureAwait(false);
+            (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(accountResp);
+
+            if (!loginRequired)
+            {
+                try
+                {
+                    var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), ct).ConfigureAwait(false);
+                    quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    warning = $"Codex 配额读取失败: {ex.Message}";
+                }
+
+                if (quotas.Length == 0)
+                {
+                    var refreshedAccount = await rpc.RequestAsync("account/read", w =>
+                    {
+                        w.WriteStartObject();
+                        w.WriteBoolean("refreshToken", true);
+                        w.WriteEndObject();
+                    }, ct).ConfigureAwait(false);
+                    (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(refreshedAccount);
+                    if (!loginRequired)
+                    {
+                        var retryLimits = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), ct).ConfigureAwait(false);
+                        quotas = AiCliParsers.ParseCodexRateLimits(retryLimits);
+                        if (quotas.Length > 0)
+                        {
+                            warning = null;
+                        }
+                    }
+                }
+            }
+        }
+        return QuotaResult(quotas, accountType, loginRequired, warning);
+    }
+
+    /// <summary>
+    /// 将各平台实际可见的额度窗口转换为稳定的响应
+    /// </summary>
+    /// <param name="quotas">时间窗口</param>
+    /// <param name="accountType">平台账号类型</param>
+    /// <param name="loginRequired">是否需要登录</param>
+    /// <param name="warning">探测警告</param>
+    /// <returns>统一额度快照</returns>
+    private static JsonObject QuotaResult(HarborSdkAiCliQuotaWindow[] quotas, string? accountType, bool loginRequired, string? warning)
+    {
+        return new JsonObject
+        {
+            ["quotas"] = JsonSerializer.SerializeToNode(quotas, HarborAppSdkJsonContext.Default.HarborSdkAiCliQuotaWindowArray),
+            ["accountType"] = accountType, ["loginRequired"] = loginRequired, ["warning"] = warning
+        };
+    }
+
+    /// <summary>
+    /// 查询 Codex 插件或钩子, 兼容旧版插件目录方法
+    /// </summary>
+    /// <param name="command">工作目录和扩展类型</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>已过滤的扩展列表</returns>
+    private async Task<JsonObject> ExtensionsAsync(JsonObject command, CancellationToken ct)
+    {
+        using var rpc = new AiCliRpcClient(this, null, ct);
+        await InitializeCodexAsync(rpc, ct);
+        var cwd = command["cwd"]!.ToString();
+        var kind = command["kind"]!.ToString();
+        void WriteDirectory(Utf8JsonWriter writer)
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("cwds");
+            writer.WriteStringValue(cwd);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        HarborSdkAiCliExtensionItem[] items;
+        if (kind == "plugin")
+        {
+            try
+            {
+                items = AiCliParsers.ParseCodexPlugins(await rpc.RequestAsync("plugin/installed", WriteDirectory, ct));
+            }
+            catch (InvalidOperationException)
+            {
+                items = AiCliParsers.ParseCodexPlugins(await rpc.RequestAsync("plugin/list", WriteDirectory, ct));
+            }
+        }
+        else
+        {
+            items = AiCliParsers.ParseCodexHooks(await rpc.RequestAsync("hooks/list", WriteDirectory, ct));
+        }
+        return JsonSerializer.SerializeToNode(new HarborSdkAiCliExtensionsResponse("codex", kind, items),
+            HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsResponse)!.AsObject();
+    }
+}

@@ -593,10 +593,16 @@ public sealed partial class HpkgPackageInstaller
 
         var isSystem = SystemPackageWhitelist.IsSystemPackage(manifest.Id);
         var existing = await _coreDb.QuerySingleOrDefaultAsync(
-            "SELECT factory_version,active_version,publisher_key_id,updated_at_ms FROM installed_apps WHERE app_id = $id",
-            r => (Factory: r.GetNullableString(0), Active: r.GetString(1), Publisher: r.GetString(2), Revision: r.GetInt64(3)),
+            "SELECT factory_version,active_version,publisher_key_id,updated_at_ms,is_system FROM installed_apps WHERE app_id = $id",
+            r => (Factory: r.GetNullableString(0), Active: r.GetString(1), Publisher: r.GetString(2), Revision: r.GetInt64(3), System: r.GetBoolean(4)),
             p => p.AddWithValue("$id", manifest.Id),
             ct);
+        // 私有运行时的首次身份来自工厂包, 不能通过普通应用抢注
+        if (manifest.Id == AppProcessSupervisor.RuntimeId && !existing.System &&
+            (existing.Active is not null || !MatchesRuntimeBaseline(sigDoc.KeyId, trustedPem)))
+        {
+            throw new HpkgInstallException(403, "ai_runtime_seed_required", "Install the trusted system seed first");
+        }
         if (expectedUpdatedAtMs.HasValue && expectedUpdatedAtMs != existing.Revision)
         {
             throw new HpkgInstallException(409, "state_changed", "Review current version and permissions");
@@ -986,6 +992,25 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
+    /// 首次手动安装必须与本机受保护的出厂归档使用同一受信签名者
+    /// </summary>
+    /// <param name="publisher">候选包签名者标识</param>
+    /// <param name="pem">已验证的候选发布者公钥</param>
+    /// <returns>工厂归档通过完整性及同源签名检查时为真</returns>
+    private bool MatchesRuntimeBaseline(string publisher, string pem)
+    {
+        if (!SystemPackageSeeder.TryFindBundledSystemPackage(_options.SystemPackagesDirectory,
+            AppProcessSupervisor.RuntimeId, out var path, out _) || path is null)
+        {
+            return false;
+        }
+        using var file = File.OpenRead(path);
+        var (_, signature, baseline) = ParseAndVerifyArchiveStructure(file);
+        return baseline.Id == AppProcessSupervisor.RuntimeId && signature.KeyId == publisher &&
+            PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(signature.Files), signature.Signature, pem);
+    }
+
+    /// <summary>
     /// 解析受保护系统软件包的出厂基线版本 (依次检查预置 .hpkg, 数据库记录与无预置包时的最小回退目录)
     /// </summary>
     /// <param name="appId">系统应用标识</param>
@@ -1084,6 +1109,19 @@ public sealed partial class HpkgPackageInstaller
         if (string.IsNullOrWhiteSpace(appId) || !AppIdRegex.IsMatch(appId) || !SystemPackageWhitelist.IsSystemPackage(appId))
         {
             return false;
+        }
+
+        if (appId == AppProcessSupervisor.RuntimeId)
+        {
+            // 先验证工厂包再取得停机锁, 缺失或损坏时保留正在服务的版本
+            if (!SystemPackageSeeder.TryFindBundledSystemPackage(_options.SystemPackagesDirectory, appId, out var path, out _) ||
+                string.IsNullOrWhiteSpace(path))
+            {
+                throw new HpkgInstallException(409, "ai_runtime_seed_required", "Factory package unavailable");
+            }
+            await using var seed = File.OpenRead(path);
+            await InstallSystemSeedAsync(seed, ct);
+            return true;
         }
 
         await _supervisor.StopAppAsync(appId, ct);
@@ -1340,6 +1378,14 @@ public sealed partial class HpkgPackageInstaller
             manifest.Version.IndexOfAny(['/', '\\']) >= 0)
         {
             throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid manifest metadata");
+        }
+
+        if (manifest.Id == AppProcessSupervisor.RuntimeId &&
+            (!isHeadless || manifest.Backend is not { Entrypoint: "harbor-ai-runtime", Lifecycle: "daemon", Headless: true } ||
+             !string.IsNullOrEmpty(manifest.WebEntry) || manifest.Capabilities.Count > 0 || manifest.Services is { Count: > 0 } ||
+             manifest.AptDependencies is { Count: > 0 }))
+        {
+            throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid AI runtime backend or privileges");
         }
 
         if (isHeadless)

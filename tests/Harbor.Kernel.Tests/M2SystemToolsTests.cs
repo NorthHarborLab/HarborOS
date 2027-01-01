@@ -14,7 +14,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 通过真实请求管道验证系统工具和数据库
 /// </summary>
-public sealed class M2SystemToolsTests : IAsyncDisposable
+public sealed class M2SystemToolsTests : IAsyncLifetime
 {
     /// <summary>
     /// 测试数据目录
@@ -50,10 +50,16 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// 每个场景按需启动独立内核
+    /// </summary>
+    /// <returns>已完成任务</returns>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
     /// 释放服务并清理临时文件
     /// </summary>
     /// <returns>释放任务</returns>
-    public async ValueTask DisposeAsync()
+    public async Task DisposeAsync()
     {
         client?.Dispose();
         if (app != null)
@@ -314,6 +320,7 @@ public sealed class M2SystemToolsTests : IAsyncDisposable
     public async Task CompatibleChatAndFailure()
     {
         await Start();
+        await AiRuntimeFixture.InstallAsync(app.Services);
         await Send("system/secrets", Secret, 201);
         var id = await ConfigureAi("https://test.invalid/v1/");
         var result = await Send("system/ai/chat", Prompt);

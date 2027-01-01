@@ -84,7 +84,7 @@ internal sealed partial class Agent
                     throw new InvalidOperationException("CLI turn stream was not initialized");
                 }
 
-                await Cli(session, cliStream, Emit, source.Token);
+                status = await Cli(session, cliStream, Emit, source.Token);
             }
             source.Token.ThrowIfCancellationRequested();
         }
@@ -104,6 +104,7 @@ internal sealed partial class Agent
                 await cliStream.DisposeAsync();
             }
 
+            Controls.TryRemove((owner, id), out _);
             Running.TryRemove(id, out _);
             lock (source)
             {
@@ -113,6 +114,8 @@ internal sealed partial class Agent
         db.Atomic(() =>
         {
             var current = Get("session", id);
+            current["pendingApproval"] = null;
+            current["approvals"] = new JsonArray();
             current["status"] = status;
             current["lastError"] = error;
             return db.Append(current, error is null ? "status" : "error", error ?? status);
@@ -242,14 +245,16 @@ internal sealed partial class Agent
     /// <param name="cliStream">已建立的内核流式 CLI 句柄</param>
     /// <param name="emit">事件提交回调</param>
     /// <param name="token">轮次取消信号</param>
-    /// <returns>流消费任务</returns>
-    private async Task Cli(
+    /// <returns>成功或已中断的轮次状态, 流提前断开时抛出异常</returns>
+    private async Task<string> Cli(
         JsonObject session,
         HarborSdkAiCliTurnStream cliStream,
         Action<string, string, string?> emit,
         CancellationToken token)
     {
         var sessionId = session.Need("id");
+        var usageSeen = false;
+        var status = "completed";
         void SaveExternalId(string? externalId)
         {
             if (string.IsNullOrWhiteSpace(externalId))
@@ -281,6 +286,15 @@ internal sealed partial class Agent
 
             switch (evt.Kind)
             {
+                case "interrupted":
+                    status = "interrupted";
+                    break;
+                case "question":
+                case "approval":
+                case "activity":
+                    usageSeen |= evt.ToolName == "usage_update";
+                    RecordInteraction(sessionId, evt);
+                    break;
                 case "thinking":
                     if (!string.IsNullOrEmpty(evt.Content))
                     {
@@ -300,9 +314,15 @@ internal sealed partial class Agent
                     break;
                 case "error":
                     throw new InvalidOperationException(string.IsNullOrWhiteSpace(evt.Content) ? "CLI turn failed" : evt.Content);
-                case "done":
-                    return;
+                case "done" when evt.Done:
+                    if (!usageSeen && (evt.PromptTokens is not null || evt.CompletionTokens is not null))
+                    {
+                        db.Atomic(() => db.Append(Get("session", sessionId), "tool", $"{evt.PromptTokens} → {evt.CompletionTokens}",
+                            "Tokens", new JsonObject { ["type"] = "usage_update", ["total"] = new JsonObject { ["inputTokens"] = evt.PromptTokens, ["outputTokens"] = evt.CompletionTokens } }));
+                    }
+                    return status;
             }
         }
+        throw new InvalidOperationException("CLI stream ended before completion");
     }
 }

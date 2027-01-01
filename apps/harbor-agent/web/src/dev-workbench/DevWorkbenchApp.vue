@@ -1431,9 +1431,7 @@ onBeforeUnmount(() => {
       :key="wb.activeWorkspaceId.value"
       :workspace-id="wb.activeWorkspaceId.value"
       :api="wb.client.devWorkbench"
-      :initial="
-        wb.composerParams.value.engine === 'custom' ? 'agy' : wb.composerParams.value.engine
-      "
+      :initial="'codex'"
       @connected="wb.openLinkedSession"
       @cancel="wb.historyOpen.value = false"
     />

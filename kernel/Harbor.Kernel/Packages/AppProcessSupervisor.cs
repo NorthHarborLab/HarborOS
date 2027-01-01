@@ -219,6 +219,10 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         try
         {
             shutdown.Token.ThrowIfCancellationRequested();
+            if (appId == RuntimeId && paused.ContainsKey(appId))
+            {
+                throw new InvalidOperationException("ai_runtime_updating");
+            }
             lock (registry)
             {
                 if (instances.TryGetValue(appId, out var current) && !current.Child.HasExited && File.Exists(current.SocketPath))
@@ -249,15 +253,15 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     private async Task<RunningAppSession> LaunchAsync(string appId, CancellationToken ct)
     {
         var row = await coreDb.QuerySingleOrDefaultAsync("""
-            SELECT i.active_version, i.enabled, i.has_backend, v.private_server_dir, v.manifest_json
+            SELECT i.active_version, i.enabled, i.has_backend, v.private_server_dir, v.manifest_json, i.is_system
             FROM installed_apps i JOIN app_versions v ON v.app_id=i.app_id AND v.version=i.active_version
             WHERE i.app_id=$id
             """, r => new
             {
                 Version = r.GetString(0), Enabled = r.GetBoolean(1), Backend = r.GetBoolean(2),
-                Server = r.GetNullableString(3), Manifest = r.GetString(4)
+                Server = r.GetNullableString(3), Manifest = r.GetString(4), IsSystem = r.GetBoolean(5)
             }, p => p.AddWithValue("$id", appId), ct);
-        if (row == null || !row.Enabled || !row.Backend || string.IsNullOrWhiteSpace(row.Server) ||
+        if (row == null || (appId == RuntimeId && !row.IsSystem) || !row.Enabled || !row.Backend || string.IsNullOrWhiteSpace(row.Server) ||
             JsonSerializer.Deserialize(row.Manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest)?.Backend is not { } spec)
         {
             throw new InvalidOperationException("Application backend unavailable");
@@ -956,6 +960,11 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     public async Task ProxyHttpAsync(HttpContext context, string appId, string subPath, HarborCallerIdentity caller)
     {
         var ct = context.RequestAborted;
+        if (appId == RuntimeId)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
         if (DevSessions.TryGetValue(appId, out var dev))
         {
             using var devClient = new HttpClient(new SocketsHttpHandler

@@ -21,41 +21,47 @@ for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector sdk/Harb
 done
 
 # 兼容仍由独立应用锁定的历史包, 只接受与发布时逐字节一致的归档
-legacy=Harbor.AppSdk.0.3.0.nupkg
-legacy_hash=e2262d07448de627bf1df956cd23a7f4b2ff71240144fe17d64abd5251d7f7fde892b5d9f03a4ac85b56b5d9b0e620187e48fa6b1d3e987a5cbd8abc79bed267
+declare -A legacy_hashes=(
+  [Harbor.AppSdk.0.3.0.nupkg]=e2262d07448de627bf1df956cd23a7f4b2ff71240144fe17d64abd5251d7f7fde892b5d9f03a4ac85b56b5d9b0e620187e48fa6b1d3e987a5cbd8abc79bed267
+  [Harbor.AppSdk.0.4.0.nupkg]=41854c6d99b6a64b4d1e1cb5b3c06fab1b098b8b7530b02b2135700077dea74db93666743b03fde9e58bf1b7cd9d4fcd1620cb23a9190c48c6ca9eb6bc4829d1
+)
 verify_legacy() {
-  printf '%s  %s\n' "$legacy_hash" "$1" | sha512sum --check --status || {
+  printf '%s  %s\n' "${legacy_hashes[${1##*/}]}" "$1" | sha512sum --check --status || {
     echo "历史 SDK 与应用锁文件不一致, 拒绝使用 $1" >&2
     return 1
   }
 }
 
-legacy_source=9ea2eccd08b72cb657a071fbbe19118b136b7fd0
-cached="${NUGET_PACKAGES:-$HOME/.nuget/packages}/harbor.appsdk/0.3.0/harbor.appsdk.0.3.0.nupkg"
-if [[ -f ".artifacts/sdk/nuget/$legacy" ]]; then
-  verify_legacy ".artifacts/sdk/nuget/$legacy"
-elif [[ -f "$cached" ]]; then
-  mkdir "$work/cached"
-  cp "$cached" "$work/cached/$legacy"
-  verify_legacy "$work/cached/$legacy"
-  publish_once "$work/cached/$legacy" .artifacts/sdk/nuget
-elif git cat-file -e "$legacy_source^{commit}" 2>/dev/null; then
-  # 全新克隆可从固定版本的源码重建, 不修改当前工作树或消费方锁文件
-  root="$PWD"
-  mkdir "$work/legacy"
-  git archive "$legacy_source" sdk/Harbor.AppSdk Directory.Build.props Directory.Build.targets \
-    Directory.Packages.props NuGet.config global.json | tar -C "$work/legacy" -xf -
-  (
-    cd "$work/legacy"
-    dotnet restore sdk/Harbor.AppSdk --locked-mode --packages "$root/.artifacts/nuget/packages"
-    dotnet pack sdk/Harbor.AppSdk -c Release --no-restore -o "$root/$work" \
-      -p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false \
-      -p:PathMap="$PWD=/_/HarborOS" -v quiet
-  )
-else
-  echo "缺少 $legacy, 请提供包含 $legacy_source 的 Git 历史或将原版归档放入 .artifacts/sdk/nuget/" >&2
-  exit 1
-fi
+restore_legacy_sdk() {
+  local version="$1" legacy_source="$2" legacy="Harbor.AppSdk.$1.nupkg" root="$PWD"
+  local cached="${NUGET_PACKAGES:-$HOME/.nuget/packages}/harbor.appsdk/$version/harbor.appsdk.$version.nupkg"
+  if [[ -f ".artifacts/sdk/nuget/$legacy" ]]; then
+    verify_legacy ".artifacts/sdk/nuget/$legacy"
+  elif [[ -f "$cached" ]]; then
+    mkdir -p "$work/cached"
+    cp "$cached" "$work/cached/$legacy"
+    verify_legacy "$work/cached/$legacy"
+    publish_once "$work/cached/$legacy" .artifacts/sdk/nuget
+  elif git cat-file -e "$legacy_source^{commit}" 2>/dev/null; then
+    # 全新克隆可从固定版本的源码重建, 不修改当前工作树或消费方锁文件
+    mkdir "$work/legacy-$version"
+    git archive "$legacy_source" sdk/Harbor.AppSdk Directory.Build.props Directory.Build.targets \
+      Directory.Packages.props NuGet.config global.json | tar -C "$work/legacy-$version" -xf -
+    (
+      cd "$work/legacy-$version"
+      dotnet restore sdk/Harbor.AppSdk --locked-mode --packages "$root/.artifacts/nuget/packages"
+      dotnet pack sdk/Harbor.AppSdk -c Release --no-restore -o "$root/$work" \
+        -p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false \
+        -p:PathMap="$PWD=/_/HarborOS" -v quiet
+    )
+  else
+    echo "缺少 $legacy, 请提供包含 $legacy_source 的 Git 历史或将原版归档放入 .artifacts/sdk/nuget/" >&2
+    exit 1
+  fi
+}
+restore_legacy_sdk 0.3.0 9ea2eccd08b72cb657a071fbbe19118b136b7fd0
+restore_legacy_sdk 0.4.0 2f37814e4ec7f0d3b89b250f85dd5bc2d38db82f
+
 
 # 仅处理刚构建的未签名包, 消除打包时钟及平台 ZIP 属性差异
 for package in "$work"/*.nupkg; do
@@ -69,7 +75,7 @@ with zipfile.ZipFile(path) as source, zipfile.ZipFile(path.with_suffix('.tmp'), 
         target.writestr(zipfile.ZipInfo(name), source.read(name))
 path.with_suffix('.tmp').replace(path)
 PY
-  if [[ "${package##*/}" == "$legacy" ]]; then
+  if [[ -n "${legacy_hashes[${package##*/}]:-}" ]]; then
     verify_legacy "$package"
   fi
   publish_once "$package" .artifacts/sdk/nuget

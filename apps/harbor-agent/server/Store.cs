@@ -140,8 +140,8 @@ internal sealed class Store : IDisposable
                 WHERE kind='operation' AND json_extract(body,'$.status')='running';
             UPDATE documents SET body=json_remove(body,'$.reference','$.summary','$.workspace','$.workspaceCreated')
                 WHERE kind='operation' AND json_extract(body,'$.expiresAtMs')<=unixepoch('subsec')*1000;
-            UPDATE documents SET body=json_set(body,'$.status','interrupted','$.lastError','server_restarted')
-                WHERE kind='session' AND json_extract(body,'$.status')='running';
+            UPDATE documents SET body=json_set(body,'$.status','interrupted','$.pendingApproval',NULL,'$.approvals',json('[]'),'$.lastError','server_restarted')
+                WHERE kind='session' AND json_extract(body,'$.status') IN ('running','waiting-approval');
             """);
     }
 
@@ -266,8 +266,9 @@ internal sealed class Store : IDisposable
     /// <param name="kind">事件类别</param>
     /// <param name="text">事件正文</param>
     /// <param name="tool">可选工具名</param>
+    /// <param name="payload">可选交互元数据, 不含用户答案和原始 RPC</param>
     /// <returns>更新后的会话</returns>
-    public JsonObject Append(JsonObject session, string kind, string text, string? tool = null)
+    public JsonObject Append(JsonObject session, string kind, string text, string? tool = null, JsonObject? payload = null)
     {
         var id = session.Need("id");
         var owner = session.Need("ownerAccountId");
@@ -276,7 +277,7 @@ internal sealed class Store : IDisposable
         {
             ["sessionId"] = id, ["sequence"] = seq, ["kind"] = kind, ["content"] = text,
             ["role"] = kind is "assistant" or "user" ? kind : null, ["toolName"] = tool,
-            ["payload"] = null, ["metadata"] = null, ["approvalId"] = null, ["createdAt"] = Now
+            ["payload"] = payload?.DeepClone(), ["metadata"] = null, ["approvalId"] = payload?["approvalId"]?.DeepClone(), ["createdAt"] = Now
         };
         Execute("INSERT INTO session_events VALUES(@p0,@p1,@p2,@p3)", owner, id, seq, Encode(entry));
         session["latestSequence"] = seq;

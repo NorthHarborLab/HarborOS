@@ -98,10 +98,11 @@ Install individual apps from Software Center. Each manifest lists the required p
 | **[Harbor Photos](docs/harbor-photos.md)** | Browse multiple folders by day, month or year. Set separate concurrency limits for media analysis and folder scans. Generate thumbnails and group people, scenes and places locally in the background. Create manual or rule-based albums and share live updates to manual albums with selected accounts. Files combines sources in the Photos library. Photos supports local privacy checks, a separate password for private albums, optional Chinese image search, JPEG metadata updates and scheduled uploads from Android. Download the search model on demand or import it offline. |
 | **Harbor DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
 
-### 2. Twenty-Two Built-In System Apps (Protected System `.hpkg` with Upgrade & Factory Rollback)
+### 2. Twenty-Four Built-In System Packages (Protected System `.hpkg` with Upgrade & Factory Rollback)
 
 - **Files & Storage**: `Harbor File` (app-registered libraries, local directories, archives and mounted cloud buckets), `Object Storage` (S3 / R2 / MinIO / OSS providers & buckets), `Harbor Disks` (partitions, mounts, SMART, LUKS2 & RAID), `Harbor Backup` (encrypted online 5-DB archives & verification)
 - **Host Ops & Networking**: `Harbor Terminal` (local & SSH PTY + SFTP), `Harbor Resources`, `Harbor Services` (systemd units & journald), `Harbor Apt` (APT package manager), `Harbor FW` (iptables with 30s auto-rollback), `Harbor Gateway` (reverse proxy), `Harbor Net` (listening ports & `:83` dev preview), `System Logs`
+- [Harbor AI Runtime](apps/system/ai-runtime/README.md) runs Codex, agy and model protocols in a background process. After the initial paired installation, compatible package upgrades keep the desktop kernel running.
 - **AI & Automation**: `AI Settings` (capability routing, pricing, [optional offline Chinese classification](docs/offline-decision.md), [opt-in online decisions](docs/online-decision.md), and [local reranking](docs/adr/0049-local-rerank.md)), `AI Playground` (route previews and sample calls), `AI Usage` (routing records and usage limits), `Task Scheduler` (Cron jobs)
 - **Governance & Security**: `Software Center`, `User Management` (accounts, Sudo & per-app grants), `Secret Vault` (encrypted secrets & app allowlists), `System Audit` (monthly rolling audit store), `Notifications`, `Notification Channels` (Webhook / SMTP / Telegram)
 - **Desktop Built-Ins**: `Calculator`, `Calendar`, `Memos (with scheduled reminders)`
@@ -184,7 +185,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `kernel/` | T0 Native AOT core (`Harbor.Kernel`, `Harbor.HostAgent`, `Harbor.HostBridge`, `Harbor.Sqlite`, `Harbor.Crypto`) |
 | `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
-| `apps/system/` | 22 built-in system `.hpkg` packages and build scripts |
+| `apps/system/` | 24 built-in system `.hpkg` packages and build scripts |
 | `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for ten standalone apps |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
 | `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "skills": [
+    {
+      "name": "review-changes",
+      "targets": ["codex", "agy"],
+      "source": "review.md",
+      "variants": { "agy": "review-agy.md" }
+    }
+  ],
+  "mcp": [
+    {
+      "name": "project-docs",
+      "targets": ["codex", "agy"],
+      "url": "https://example.invalid/mcp"
+    }
+  ]
+}

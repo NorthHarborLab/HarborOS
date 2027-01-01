@@ -18,7 +18,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证受保护系统 .hpkg 启动自动播种, 白名单拦截与不可卸载保护, 以及跨应用服务注册发现与能力校验转发闭环
 /// </summary>
-public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
+public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
 {
     /// <summary>
     /// 隔离测试临时根目录
@@ -36,10 +36,16 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
     private HttpClient? _client;
 
     /// <summary>
+    /// 各测试自行准备待播种的包
+    /// </summary>
+    /// <returns>已完成任务</returns>
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>
     /// 停止测试宿主并清理隔离临时目录
     /// </summary>
     /// <returns>异步清理任务</returns>
-    public async ValueTask DisposeAsync()
+    public async Task DisposeAsync()
     {
         _client?.Dispose();
         if (_app is not null)
@@ -93,7 +99,8 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
             Path.Combine(sysPkgDir, "host-monitor-1.2.1.hpkg"),
             BuildFrontendHpkg("host-monitor", "资源监控", "1.2.1", """["host.monitor/read"]""", untrustedPriv, untrustedPub, "Untrusted"));
 
-        Assert.Equal(23, SystemPackageWhitelist.AllowedIds.Count);
+        Assert.Equal(24, SystemPackageWhitelist.AllowedIds.Count);
+        Assert.True(SystemPackageWhitelist.IsSystemPackage("ai-runtime"));
         Assert.True(SystemPackageWhitelist.IsSystemPackage("harbor-store"));
         Assert.True(SystemPackageWhitelist.IsSystemPackage("host-network"));
         Assert.False(SystemPackageWhitelist.IsSystemPackage("evil-app"));
@@ -175,7 +182,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证全部 23 项真实 apps/system 清单播种后 /api/desktop/catalog 返回项完全符合桌面目录校验契约
+    /// 验证全部 24 项真实 apps/system 清单播种后 /api/desktop/catalog 返回项完全符合桌面目录校验契约
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -208,7 +215,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
             .Where(d => File.Exists(Path.Combine(d, "manifest.json")))
             .OrderBy(static d => d, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(23, manifestDirs.Length);
+        Assert.Equal(24, manifestDirs.Length);
 
         foreach (var dir in manifestDirs)
         {
@@ -218,7 +225,10 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
 
             var stage = Path.Combine(_tempDir, "stage-real-" + parsed.Id);
             Directory.CreateDirectory(Path.Combine(stage, "web"));
-            await File.WriteAllTextAsync(Path.Combine(stage, "web", parsed.WebEntry), $"<!doctype html><title>{parsed.Id}</title>");
+            if (!parsed.Headless)
+            {
+                await File.WriteAllTextAsync(Path.Combine(stage, "web", parsed.WebEntry), $"<!doctype html><title>{parsed.Id}</title>");
+            }
             if (parsed.Backend is not null)
             {
                 Directory.CreateDirectory(Path.Combine(stage, "server", "linux-x64"));
@@ -239,6 +249,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncDisposable
         var catalog = await SendJsonAsync("desktop/catalog?locale=zh-CN");
         var items = catalog.GetProperty("items").EnumerateArray().ToArray();
         Assert.Equal(23, items.Length);
+        Assert.DoesNotContain(items, x => x.GetProperty("id").GetString() == "ai-runtime");
 
         foreach (var item in items)
         {

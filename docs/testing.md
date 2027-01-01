@@ -54,6 +54,14 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 )
 ```
 
+## AI 运行时独立升级
+
+根测试用例会按需发布独立的 Native AOT 后端，也可通过 `HARBOR_AI_RUNTIME_STAGE` 指向已验证的单包目录。先完成根构建与原生发布，再按[运行时验证步骤](../apps/system/ai-runtime/README.md)执行。验证旧 SDK 的普通及流式对话、远程向量、语音协议、CLI 工作区隔离、审批、取消、断连和额度核对。检查 24 个系统包播种后只有 23 个桌面入口。
+
+[原生进程测试](../scripts/verify/ai-runtime-native.sh)在封闭网络内通过回环模型检查更新前、更新后和出厂回退后的响应及 PID。[离线安装演练](../scripts/verify/offline-install.sh)也对同一批候选包执行该测试，将结果写入演练目录的 `ai-runtime.log`。另以在途交互覆盖升级拒绝。线上服务和真实账号仍须在相应发布环境单独验收。
+
+[双引擎无网测试](../scripts/verify/ai-runtime-engines.sh)检查原生 Codex 与 agy 对同一份配置的读取。安装验收另用 `HARBOR_AI_RUNTIME_BASELINE_STAGE` 指定先前的受审查候选，在 `manual` 模式检查重启时不自动激活、手动安装、跨版本更新和回退。命令和依赖见[应用说明](../apps/system/ai-runtime/README.md)。
+
 ## 前端与系统包
 
 在 `web/` 运行[工程手册](engineering.md)列出的工作区命令。`pnpm test` 仅覆盖 [Vitest 配置](../web/vitest.config.ts)中的路径，浏览器测试使用 `pnpm test:browser` 并按 [Playwright 配置](../web/playwright.config.ts)准备环境。独立应用在各自 `web/` 下执行冻结安装和该包定义的 lint、typecheck、test、build。无测试文件时单列缺口。
@@ -602,7 +610,7 @@ HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-r
   --filter FullyQualifiedName~TidalBenchmarks --logger 'console;verbosity=detailed'
 ```
 
-- [离线安装](../scripts/verify/offline-install.sh) 在独立网络和数据目录用临时密钥签名 22 个系统包。[原生引导](../scripts/verify/offline-native-boot.sh) 启动两次发布内核，通过回环 HTTP 校验就绪状态和桌面首页，再由测试宿主复核幂等播种与备份恢复。设置 `HARBOR_OFFLINE_PROBE` 后还会经 HTTP 安装无窗口包、检查桌面隐藏、重启自动拉起、改变清单版本升级及回退、禁用并卸载。保留清单、依赖、摘要和 `connect/execve` 记录。宿主的只读依赖已预装。该测试不启动真实 HostAgent，不执行宿主 APT 变更，未覆盖整机断电。
+- [离线安装](../scripts/verify/offline-install.sh) 在独立网络和数据目录用临时密钥签名 24 个系统包。[原生引导](../scripts/verify/offline-native-boot.sh) 启动两次发布内核，通过回环 HTTP 校验就绪状态和桌面首页，再由测试宿主复核幂等播种与备份恢复。设置 `HARBOR_OFFLINE_PROBE` 后还会经 HTTP 安装无窗口包、检查桌面隐藏、重启自动拉起、改变清单版本升级及回退、禁用并卸载。保留清单、依赖、摘要和 `connect/execve` 记录。宿主的只读依赖已预装。该测试不启动真实 HostAgent，不执行宿主 APT 变更，未覆盖整机断电。
 - [故障矩阵](../scripts/verify/photo-crashes.sh) 在独立 4 MiB 临时盘内分别中断私库升级、入队前后、领取后、提交后、模型切换前后，并以真实 `SQLITE_FULL` 检查回滚。每个阶段都必须由新进程恢复并通过完整性检查。
 - [压力测试](../scripts/verify/TidalBenchmarks.cs) 各注入 30 次高负载、高温、传感器故障、内存压力、I/O 压力、节电与前台抢占。使用默认 250 ms 采样，测试冷却期缩短为 50 ms，前台优先窗口为 750 ms。停发 P95 不超过 1 秒，在途退出 P95 不超过 2 秒，前台耗时 P95 相对空闲增幅不超过 10%。默认 5 秒冷却的迟滞行为另用可控时钟覆盖。请在编译、浏览器和向量基准结束后单独运行。
 
@@ -637,3 +645,18 @@ bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --
 
 - `LocalTextEmbeddingTests` 在 `/var/lib/harbor-os/models/bge-small-zh-v1.5/manifest.json` 存在时执行真实 `bge-small-zh-v1.5` 推理并断言 512 维单位向量与中文语义区分度；若 CI 环境未部署模型目录，则安全跳过真实权重用例并保留错误码断言。
 - 以下项目仍需在真实目标硬件与授权数据环境下单独执行人工验收，**不得以合成数据或隔离单测替代**：真实多盘 SMART/拔盘与物理断电故障矩阵、经授权的 >=500 张家庭照片真实图库检索召回与隐私误杀率评估。
+
+## Harbor Agent 工作区交互验收
+
+在根目录完成锁定还原与 SDK 导出后，运行以下命令。测试使用隔离目录，避免改动真实 Codex 历史及账号配置。打包器也会检查源码目录。如果本地 `.local/` 含证书或私钥，请在不含这些文件的干净源码副本中验收，保留原文件和打包检查。
+
+```bash
+dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~AiCliStreamTurnTests
+export HARBOR_STAGE_PARENT="$(mktemp -d)"
+bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
+node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server/linux-x64/harbor-agent-server"
+```
+
+- [内核联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)运行模拟 CLI 和真实 SDK 套接字，检查工作区边界、过期轮次、重复回答、原生中断、只读拒绝、可写审批、历史分叉和目录过滤。
+- [原生应用冒烟](../apps/harbor-agent/tests/smoke.mjs)使用模拟网关及临时 Git 仓库，检查项目置顶版本、导入排重、确认与回答、跨账号拒绝、搜索和终态。浏览器另验断线补读、审批按钮、历史预览、MCP 选择器及项目过滤。
+- 生产账号登录、真实服务副作用、外网权限、真实三源桌面以及升级回退需在获授权的独立环境验收。

@@ -5,7 +5,7 @@
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
 | `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.2.3`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.3.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
-| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.4.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.4.0.nupkg`）及 `packages.lock.json` |
+| `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.5.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.5.0.nupkg`）及 `packages.lock.json` |
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
 | `Harbor.Inference` | [推理进程池](../sdk/Harbor.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
@@ -476,3 +476,25 @@ public static class Program
     }
 }
 ```
+
+## AI 服务兼容性
+
+应用继续使用既有内核 SDK 路由和身份票据。普通对话、流式输出、CLI 轮次和控制请求保持原有数据契约。宿主需随首次内核升级预置 [Harbor AI Runtime](../apps/system/ai-runtime/README.md)。应用不声明新能力、不直连运行时。服务断线时已派发的调用可能进入待核对状态，调用方应检查原调用回执，避免重复计费。
+
+## Codex 工作区交互
+
+[ADR 0054](adr/0054-codex-interactions.md) 与 [Harbor Agent 1.7.0](../apps/harbor-agent/README.md) 对应 Harbor.AppSdk 0.5.0。应用先用 `OpenAiCliTurnStreamAsync` 打开流，为前台 Codex 工作区提供新的 `ControlId`（每轮独立的 N 格式 GUID）。洁净室、委托任务和其他引擎不能携带此字段。旧 SDK 无需设置。自定义 `IHarborKernelSdkClient` 实现升级时需增加 `ControlCodexAsync`。
+
+`POST /sdk/v1/ai/cli/codex` 使用 `HarborSdkCodexRequest`，返回 `HarborSdkCodexResponse.Data`。每次必须有前台调用身份、`ai.invoke`、`workspaces.read` 及有效的当前账号工作区。应用不得传入宿主路径。
+
+| Action | 参数和约束 |
+| --- | --- |
+| `steer`、`interrupt` | 当前轮次的 ControlId。追加文本由 Text 提供，RPC 使用实际线程和轮次编号 |
+| `approve`、`decline`、`answer` | ControlId 与一次性 RequestId。answer 按问题顺序提交二维字符串数组。过期、重复或跨轮次操作拒绝 |
+| `list`、`archived`、`read` | 分页游标使用 Text，预览使用 ThreadId。仅返回相同工作目录的线程 |
+| `fork`、`archive`、`unarchive` | 需要 workspaces.rw、ThreadId 和预览 Revision。分叉可指定 ThroughTurnId |
+| `tools` | 还需 mcp.invoke。枚举已配置服务的工具名称、说明和版本，不输出服务地址、密钥或原始配置 |
+
+交互流增加 `activity`、`approval`、`question`、`interrupted` 事件。工具和交互事件的 Content 是过滤后的 JSON。中断通知后仍需消费终帧。服务端请求只允许当前交互式轮次按类型回应。权限请求仅支持显式确认本轮网络权限。MCP 仅支持无需额外字段的确认表单。未知方法拒绝。原有 CLI 扩展查询和变更端点也要求前台身份，操作 MCP 时需 mcp.invoke。扩展启停第一次取得 ReviewId，经用户确认后以相同目标提交第二次请求。
+
+部署先升级内核再升级应用。旧应用保留原有 NuGet 锁。回退按相反顺序执行。工作区目录不匹配或原生续接失败时，交互流报告失败，避免在新线程中丢失上下文。

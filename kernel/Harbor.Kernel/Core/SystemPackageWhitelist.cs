@@ -20,6 +20,7 @@ public static class SystemPackageWhitelist
         "system-audit",
         "task-management",
         "ai-settings",
+        "ai-runtime",
         "ai-playground",
         "ai-invocations",
         "local-files",

@@ -2,7 +2,9 @@
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type { DesktopDevEngineKind, DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { computed, onMounted, watch } from "vue";
+import { computed, onMounted, watch, ref } from "vue";
+import { archiveHistory, archivedHistory } from "../../agentBackendClient";
+import { tAgent } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";
 import { useNativeHistory, type NativeHistoryApi } from "../useNativeHistory";
 const props = defineProps<{
@@ -11,7 +13,16 @@ const props = defineProps<{
   initial: DesktopDevEngineKind;
 }>();
 const emit = defineEmits<{ cancel: []; connected: [session: DesktopDevSession] }>();
-const model = useNativeHistory(props.api, props.workspaceId, props.initial, (session) =>
+const archived = ref(false);
+const api: NativeHistoryApi = {
+  nativeHistory: (workspace, engine, cursor) =>
+    archived.value
+      ? archivedHistory(workspace, cursor)
+      : props.api.nativeHistory(workspace, engine, cursor),
+  previewHistory: (...args) => props.api.previewHistory(...args),
+  connectHistory: (...args) => props.api.connectHistory(...args),
+};
+const model = useNativeHistory(api, props.workspaceId, props.initial, (session) =>
   emit("connected", session),
 );
 const {
@@ -27,7 +38,53 @@ const {
   loading,
   saving,
 } = model;
-const label = computed(() => (action.value === "fork" ? "创建分支" : "导入并打开"));
+const filter = ref("");
+const visibleEntries = computed(() =>
+  page.value?.items.filter((row) =>
+    row.title.toLowerCase().includes(filter.value.trim().toLowerCase()),
+  ),
+);
+const label = computed(() =>
+  archived.value
+    ? tAgent("恢复到本机历史", "Restore to local history")
+    : action.value === "fork"
+      ? tAgent("创建分支", "Fork")
+      : tAgent("导入并打开", "Import and open"),
+);
+async function changeArchive() {
+  const current = preview.value;
+  if (!current || saving.value || loading.value) return;
+  saving.value = true;
+  const archive = !archived.value;
+  try {
+    const answer = await agentFeedback.message.confirm({
+      type: "warning",
+      title: archive ? tAgent("归档本机 Codex 会话", "Archive local Codex thread") : label.value,
+      content:
+        current.entry.title +
+        " · " +
+        tAgent(
+          "这会修改本机 Codex 历史，Harbor 的会话列表保持不变。",
+          "This changes local Codex history. The Harbor session list stays unchanged.",
+        ),
+      buttons: [
+        { id: "cancel", label: tAgent("取消", "Cancel"), variant: "secondary", autofocus: true },
+        { id: "apply", label: tAgent("确认", "Confirm"), variant: "primary" },
+      ],
+    });
+    if (answer.buttonId !== "apply" || current !== preview.value) return;
+    await archiveHistory(props.workspaceId, current.entry.externalId, current.revision, archive);
+    saving.value = false;
+    await model.load();
+  } catch (error) {
+    void agentFeedback.notifyError(
+      error,
+      tAgent("更新本机历史失败", "Failed to update local history"),
+    );
+  } finally {
+    saving.value = false;
+  }
+}
 watch(issue, (val) => {
   if (val) void agentFeedback.tip.error(val);
 });
@@ -39,6 +96,7 @@ const visibleMessages = computed(() => {
 });
 function switchEngine(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
+  archived.value = false;
   if (value === "codex" || value === "agy") void model.load(value);
 }
 onMounted(() => model.load());
@@ -47,12 +105,12 @@ onMounted(() => model.load());
   <FormModal
     class="dw-native-modal"
     :open="true"
-    title="本机历史会话"
+    :title="tAgent('本机历史会话', 'Local history')"
     initial-focus="cancel"
     :busy="saving"
     :confirm-disabled="!preview || loading"
     :confirm-text="label"
-    @confirm="model.confirm"
+    @confirm="archived ? changeArchive() : model.confirm()"
     @cancel="emit('cancel')"
     @reset="model.reset"
   >
@@ -65,6 +123,31 @@ onMounted(() => model.load());
             <option value="codex">Codex</option>
           </select>
         </label>
+        <button
+          v-if="engine === 'codex'"
+          class="button"
+          type="button"
+          :aria-pressed="archived"
+          :disabled="loading || saving"
+          @click="
+            archived = !archived;
+            filter = '';
+            model.load();
+          "
+        >
+          {{
+            archived
+              ? tAgent("返回活跃会话", "Active threads")
+              : tAgent("查看归档", "Archived threads")
+          }}
+        </button>
+        <input
+          type="search"
+          class="dw-input"
+          v-model="filter"
+          :placeholder="tAgent('筛选本页会话', 'Filter this page')"
+          :aria-label="tAgent('筛选历史', 'Filter history')"
+        />
         <button class="button" type="button" :disabled="loading || saving" @click="model.load()">
           刷新列表
         </button>
@@ -73,7 +156,7 @@ onMounted(() => model.load());
         <section aria-label="当前工作区原生历史">
           <div class="history-scroll">
             <button
-              v-for="item in page?.items"
+              v-for="item in visibleEntries"
               :key="item.externalId"
               class="history-entry"
               :aria-pressed="selected === item.externalId"
@@ -88,7 +171,7 @@ onMounted(() => model.load());
                   : item.externalId
               }}</small>
             </button>
-            <p v-if="!loading && !page?.items.length && !issue">当前页没有可用会话。</p>
+            <p v-if="!loading && !visibleEntries?.length && !issue">当前页没有可用会话。</p>
           </div>
           <div class="history-pages">
             <button
@@ -129,7 +212,16 @@ onMounted(() => model.load());
           </template>
         </section>
       </div>
-      <div v-if="preview" class="history-controls">
+      <div v-if="preview && !archived" class="history-controls">
+        <button
+          v-if="engine === 'codex'"
+          class="button"
+          type="button"
+          :disabled="loading || saving"
+          @click="changeArchive"
+        >
+          {{ tAgent("归档到 Codex", "Archive in Codex") }}
+        </button>
         <label
           >打开方式
           <select v-model="action" aria-label="打开方式" :disabled="saving">

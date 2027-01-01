@@ -98,10 +98,11 @@
 | **[Harbor Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
 
-### 2. 二十二项内置系统应用（受保护系统 `.hpkg`，支持在线升级与出厂回退）
+### 2. 二十四项内置系统包（受保护系统 `.hpkg`，支持在线升级与出厂回退）
 
 - **文件与存储**：`文件管理 (Harbor File)`（应用注册的文件库、本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (Harbor Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (Harbor Backup)`（五库在线加密归档与校验）
 - **宿主机运维与网络**：`终端 (Harbor Terminal)`（本机/SSH 伪终端 + SFTP）、`资源监控 (Harbor Resources)`、`系统服务 (Harbor Services)`（systemd 单元与日志）、`软件包管理 (Harbor Apt)`、`Harbor FW`（iptables 防火墙 + 30 秒防失联自动回滚）、`网关管理 (Harbor Gateway)`（反向代理）、`网络端口 (Harbor Net)`（端口巡检与 `:83` 开发预览）、`系统日志`
+- [Harbor AI Runtime](apps/system/ai-runtime/README.md) 在后台处理 Codex、agy 和模型协议。首次配套安装后可独立升级，桌面内核继续运行。
 - **AI 与自动化**：`AI 配置`（多供应商计费、能力路由与[可选离线分类](docs/offline-decision.md)、[线上决策授权](docs/online-decision.md)及[本地重排](docs/adr/0049-local-rerank.md)）、`AI 测试`（多模态演练、选路预览和合成样例）、`调用与用量`（路由记录、限额与桌面余量小组件）、`任务管理`（Cron 定时调度器）
 - **平台治理与安全**：`软件中心`、`用户管理`（账号、Sudo 提权与软件授权开关）、`密钥管理`（加密保管库与软件借用白名单）、`系统审计`（按月滚动审计库与导出）、`通知中心`、`通知配置`（Webhook / SMTP / Telegram 分级路由）
 - **桌面原生小工具**：`计算器`、`日历（含农历）`、`备忘列表（带定时提醒）`
@@ -184,7 +185,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | `kernel/` | T0 Native AOT 核心工程（`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.HostBridge`、`Harbor.Sqlite`、`Harbor.Crypto`） |
 | `sdk/` | 面向 `.hpkg` 全栈软件的 `Harbor.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `Harbor.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
-| `apps/system/` | 22 项内置系统 `.hpkg` 软件包源码与打包脚本 |
+| `apps/system/` | 24 项内置系统 `.hpkg` 软件包源码与打包脚本 |
 | `apps/harbor-*/` | 十款独立应用的源码、清单、依赖锁文件与构建脚本 |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
 | `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |

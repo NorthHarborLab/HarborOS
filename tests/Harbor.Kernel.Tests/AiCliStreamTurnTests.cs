@@ -16,7 +16,7 @@ namespace Harbor.Kernel.Tests;
 /// <summary>
 /// 验证内核统一流式 CLI 会话端点的身份校验, 工作区鉴权, 分级预算门控, 协议归一化与取消强杀
 /// </summary>
-public sealed class AiCliStreamTurnTests : IAsyncLifetime
+public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
 {
     /// <summary>
     /// 隔离测试根目录
@@ -151,7 +151,7 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
         var fakeCodex = Path.Combine(binDir, "fake-codex.py");
         await File.WriteAllTextAsync(fakeCodex, """
             #!/usr/bin/env python3
-            import json, sys
+            import json, sys, os
             if "--version" in sys.argv[1:]:
                 print("codex 0.99.0-test")
                 sys.exit(0)
@@ -166,6 +166,45 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                 params = msg.get("params") or {}
                 if method == "initialize":
                     print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}), flush=True)
+                elif method == "account/read":
+                    print(json.dumps({"id":req_id,"result":{"account":{"type":"chatgpt","planType":"test"}}}), flush=True)
+                elif method == "model/list":
+                    print(json.dumps({"id":req_id,"result":{"data":[{"id":"test-model","displayName":"Test"}]}}), flush=True)
+                elif method == "skills/list":
+                    print(json.dumps({"id":req_id,"result":{"data":[{"skills":[{"name":"test-skill"}]}]}}), flush=True)
+                elif method == "account/rateLimits/read":
+                    window = {"primary":{"usedPercent":12,"windowDurationMins":10080}}
+                    print(json.dumps({"id":req_id,"result":{"rateLimitsByLimitId":{"codex":window}}}), flush=True)
+                elif method == "plugin/installed":
+                    print(json.dumps({"id":req_id,"result":{"plugins":[{"id":"test-plugin","enabled":True}]}}), flush=True)
+                elif method == "thread/list":
+                    result = {"data":[{"id":"one", "cwd":os.getcwd(), "preview":"Local"},{"id":"other","cwd":"/other"}]}
+                    print(json.dumps({"id":req_id, "result":result}),flush=True)
+                elif method == "thread/read":
+                    thread = {"id":params["threadId"], "cwd":os.getcwd() if params["threadId"] == "one" else "/other", "turns":[
+                        {"id":"t1","items":[{"type":"agentMessage","text":"Visible"},{"type":"reasoning","text":"Hidden"}]}]}
+                    print(json.dumps({"id":req_id, "result":{"thread":thread}}),flush=True)
+                elif method == "mcpServerStatus/list":
+                    server = {"name":"docs", "httpUrl":"hidden", "tools":{"lookup":{"description":"Find docs"}}}
+                    print(json.dumps({"id":req_id, "result":{"data":[server]}}),flush=True)
+                elif method == "thread/fork":
+                    assert params["lastTurnId"] == "t1"
+                    print(json.dumps({"id":req_id,"result":{"thread":{"id":"fork","cwd":os.getcwd(),"turns":[]}}}),flush=True)
+                elif method in ("thread/archive", "thread/unarchive"):
+                    print(json.dumps({"id":req_id,"result":{}}),flush=True)
+                elif not method and req_id == "approve":
+                    assert msg["result"]["decision"] == ("accept" if allow else "decline")
+                    print(json.dumps({"method":"turn/completed","params":{"turn":{"id":"active","status":"completed"}}}),flush=True)
+                elif method == "turn/steer":
+                    assert params["expectedTurnId"] == "active" and params["input"][0]["text"] == "detail"
+                    print(json.dumps({"id":req_id, "result":{"turnId":"active"}}),flush=True)
+                elif method == "turn/interrupt":
+                    assert params["turnId"] == "active"
+                    print(json.dumps({"id":req_id, "result":{}}),flush=True)
+                    print(json.dumps({"method":"turn/completed","params":{"turn":{"id":"active","status":"interrupted"}}}),flush=True)
+                elif not method and req_id == "question":
+                    assert msg["result"]["answers"]["choice"]["answers"] == ["A"]
+                    print(json.dumps({"method":"item/commandExecution/outputDelta","params":{"itemId":"cmd","delta":"accepted"}}),flush=True)
                 elif method == "thread/start":
                     print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"thread": {"id": thread_id}}}), flush=True)
                 elif method == "thread/resume":
@@ -173,6 +212,16 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                     print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"thread": {"id": thread_id}}}), flush=True)
                 elif method == "turn/start":
                     text = params["input"][0]["text"]
+                    if text == "review":
+                        allow = params["approvalPolicy"] == "on-request"
+                        print(json.dumps({"id":req_id,"result":{"turn":{"id":"active"}}}),flush=True)
+                        print(json.dumps({"method":"item/commandExecution/requestApproval","id":"approve","params":{"command":"git status"}}),flush=True)
+                        continue
+                    if text == "interactive":
+                        print(json.dumps({"id":req_id,"result":{"turn":{"id":"active"}}}),flush=True)
+                        print(json.dumps({"method":"turn/started","params":{"turn":{"id":"active"}}}),flush=True)
+                        print(json.dumps({"method":"item/tool/requestUserInput","id":"question","params":{"questions":[{"id":"choice","question":"Choose"}]}}),flush=True)
+                        continue
                     print(json.dumps({"jsonrpc": "2.0", "method": "item/reasoning/textDelta", "params": {"delta": "think-codex"}}), flush=True)
                     print(json.dumps({"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": {"delta": "reply-codex:" + text + ":" + thread_id}}), flush=True)
                     print(json.dumps({"jsonrpc": "2.0", "method": "item/completed", "params": {"item": {"type": "commandExecution", "command": "git status"}}}), flush=True)
@@ -197,7 +246,11 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                 opts.AutoSyncLinuxUsersOnStartup = false;
             },
             bindKestrelPorts: false,
-            configureBuilder: b => b.WebHost.UseTestServer());
+            configureBuilder: b =>
+            {
+                b.WebHost.UseTestServer();
+                b.Services.AddSingleton(_ => new HttpClient(new ChatProvider()));
+            });
 
         try
         {
@@ -209,6 +262,13 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
             var opts = app.Services.GetRequiredService<KernelOptions>();
             var supervisor = app.Services.GetRequiredService<AppProcessSupervisor>();
             var aiCli = app.Services.GetRequiredService<AiCliService>();
+            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var kernelPid = Environment.ProcessId;
+            await AiRuntimeFixture.InstallAsync(app.Services);
+            var runtime = await supervisor.EnsureRunningAsync("ai-runtime");
+            Assert.NotEqual(kernelPid, runtime.Pid);
+            var nextVersion = AiRuntimeFixture.NextVersion(runtime.Version);
+            using var upgrade = await AiRuntimeFixture.PackAsync(app.Services, nextVersion);
 
             var currentUid = LinuxPeerCredentials.GetCurrentEffectiveUid();
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -241,6 +301,16 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
             var transient = Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, "agy", true, default)).Engines);
             Assert.Equal(TimeSpan.FromSeconds(5), AiCliService.QuotaLifetime(transient));
             Assert.Equal("xxxx", await File.ReadAllTextAsync(fakeAgy + ".calls"));
+
+            var agyCatalog = await aiCli.DiscoverEngineAsync(301, currentUid, false, "agy", workspaceDir, true, default);
+            Assert.Contains(agyCatalog.Models, model => model.Id == "gemini-default");
+            var codexCatalog = await aiCli.DiscoverEngineAsync(301, currentUid, false, "codex", workspaceDir, true, default);
+            Assert.Equal("test-model", Assert.Single(codexCatalog.Models).Id);
+            Assert.Equal("test-skill", Assert.Single(codexCatalog.Commands).Name);
+            Assert.Equal(88, Assert.Single(codexCatalog.Quotas).RemainingPercent);
+            Assert.Equal("test-plugin", Assert.Single((await aiCli.ListExtensionsAsync(301, currentUid, false, "codex", "plugin", workspaceDir, default)).Items).Name);
+            Assert.True((await aiCli.DiscoverEngineAsync(301, currentUid, false, "codex", workspaceDir, false, default)).FromCache);
+
 
             await opsDb.ExecuteWriteAsync("""
                 INSERT INTO sdk_workspaces(id,name,root_path,owner_account_id,linux_uid,created_at_ms,updated_at_ms)
@@ -292,7 +362,7 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
             var manifest = new HarborPackageManifest(
                 1, appId, "CLI Stream Test App", "Test", "1.0.0", "lucide:terminal", "index.html",
                 new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
-                ["ai.invoke", "workspaces.read"],
+                ["ai.invoke", "workspaces.read", "mcp.invoke", "workspaces.rw"],
                 new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
                 Headless: true);
             var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
@@ -309,7 +379,7 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                 p.AddWithValue("$srv", Path.Combine(opts.PrivateAppsDirectory, appId, "1.0.0", "server"));
                 p.AddWithValue("$now", now);
             });
-            foreach (var cap in manifest.Capabilities)
+            foreach (var cap in manifest.Capabilities.Where(capability => capability != "workspaces.rw"))
             {
                 await coreDb.ExecuteWriteAsync(
                     "INSERT INTO app_capability_grants(app_id, capability, approved_by, approved_at_ms) VALUES($id, $cap, 1, $now);",
@@ -345,6 +415,7 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                     {
                         accessor.HttpContext = new DefaultHttpContext();
                         accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+
 
                         // 2. 越权工作区, 缺失工作区与写模式缺 workspaces.rw 能力均被拒绝
                         var missingWs = await Assert.ThrowsAsync<HarborSdkException>(() =>
@@ -464,6 +535,113 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
 
                         Assert.True(exited, $"CLI child process {killedPid} should have been terminated on cancellation");
 
+                        // 交互控制使用第二条 SDK 请求, 读循环不能因等待回答而阻塞
+                        var catalog = await sdkClient.ControlCodexAsync(new("ws-alice", "list"));
+                        Assert.Single(catalog.Data["items"]!.AsArray());
+                        var preview = await sdkClient.ControlCodexAsync(new("ws-alice", "read", ThreadId: "one"));
+                        Assert.Contains("Visible", preview.Data.ToJsonString());
+                        Assert.DoesNotContain("Hidden", preview.Data.ToJsonString());
+                        var cross = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.ControlCodexAsync(new("ws-alice", "read", ThreadId: "other")));
+                        Assert.Equal(403, cross.StatusCode);
+                        var tools = await sdkClient.ControlCodexAsync(new("ws-alice", "tools"));
+                        Assert.Contains("docs/lookup", tools.Data.ToJsonString());
+                        Assert.DoesNotContain("hidden", tools.Data.ToJsonString());
+                        var control = Guid.NewGuid().ToString("N");
+                        var events = new List<string>();
+                        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                        {
+                            await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                new("codex", "interactive", WorkspaceId: "ws-alice", ControlId: control), timeout.Token))
+                            {
+                                events.Add(evt.Kind);
+                                if (evt.Kind == "question")
+                                {
+                                    var busy = await Assert.ThrowsAsync<HpkgInstallException>(() =>
+                                        installer.InstallAsync(upgrade, [], false, 301, "alice", timeout.Token));
+                                    Assert.Equal(409, busy.StatusCode);
+                                    Assert.Equal("ai_runtime_busy", busy.ErrorCode);
+                                    Assert.Equal(runtime.Pid, (await supervisor.EnsureRunningAsync("ai-runtime")).Pid);
+                                    using (var document = JsonDocument.Parse(evt.Content!))
+                                    {
+                                        var inputId = document.RootElement.GetProperty("inputId").GetString();
+                                        var answer = new HarborSdkCodexRequest("ws-alice", "answer", control, inputId, Answers: [["A"]]);
+                                        var wrong = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                                            sdkClient.ControlCodexAsync(answer with { ControlId = "other" }));
+                                        Assert.Equal(409, wrong.StatusCode);
+                                        await sdkClient.ControlCodexAsync(new("ws-alice", "steer", control, Text: "detail"));
+                                        await sdkClient.ControlCodexAsync(answer);
+                                        var duplicate = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(answer));
+                                        Assert.Equal(409, duplicate.StatusCode);
+                                    }
+                                }
+                                else if (evt.Kind == "activity")
+                                {
+                                    Assert.Contains("accepted", evt.Content);
+                                    await sdkClient.ControlCodexAsync(new("ws-alice", "interrupt", control));
+                                }
+                            }
+                        }
+                        Assert.Equal(["session", "question", "activity", "interrupted", "done"], events);
+                        var stale = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.ControlCodexAsync(new("ws-alice", "interrupt", control)));
+                        Assert.Equal(409, stale.StatusCode);
+
+                        upgrade.Position = 0;
+                        await installer.InstallAsync(upgrade, [], false, 301, "alice");
+                        var updated = await supervisor.EnsureRunningAsync("ai-runtime");
+                        Assert.Equal(nextVersion, updated.Version);
+                        Assert.NotEqual(runtime.Pid, updated.Pid);
+                        Assert.Equal(kernelPid, Environment.ProcessId);
+                        Assert.False((await aiCli.DiscoverEngineAsync(301, currentUid, false, "codex", workspaceDir, false, default)).FromCache);
+                        Assert.Single((await sdkClient.ControlCodexAsync(new("ws-alice", "list"))).Data["items"]!.AsArray());
+
+                        using (var reviewTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+                        {
+                            foreach (var mode in new[] { "plan", "accept-edits" })
+                            {
+                                var editable = mode == "accept-edits";
+                                if (editable)
+                                {
+                                    await coreDb.ExecuteWriteAsync(
+                                        "INSERT INTO app_capability_grants(app_id, capability, approved_by, approved_at_ms) VALUES($id, 'workspaces.rw', 1, $now);",
+                                        p =>
+                                        {
+                                            p.AddWithValue("$id", appId);
+                                            p.AddWithValue("$now", now);
+                                        });
+                                }
+                                var turnKey = Guid.NewGuid().ToString("N");
+                                var approved = false;
+                                var done = false;
+                                await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                    new("codex", "review", Mode: mode, WorkspaceId: "ws-alice", ControlId: turnKey), reviewTimeout.Token))
+                                {
+                                    if (evt.Kind == "approval")
+                                    {
+                                        Assert.True(editable);
+                                        using (var approval = JsonDocument.Parse(evt.Content!))
+                                        {
+                                            var approvalId = approval.RootElement.GetProperty("approvalId").GetString();
+                                            await sdkClient.ControlCodexAsync(new("ws-alice", "approve", turnKey, approvalId));
+                                            approved = true;
+                                        }
+                                    }
+                                    done |= evt.Kind == "done";
+                                }
+                                Assert.True(done);
+                                Assert.Equal(editable, approved);
+                            }
+                            var revision = preview.Data["revision"]!.ToString();
+                            var fork = new HarborSdkCodexRequest("ws-alice", "fork", ThreadId: "one", Revision: revision, ThroughTurnId: "t1");
+                            var outdated = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                                sdkClient.ControlCodexAsync(fork with { Revision = "old" }));
+                            Assert.Equal(409, outdated.StatusCode);
+                            Assert.Equal("fork", (await sdkClient.ControlCodexAsync(fork)).Data["entry"]!["externalId"]!.ToString());
+                            await sdkClient.ControlCodexAsync(fork with { Action = "archive", ThroughTurnId = null });
+                            await sdkClient.ControlCodexAsync(fork with { Action = "unarchive", ThroughTurnId = null });
+                        }
+
                         // 7. 停用引擎后立即返回 503 ai_cli_disabled
                         await aiCli.UpdateConfigItemsAsync(
                         [
@@ -525,13 +703,16 @@ public sealed class AiCliStreamTurnTests : IAsyncLifetime
                             "INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms) VALUES('global','1.0',4096,2,$now);",
                             p => p.AddWithValue("$now", now + 2));
 
+                        await VerifyChatAsync(sdkClient, aiDb);
+                        Assert.Equal(1L, await aiDb.QueryScalarInt64Async(
+                            "SELECT COUNT(*) FROM ai_invocations WHERE account_id=301 AND status='unconfirmed' AND model_logical_name='runtime-model'"));
                         var budgetedDraft = await sdkClient.CompleteAiCliTextAsync(
                             new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "budgeted-diff", "harbor-code.commit-draft"));
                         Assert.Equal("reply-codex:budgeted-diff:codex-thread-7", budgetedDraft.Text);
                         Assert.Equal(
                             (23, 31, "0.6", "unconfirmed"),
                             await aiDb.QuerySingleOrDefaultAsync(
-                                "SELECT prompt_tokens,completion_tokens,cost_decimal,status FROM ai_invocations WHERE account_id=301 AND status='unconfirmed';",
+                                "SELECT prompt_tokens,completion_tokens,cost_decimal,status FROM ai_invocations WHERE account_id=301 AND status='unconfirmed' AND meter='cli';",
                                 r => (r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3))));
 
                         var completeExceeded = await Assert.ThrowsAsync<HarborSdkException>(() =>

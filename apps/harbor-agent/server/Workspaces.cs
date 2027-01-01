@@ -77,13 +77,16 @@ internal sealed partial class Agent
     {
         var list = (await sdk.ListSharedWorkspacesAsync(ct)).Items;
         var trees = db.List(owner, "worktree");
+        var sessions = db.List(owner, "session").ToLookup(s => s.Str("projectId"));
         return new JsonArray(list.Where(w => !trees.Any(t => t.Str("id") == w.Id && list.Any(p => p.Id == t.Str("projectId"))))
             .Select(w =>
             {
                 var project = Project(w);
+                project["sessionCount"] = sessions[w.Id].Count(s => !s.Flag("archived"));
+                project["activeCount"] = sessions[w.Id].Count(s => s.Str("status") is "running" or "waiting-approval");
                 project["workspacesCount"] = 1 + trees.Count(t => t.Str("projectId") == w.Id && list.Any(x => x.Id == t.Str("id")));
                 return project;
-            }).ToArray());
+            }).OrderByDescending(p => p.Flag("pinned")).ToArray());
     }
 
     /// <summary>
@@ -104,6 +107,11 @@ internal sealed partial class Agent
     /// <returns>当前项目</returns>
     public async Task<JsonObject> Register(JsonObject input, string? id = null)
     {
+        if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") is not ("codex" or "custom" or "agy") ||
+            input.Str("defaultMode", "plan") is not ("plan" or "accept-edits" or "default" or "auto" or "sandbox"))
+        {
+            throw new ArgumentException();
+        }
         var original = id is null ? null : await Resolve(id);
         var root = input.Str("rootPath", original?.RootPath ?? "");
         if (!Path.IsPathFullyQualified(root) || root == "/" || root.Split('/').Contains(".."))
@@ -157,7 +165,8 @@ internal sealed partial class Agent
     public async Task<JsonObject> RemoveWorkspace(string id, bool primary)
     {
         var w = await Resolve(id);
-        Check(!db.List(owner, "session").Any(s => s.Str("workspaceId") == id && s.Str("status") == "running"));
+        Check(!db.List(owner, "session").Any(s => s.Str("workspaceId") == id && s.Str("status") is "running" or "waiting-approval"));
+        Check(!db.List(owner, "session").Any(s => s.Str("workspaceId") == id && Pending(s.Need("id"))["items"] is JsonArray { Count: > 0 }));
         if (!primary)
         {
             var project = await Resolve(Get("worktree", id).Need("projectId"));

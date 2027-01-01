@@ -360,7 +360,7 @@ const canSelectMcp = computed(
   () =>
     props.mcpApi &&
     props.workspace &&
-    !custom.value &&
+    props.composerParams.engine === "codex" &&
     !props.composerParams.projectKey &&
     props.composerParams.mode !== "auto" &&
     !props.browserEnabled &&
@@ -1256,7 +1256,7 @@ watch(
                 class="dw-msg-card dw-msg-user"
                 :class="{ 'dw-search-target': block.id === focusedBlock }"
               >
-                <strong>运行中追加</strong>
+                <strong>{{ tAgent("运行中追加", "Added during this turn") }}</strong>
                 <pre class="dw-user-text">{{ block.content }}</pre>
                 <button
                   v-if="canExecuteSession && !session?.archived && canRecall(block)"
@@ -1369,7 +1369,19 @@ watch(
 
       <p class="dw-approval-title" :class="{ 'dw-plan-steps': planApproval }">
         {{
-          pendingApproval.title || "Codex App Server 请求执行受保护操作，确认后将继续当前轮次推理"
+          "method" in pendingApproval &&
+          pendingApproval.method === "item/permissions/requestApproval"
+            ? tAgent(
+                "允许 Codex 在本轮剩余时间访问网络？",
+                "Allow network access for the rest of this turn?",
+              )
+            : pendingApproval.kind === "codex"
+              ? tAgent(
+                  "请核对本次 Codex 操作。批准仅对这次请求生效。",
+                  "Review this Codex action. Approval applies once.",
+                )
+              : pendingApproval.title ||
+                tAgent("请核对操作后再继续", "Review the action to continue")
         }}
       </p>
 
@@ -1393,6 +1405,7 @@ watch(
         <input
           v-if="
             canApproveCurrent &&
+            pendingApproval.kind !== 'codex' &&
             !browserApproval &&
             !mcpApproval &&
             !knowledgeApproval &&
@@ -1634,6 +1647,8 @@ watch(
       <McpPicker
         v-if="mcpOpen && canSelectMcp && workspace && mcpApi"
         :api="mcpApi"
+        :extensions="extensionApi"
+        :can-manage="canManageExtensions"
         :workspace-id="workspace.id"
         :locked="!!locked"
         @cancel="mcpOpen = false"

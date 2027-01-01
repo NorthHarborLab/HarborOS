@@ -30,7 +30,7 @@ pnpm --version
 | `kernel/Harbor.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
 | `sdk/Harbor.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
 | `sdk/Harbor.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
-| `apps/system/` | 22 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `HarborOS.slnx` 与 `web/pnpm-workspace.yaml` |
+| `apps/system/` | 24 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `HarborOS.slnx` 与 `web/pnpm-workspace.yaml` |
 | `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [Harbor Browser](../apps/harbor-browser/README.md) 与 Harbor Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
@@ -126,7 +126,7 @@ bash scripts/sdk/export-sdk-artifacts.sh
 
 [导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference 与桌面 SDK，保留已有包源与用户缓存。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。导出包的版本取自四个 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-独立应用仍有锁定 Harbor.AppSdk 0.3.0 的消费方。导出脚本先核对本地源中的原版归档，缺失时检查 NuGet 用户缓存。两处均未找到时，完整克隆可以从固定提交 `9ea2eccd08b72cb657a071fbbe19118b136b7fd0` 在临时目录重建。三条路径都核对发布时的 SHA-512，摘要不一致时停止。浅克隆或无 Git 目录需要能访问该提交，或提前提供原版 `.artifacts/sdk/nuget/Harbor.AppSdk.0.3.0.nupkg` 或相应的 NuGet 缓存。当前版 0.4.0 与历史版并存，不改消费方的锁文件。
+Harbor.AppSdk 当前版为 0.5.0。独立应用仍有锁定 0.3.0 与 0.4.0 的消费方。导出脚本先核对本地源，再查 NuGet 缓存。缺失时从固定提交 `9ea2eccd08b72cb657a071fbbe19118b136b7fd0`（0.3.0）或 `2f37814e4ec7f0d3b89b250f85dd5bc2d38db82f`（0.4.0）在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
@@ -184,6 +184,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
    - 目录树中的 `.harborignore` / `.nomedia` 标记文件（**包括 0 字节空文件**）必须无条件短路忽略其所在子树。
    - `local_file_privacy_exclusions` 规则必须在列目录、搜索、读取、传输、文件监听全链路统一生效，且按需惰性计算 `content_sha256`。
 9. **AI 预算、调用诊断与 Embedding 错误语义**
+   - [AI 运行时](../apps/system/ai-runtime/README.md) 独立发布。首次部署先准备工厂包与配套内核。兼容的模型或 CLI 协议升级只替换运行时包，不重启内核。活动调用期间升级返回 HTTP 409，待任务结束后重试。
    - 管理员可在“调用与用量”或“AI 配置”的左侧菜单选择“设置限额”，也可按 `Ctrl+K` 搜索“限额”。按全局、应用、账号或任务（应用及任务 ID）设置每日美元预算、单次输出 Token 上限和最大并发数。保存与删除需要提权，发生版本冲突时需重新加载。
    - 日预算按 UTC 零点重置，填 0 会阻止匹配的调用。多条策略同时生效，删除单条不会清除历史用量。计费调用需要匹配预算，委托任务还需自己的任务预算。这里不会修改上游订阅额度。
    - 内核 AI SDK 强制执行 `max_tokens` 上限裁剪与日预算配额校验（`ai_budget_policies`）。

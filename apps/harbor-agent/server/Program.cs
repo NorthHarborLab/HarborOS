@@ -75,7 +75,7 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.6.5", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.7.0", ["accountId"] = Service(ctx).Owner });
                 }));
                 app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
                 {
@@ -209,7 +209,7 @@ internal static class Program
                 }));
                 app.MapPost("/sessions/{id}/interrupt", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, Service(ctx).Interrupt(Id(ctx)));
+                    await Reply(ctx, await Service(ctx).Interrupt(Id(ctx)));
                 }));
                 app.MapPost("/sessions/{id}/queue", (RequestDelegate)(async ctx =>
                 {

@@ -92,10 +92,10 @@ for boot in 1 2; do
     fi
   fi
   if [[ "$boot" == 2 || ! -d /probe ]]; then
-    test "$(sqlite3 -readonly "$core" "SELECT count(*) FROM installed_apps;")" = 23
+    test "$(sqlite3 -readonly "$core" "SELECT count(*) FROM installed_apps;")" = 24
   fi
   test -z "$(find /tmp/native -name photos.db -print -quit)"
   kill -TERM "$pid"
   wait "$pid"
-  echo "原生内核第 $boot 次启动通过，23 个默认包已就绪"
+  echo "原生内核第 $boot 次启动通过，24 个默认包已就绪"
 done

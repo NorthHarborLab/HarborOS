@@ -4,9 +4,11 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Harbor.HostBridge;
 using Harbor.Kernel.Configuration;
 using Harbor.Kernel.Contracts;
+using Harbor.Kernel.Packages;
 using Harbor.Sqlite;
 
 namespace Harbor.Kernel.SystemTools;
@@ -105,6 +107,11 @@ public sealed partial class AiCliService
     private readonly KernelOptions _options;
 
     /// <summary>
+    /// 连接签名运行时的受控服务入口
+    /// </summary>
+    private readonly AppProcessSupervisor _supervisor;
+
+    /// <summary>
     /// 按 UID, 配置摘要与 UTC 日期索引的探测缓存
     /// </summary>
     private readonly ConcurrentDictionary<string, AiCliEnginesResultDto> _probeCache = new(StringComparer.Ordinal);
@@ -156,12 +163,23 @@ public sealed partial class AiCliService
     /// <param name="coreDb">核心账号数据库</param>
     /// <param name="auditStore">滚动审计库</param>
     /// <param name="options">内核配置</param>
+    /// <param name="supervisor">内核管理的软件进程</param>
     public AiCliService(
         [FromKeyedServices("Ai")] SqliteDatabase aiDb,
         SqliteDatabase coreDb,
         RollingAuditStore auditStore,
-        KernelOptions options)
+        KernelOptions options,
+        AppProcessSupervisor supervisor)
     {
+        _supervisor = supervisor;
+        supervisor.RegisterAppStoppedHook((app, _) =>
+        {
+            if (app == AppProcessSupervisor.RuntimeId)
+            {
+                InvalidateCaches();
+            }
+            return Task.CompletedTask;
+        });
         _aiDb = aiDb;
         _coreDb = coreDb;
         _auditStore = auditStore;
@@ -370,9 +388,7 @@ public sealed partial class AiCliService
                 [$"未在宿主机探测到 {engine} 可执行文件"]);
         }
 
-        var catalog = engine == EngineAgy
-            ? await DiscoverAgyAsync(actor, probe.ExecutablePath, normCwd, nowIso, ct).ConfigureAwait(false)
-            : await DiscoverCodexAsync(actor, probe.ExecutablePath, normCwd, nowIso, ct).ConfigureAwait(false);
+        var catalog = await DiscoverRuntimeAsync(actor, probe.ExecutablePath, engine, normCwd, nowIso, ct);
 
         if (!catalog.LoginRequired && catalog.Models.Length > 0)
         {
@@ -685,8 +701,7 @@ public sealed partial class AiCliService
                 "mcp" => AiCliParsers.ParseCodexMcpJson((await AiCliRpcClient.RunOnceAsync(
                     _options.HostAgentSocketPath, actor, probe.ExecutablePath, ["mcp", "list", "--json"], cwd,
                     TimeSpan.FromSeconds(25), ct).ConfigureAwait(false)).Stdout),
-                "plugin" => await ReadCodexPluginsAsync(actor, probe.ExecutablePath, cwd, ct).ConfigureAwait(false),
-                _ => await ReadCodexHooksAsync(actor, probe.ExecutablePath, cwd, ct).ConfigureAwait(false),
+                _ => await ReadCodexExtensionsAsync(actor, probe.ExecutablePath, kind, cwd, ct),
             };
         }
 
@@ -890,11 +905,19 @@ public sealed partial class AiCliService
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            await dispatch().ConfigureAwait(false);
-            dispatched = true;
-            var (text, reportedPromptTokens, reportedCompletionTokens) = engine == EngineAgy
-                ? await RunAgyTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false)
-                : await RunCodexTextAsync(actor, effectiveExe, bwrapPrefix, sandboxDir, model, prompt, timeout.Token).ConfigureAwait(false);
+            string[] cliArgs = engine == EngineAgy ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"];
+            var reply = await RpcAsync(new JsonObject
+            {
+                ["operation"] = "complete", ["engine"] = engine, ["model"] = model, ["prompt"] = prompt,
+                ["cwd"] = bwrapPrefix is null ? sandboxDir : "/workspace"
+            }, actor, effectiveExe, [.. bwrapPrefix ?? [], .. cliArgs], sandboxDir, timeout.Token, dispatch: async () =>
+            {
+                await dispatch().ConfigureAwait(false);
+                dispatched = true;
+            });
+            var text = reply["text"]!.ToString();
+            var reportedPromptTokens = reply["promptTokens"]?.GetValue<int>();
+            var reportedCompletionTokens = reply["completionTokens"]?.GetValue<int>();
             var cleaned = text.Trim();
             if (string.IsNullOrWhiteSpace(cleaned))
             {
@@ -1369,111 +1392,60 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
-    /// 经 ACP 握手与 agy usage 发现 Antigravity 完整目录
+    /// 将模型与技能协议委托给运行时, 本机文件仅在内核中扫描
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">agy 可执行文件绝对路径</param>
+    /// <param name="executable">CLI 可执行文件绝对路径</param>
+    /// <param name="engine">已验证的引擎代码</param>
     /// <param name="workingDirectory">可选工作区路径</param>
     /// <param name="nowIso">采样时间文本</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>Antigravity 引擎目录</returns>
-    private async Task<AiCliCatalogDto> DiscoverAgyAsync(
+    /// <returns>引擎目录</returns>
+    private async Task<AiCliCatalogDto> DiscoverRuntimeAsync(
         AiCliActor actor,
         string executable,
+        string engine,
         string? workingDirectory,
         string nowIso,
         CancellationToken ct)
     {
         var warnings = new List<string>();
         var cwd = workingDirectory ?? SafeWorkingDirectory(actor.HomeDirectory);
-        var discoveredCommands = new List<AiCliCommandDto>();
-        AiCliModelOptionDto[] models = [];
-        var modes = AgyModes;
-        var loginRequired = false;
-
+        AiCliCatalogDto catalog;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            await using var rpc = await AiCliRpcClient.StartAsync(
-                _options.HostAgentSocketPath,
-                actor,
-                executable,
-                ["acp", "--stdio", "--disable-telemetry", "--sandbox"],
-                cwd,
-                (frame, _) =>
-                {
-                    if (frame.GetString("method") == "session/update")
-                    {
-                        var update = frame.GetField("params").GetField("update");
-                        if (update.GetString("sessionUpdate") == "available_commands_update")
-                        {
-                            foreach (var cmd in update.GetItems("availableCommands"))
-                            {
-                                var name = cmd.GetString("name");
-                                if (!string.IsNullOrWhiteSpace(name))
-                                {
-                                    lock (discoveredCommands)
-                                    {
-                                        if (!discoveredCommands.Any(c => c.Name == name))
-                                        {
-                                            discoveredCommands.Add(new AiCliCommandDto(name, cmd.GetString("description") ?? name, cmd.GetField("input").GetString("hint"), "user"));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    return Task.CompletedTask;
-                },
-                timeout.Token).ConfigureAwait(false);
-
-            _ = await rpc.RequestAsync("initialize", w =>
+            var reply = await RpcAsync(new JsonObject
             {
-                w.WriteStartObject();
-                w.WriteNumber("protocolVersion", 1);
-                w.WriteStartObject("clientCapabilities");
-                w.WriteEndObject();
-                w.WriteStartObject("clientInfo");
-                w.WriteString("name", "harbor-os");
-                w.WriteString("version", "1.0.0");
-                w.WriteEndObject();
-                w.WriteEndObject();
-            }, timeout.Token).ConfigureAwait(false);
-
-            var session = await rpc.RequestAsync("session/new", w =>
-            {
-                w.WriteStartObject();
-                w.WriteString("cwd", cwd);
-                w.WriteStartArray("mcpServers");
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }, timeout.Token).ConfigureAwait(false);
-
-            (models, modes) = AiCliParsers.ParseAgySession(session);
+                ["operation"] = "discovery", ["engine"] = engine, ["cwd"] = cwd, ["captured"] = nowIso
+            }, actor, executable, engine == EngineAgy ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"], cwd, timeout.Token);
+            catalog = reply.Deserialize(KernelJsonContext.Default.AiCliCatalogDto) ?? throw new InvalidDataException();
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
         {
-            if (ex.Message.Contains("login", StringComparison.OrdinalIgnoreCase) ||
-                ex.Message.Contains("auth", StringComparison.OrdinalIgnoreCase))
+            if (engine == EngineCodex)
             {
-                loginRequired = true;
+                return new(engine, "app-server", null, false, [], CodexModes, [], [], nowIso, false, [$"Codex app-server 探测未完成: {ex.Message}"]);
             }
-            else
+            if (!ex.Message.Contains("login", StringComparison.OrdinalIgnoreCase) && !ex.Message.Contains("auth", StringComparison.OrdinalIgnoreCase))
             {
                 warnings.Add($"Antigravity ACP 探测未完成: {ex.Message}");
             }
+            catalog = new(engine, "acp", null, true, [], AgyModes, [], [], nowIso, false, []);
         }
 
+        if (engine == EngineCodex)
+        {
+            return catalog;
+        }
+        warnings.AddRange(catalog.Warnings);
+        var discoveredCommands = catalog.Commands.ToList();
         foreach (var skill in AiCliParsers.ScanAgySkills(actor.HomeDirectory, workingDirectory))
         {
-            lock (discoveredCommands)
+            if (!discoveredCommands.Any(c => c.Name == skill.Name))
             {
-                if (!discoveredCommands.Any(c => c.Name == skill.Name))
-                {
-                    discoveredCommands.Add(skill);
-                }
+                discoveredCommands.Add(skill);
             }
         }
 
@@ -1490,7 +1462,7 @@ public sealed partial class AiCliService
                 ct).ConfigureAwait(false);
             if (exit == 0)
             {
-                quotas = AiCliParsers.ParseAgyUsage(stdout);
+                quotas = await ParseUsageAsync(stdout, ct);
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
@@ -1498,144 +1470,22 @@ public sealed partial class AiCliService
             warnings.Add("未能读取 Antigravity 配额信息");
         }
 
-        if (models.Length == 0 && !loginRequired)
-        {
-            loginRequired = true;
-        }
-
-        return new AiCliCatalogDto(
-            EngineAgy,
-            "acp",
-            loginRequired ? null : "antigravity",
-            loginRequired,
-            models,
-            modes,
-            discoveredCommands.ToArray(),
-            quotas,
-            nowIso,
-            false,
-            warnings.ToArray());
+        return catalog with { Commands = discoveredCommands.ToArray(), Quotas = quotas, Warnings = warnings.ToArray() };
     }
 
     /// <summary>
-    /// 经 Codex app-server 握手发现账号, 模型, 技能与配额窗口
+    /// 仅转发成功的用量输出, 标准错误在宿主侧脱敏
     /// </summary>
-    /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">codex 可执行文件绝对路径</param>
-    /// <param name="workingDirectory">可选工作区路径</param>
-    /// <param name="nowIso">采样时间文本</param>
+    /// <param name="stdout">用量正文</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>Codex 引擎目录</returns>
-    private async Task<AiCliCatalogDto> DiscoverCodexAsync(
-        AiCliActor actor,
-        string executable,
-        string? workingDirectory,
-        string nowIso,
-        CancellationToken ct)
+    /// <returns>订阅窗口</returns>
+    private async Task<AiCliQuotaWindowDto[]> ParseUsageAsync(string stdout, CancellationToken ct)
     {
-        var warnings = new List<string>();
-        var cwd = workingDirectory ?? SafeWorkingDirectory(actor.HomeDirectory);
-        var models = new List<AiCliModelOptionDto>();
-        AiCliCommandDto[] commands = [];
-        AiCliQuotaWindowDto[] quotas = [];
-        string? accountType = null;
-        var loginRequired = false;
-
-        try
+        var result = await _supervisor.InvokeRuntimeAsync(new JsonObject
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            await using var rpc = await AiCliRpcClient.StartAsync(
-                _options.HostAgentSocketPath,
-                actor,
-                executable,
-                ["app-server", "--stdio"],
-                cwd,
-                onFrame: null,
-                timeout.Token).ConfigureAwait(false);
-
-            await InitializeCodexAsync(rpc, timeout.Token).ConfigureAwait(false);
-
-            var accountResp = await rpc.RequestAsync("account/read", w =>
-            {
-                w.WriteStartObject();
-                w.WriteBoolean("refreshToken", false);
-                w.WriteEndObject();
-            }, timeout.Token).ConfigureAwait(false);
-            (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(accountResp);
-
-            if (!loginRequired)
-            {
-                string? cursor = null;
-                var seenCursors = new HashSet<string>(StringComparer.Ordinal);
-                do
-                {
-                    var currentCursor = cursor;
-                    var page = await rpc.RequestAsync("model/list", w =>
-                    {
-                        w.WriteStartObject();
-                        if (currentCursor is not null)
-                        {
-                            w.WriteString("cursor", currentCursor);
-                        }
-
-                        w.WriteNumber("limit", 100);
-                        w.WriteBoolean("includeHidden", false);
-                        w.WriteEndObject();
-                    }, timeout.Token).ConfigureAwait(false);
-                    models.AddRange(AiCliParsers.ParseCodexModels(page));
-                    cursor = page.GetString("nextCursor");
-                }
-                while (cursor is not null && seenCursors.Count < 10 && seenCursors.Add(cursor));
-
-                try
-                {
-                    var skillsResp = await rpc.RequestAsync("skills/list", w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteStartArray("cwds");
-                        w.WriteStringValue(cwd);
-                        w.WriteEndArray();
-                        w.WriteEndObject();
-                    }, timeout.Token).ConfigureAwait(false);
-                    commands = AiCliParsers.ParseCodexSkills(skillsResp);
-                }
-                catch (InvalidOperationException)
-                {
-                    warnings.Add("Codex 未返回技能列表");
-                }
-
-                try
-                {
-                    var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w =>
-                    {
-                        w.WriteNullValue();
-                    }, timeout.Token).ConfigureAwait(false);
-                    quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
-                }
-                catch (InvalidOperationException)
-                {
-                    warnings.Add("未能读取 Codex 订阅额度");
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
-        {
-            warnings.Add($"Codex app-server 探测未完成: {ex.Message}");
-        }
-
-        return new AiCliCatalogDto(
-            EngineCodex,
-            "app-server",
-            accountType,
-            loginRequired,
-            models.ToArray(),
-            CodexModes,
-            commands,
-            quotas,
-            nowIso,
-            false,
-            warnings.ToArray());
+            ["operation"] = "quotas", ["engine"] = EngineAgy, ["usage"] = stdout
+        }, null, ct);
+        return result["quotas"].Deserialize(KernelJsonContext.Default.AiCliQuotaWindowDtoArray) ?? [];
     }
 
     /// <summary>
@@ -1728,7 +1578,7 @@ public sealed partial class AiCliService
                     ct).ConfigureAwait(false);
                 if (exit == 0)
                 {
-                    quotas = AiCliParsers.ParseAgyUsage(stdout);
+                    quotas = await ParseUsageAsync(stdout, ct);
                     if (quotas.Length > 0)
                     {
                         break;
@@ -1869,56 +1719,12 @@ public sealed partial class AiCliService
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(18));
-            await using var rpc = await AiCliRpcClient.StartAsync(
-                _options.HostAgentSocketPath,
-                actor,
-                executable,
-                ["app-server", "--stdio"],
-                cwd,
-                onFrame: null,
-                timeout.Token).ConfigureAwait(false);
-
-            await InitializeCodexAsync(rpc, timeout.Token).ConfigureAwait(false);
-            var accountResp = await rpc.RequestAsync("account/read", w =>
-            {
-                w.WriteStartObject();
-                w.WriteBoolean("refreshToken", false);
-                w.WriteEndObject();
-            }, timeout.Token).ConfigureAwait(false);
-            (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(accountResp);
-
-            if (!loginRequired)
-            {
-                try
-                {
-                    var limitsResp = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), timeout.Token).ConfigureAwait(false);
-                    quotas = AiCliParsers.ParseCodexRateLimits(limitsResp);
-                }
-                catch (InvalidOperationException ex)
-                {
-                    warning = $"Codex 配额读取失败: {ex.Message}";
-                }
-
-                if (quotas.Length == 0)
-                {
-                    var refreshedAccount = await rpc.RequestAsync("account/read", w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteBoolean("refreshToken", true);
-                        w.WriteEndObject();
-                    }, timeout.Token).ConfigureAwait(false);
-                    (loginRequired, accountType) = AiCliParsers.ParseCodexAccount(refreshedAccount);
-                    if (!loginRequired)
-                    {
-                        var retryLimits = await rpc.RequestAsync("account/rateLimits/read", w => w.WriteNullValue(), timeout.Token).ConfigureAwait(false);
-                        quotas = AiCliParsers.ParseCodexRateLimits(retryLimits);
-                        if (quotas.Length > 0)
-                        {
-                            warning = null;
-                        }
-                    }
-                }
-            }
+            var result = await RpcAsync(new JsonObject { ["operation"] = "quotas", ["engine"] = EngineCodex },
+                actor, executable, ["app-server", "--stdio"], cwd, timeout.Token);
+            quotas = result["quotas"].Deserialize(KernelJsonContext.Default.AiCliQuotaWindowDtoArray) ?? [];
+            accountType = result["accountType"]?.ToString();
+            loginRequired = result["loginRequired"]!.GetValue<bool>();
+            warning = result["warning"]?.ToString();
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
         {
@@ -2004,87 +1810,28 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
-    /// 通过 Codex app-server 读取插件清单
+    /// 通过 Codex app-server 读取插件及钩子清单
     /// </summary>
     /// <param name="actor">目标 Linux 用户</param>
     /// <param name="executable">codex 路径</param>
+    /// <param name="kind">扩展类型</param>
     /// <param name="cwd">工作目录</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>插件数组</returns>
-    private async Task<AiCliExtensionItemDto[]> ReadCodexPluginsAsync(
+    /// <returns>插件及钩子数组</returns>
+    private async Task<AiCliExtensionItemDto[]> ReadCodexExtensionsAsync(
         AiCliActor actor,
         string executable,
+        string kind,
         string cwd,
         CancellationToken ct)
     {
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(25));
-            await using var rpc = await AiCliRpcClient.StartAsync(
-                _options.HostAgentSocketPath, actor, executable, ["app-server", "--stdio"], cwd, null, timeout.Token).ConfigureAwait(false);
-            await InitializeCodexAsync(rpc, timeout.Token).ConfigureAwait(false);
-            try
-            {
-                var installed = await rpc.RequestAsync("plugin/installed", w =>
-                {
-                    w.WriteStartObject();
-                    w.WriteStartArray("cwds");
-                    w.WriteStringValue(cwd);
-                    w.WriteEndArray();
-                    w.WriteEndObject();
-                }, timeout.Token).ConfigureAwait(false);
-                return AiCliParsers.ParseCodexPlugins(installed);
-            }
-            catch (InvalidOperationException)
-            {
-                var list = await rpc.RequestAsync("plugin/list", w =>
-                {
-                    w.WriteStartObject();
-                    w.WriteStartArray("cwds");
-                    w.WriteStringValue(cwd);
-                    w.WriteEndArray();
-                    w.WriteEndObject();
-                }, timeout.Token).ConfigureAwait(false);
-                return AiCliParsers.ParseCodexPlugins(list);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
-        {
-            return [];
-        }
-    }
-
-    /// <summary>
-    /// 通过 Codex app-server 读取钩子清单
-    /// </summary>
-    /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">codex 路径</param>
-    /// <param name="cwd">工作目录</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>钩子数组</returns>
-    private async Task<AiCliExtensionItemDto[]> ReadCodexHooksAsync(
-        AiCliActor actor,
-        string executable,
-        string cwd,
-        CancellationToken ct)
-    {
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            await using var rpc = await AiCliRpcClient.StartAsync(
-                _options.HostAgentSocketPath, actor, executable, ["app-server", "--stdio"], cwd, null, timeout.Token).ConfigureAwait(false);
-            await InitializeCodexAsync(rpc, timeout.Token).ConfigureAwait(false);
-            var resp = await rpc.RequestAsync("hooks/list", w =>
-            {
-                w.WriteStartObject();
-                w.WriteStartArray("cwds");
-                w.WriteStringValue(cwd);
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }, timeout.Token).ConfigureAwait(false);
-            return AiCliParsers.ParseCodexHooks(resp);
+            timeout.CancelAfter(TimeSpan.FromSeconds(kind == "plugin" ? 25 : 20));
+            var reply = await RpcAsync(new JsonObject { ["operation"] = "extensions", ["cwd"] = cwd, ["kind"] = kind },
+                actor, executable, ["app-server", "--stdio"], cwd, timeout.Token);
+            return reply.Deserialize(KernelJsonContext.Default.AiCliExtensionsResultDto)?.Items ?? [];
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
         {
@@ -2148,349 +1895,6 @@ public sealed partial class AiCliService
 
             w.WriteEndObject();
         }, timeout.Token).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// 通过 Antigravity ACP 计划模式执行单轮只读纯文本推理并采集上报的令牌用量
-    /// </summary>
-    /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">agy 或 bwrap 路径</param>
-    /// <param name="bwrapPrefix">可选 bwrap 前置参数</param>
-    /// <param name="sandboxDir">临时只读目录</param>
-    /// <param name="model">选定模型</param>
-    /// <param name="prompt">文本提示词</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>回复文本与可选上报输入输出令牌数</returns>
-    private async Task<(string Text, int? PromptTokens, int? CompletionTokens)> RunAgyTextAsync(
-        AiCliActor actor,
-        string executable,
-        string[]? bwrapPrefix,
-        string sandboxDir,
-        string model,
-        string prompt,
-        CancellationToken ct)
-    {
-        var buffer = new StringBuilder();
-        int? reportedPrompt = null;
-        int? reportedCompletion = null;
-        AiCliRpcClient? clientRef = null;
-        string[] cliArgs = ["acp", "--stdio", "--disable-telemetry", "--sandbox"];
-        var startArgs = bwrapPrefix is null ? cliArgs : [.. bwrapPrefix, .. cliArgs];
-        var rpcCwd = bwrapPrefix is null ? sandboxDir : "/workspace";
-
-        await using var rpc = await AiCliRpcClient.StartAsync(
-            _options.HostAgentSocketPath,
-            actor,
-            executable,
-            startArgs,
-            sandboxDir,
-            async (frame, token) =>
-            {
-                var method = frame.GetString("method");
-                if (method == "session/request_permission" &&
-                    frame.TryGetProperty("id", out var reqId) &&
-                    clientRef is not null)
-                {
-                    await clientRef.SendFrameAsync(w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("jsonrpc", "2.0");
-                        w.WritePropertyName("id");
-                        reqId.WriteTo(w);
-                        w.WriteStartObject("result");
-                        w.WriteStartObject("outcome");
-                        w.WriteString("outcome", "cancelled");
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                    }, token).ConfigureAwait(false);
-                    return;
-                }
-
-                if (method == "session/update")
-                {
-                    var update = frame.GetField("params").GetField("update");
-                    ExtractReportedTokenUsage(update, ref reportedPrompt, ref reportedCompletion);
-                    if (update.GetString("sessionUpdate") == "agent_message_chunk")
-                    {
-                        var chunk = update.GetField("content").GetString("text") ?? update.GetString("text");
-                        if (!string.IsNullOrEmpty(chunk))
-                        {
-                            lock (buffer)
-                            {
-                                buffer.Append(chunk);
-                            }
-                        }
-                    }
-                }
-            },
-            ct).ConfigureAwait(false);
-        clientRef = rpc;
-
-        _ = await rpc.RequestAsync("initialize", w =>
-        {
-            w.WriteStartObject();
-            w.WriteNumber("protocolVersion", 1);
-            w.WriteStartObject("clientCapabilities");
-            w.WriteEndObject();
-            w.WriteStartObject("clientInfo");
-            w.WriteString("name", "harbor-ai");
-            w.WriteString("version", "1.0.0");
-            w.WriteEndObject();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-
-        var session = await rpc.RequestAsync("session/new", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("cwd", rpcCwd);
-            w.WriteStartArray("mcpServers");
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-        var sessionId = session.GetString("sessionId") ?? throw new InvalidOperationException("ACP session missing");
-
-        foreach (var (configId, value) in new[] { ("model", model), ("mode", "plan") })
-        {
-            if (string.IsNullOrWhiteSpace(value) || value == "default")
-            {
-                continue;
-            }
-
-            var opt = session.GetItems("configOptions").FirstOrDefault(item => item.GetString("id") == configId);
-            if (opt.ValueKind != JsonValueKind.Undefined &&
-                opt.GetString("currentValue") != value &&
-                opt.GetItems("options").Any(item => item.GetString("value") == value))
-            {
-                session = await rpc.RequestAsync("session/set_config_option", w =>
-                {
-                    w.WriteStartObject();
-                    w.WriteString("sessionId", sessionId);
-                    w.WriteString("configId", configId);
-                    w.WriteString("value", value);
-                    w.WriteEndObject();
-                }, ct).ConfigureAwait(false);
-            }
-        }
-
-        var promptResult = await rpc.RequestAsync("session/prompt", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("sessionId", sessionId);
-            w.WriteStartArray("prompt");
-            w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", prompt);
-            w.WriteEndObject();
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-        ExtractReportedTokenUsage(promptResult, ref reportedPrompt, ref reportedCompletion);
-
-        lock (buffer)
-        {
-            return (buffer.ToString(), reportedPrompt, reportedCompletion);
-        }
-    }
-
-    /// <summary>
-    /// 通过 Codex app-server 只读临时线程执行单轮纯文本推理并采集上报的令牌用量
-    /// </summary>
-    /// <param name="actor">目标 Linux 用户</param>
-    /// <param name="executable">codex 或 bwrap 路径</param>
-    /// <param name="bwrapPrefix">可选 bwrap 前置参数</param>
-    /// <param name="sandboxDir">临时只读目录</param>
-    /// <param name="model">选定模型</param>
-    /// <param name="prompt">文本提示词</param>
-    /// <param name="ct">取消令牌</param>
-    /// <returns>回复文本与可选上报输入输出令牌数</returns>
-    private async Task<(string Text, int? PromptTokens, int? CompletionTokens)> RunCodexTextAsync(
-        AiCliActor actor,
-        string executable,
-        string[]? bwrapPrefix,
-        string sandboxDir,
-        string model,
-        string prompt,
-        CancellationToken ct)
-    {
-        var deltaBuffer = new StringBuilder();
-        string? completedText = null;
-        int? reportedPrompt = null;
-        int? reportedCompletion = null;
-        var turnDone = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        AiCliRpcClient? clientRef = null;
-        string[] cliArgs = ["app-server", "--stdio"];
-        var startArgs = bwrapPrefix is null ? cliArgs : [.. bwrapPrefix, .. cliArgs];
-        var rpcCwd = bwrapPrefix is null ? sandboxDir : "/workspace";
-
-        await using var rpc = await AiCliRpcClient.StartAsync(
-            _options.HostAgentSocketPath,
-            actor,
-            executable,
-            startArgs,
-            sandboxDir,
-            async (frame, token) =>
-            {
-                var method = frame.GetString("method");
-                if (method is null)
-                {
-                    return;
-                }
-
-                if (frame.TryGetProperty("id", out var reqId) && clientRef is not null)
-                {
-                    await clientRef.SendFrameAsync(w =>
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("jsonrpc", "2.0");
-                        w.WritePropertyName("id");
-                        reqId.WriteTo(w);
-                        w.WriteStartObject("result");
-                        w.WriteString("decision", "decline");
-                        w.WriteEndObject();
-                        w.WriteEndObject();
-                    }, token).ConfigureAwait(false);
-                    return;
-                }
-
-                var parameters = frame.GetField("params");
-                ExtractReportedTokenUsage(parameters, ref reportedPrompt, ref reportedCompletion);
-                if (method == "item/agentMessage/delta")
-                {
-                    var delta = parameters.GetString("delta");
-                    if (!string.IsNullOrEmpty(delta))
-                    {
-                        lock (deltaBuffer)
-                        {
-                            deltaBuffer.Append(delta);
-                        }
-                    }
-                }
-                else if (method == "item/completed")
-                {
-                    var item = parameters.GetField("item");
-                    if (item.GetString("type") == "agentMessage" && item.GetString("text") is { } fullText)
-                    {
-                        completedText = fullText;
-                    }
-                }
-                else if (method == "turn/completed")
-                {
-                    var turn = parameters.GetField("turn");
-                    ExtractReportedTokenUsage(turn, ref reportedPrompt, ref reportedCompletion);
-                    var status = turn.GetString("status");
-                    if (status is "failed" or "error")
-                    {
-                        turnDone.TrySetException(new InvalidOperationException(turn.GetField("error").GetString("message") ?? "Codex turn failed"));
-                    }
-                    else
-                    {
-                        turnDone.TrySetResult(status);
-                    }
-                }
-            },
-            ct).ConfigureAwait(false);
-        clientRef = rpc;
-
-        using var reg = ct.Register(() => turnDone.TrySetCanceled(ct));
-        await InitializeCodexAsync(rpc, ct).ConfigureAwait(false);
-        var threadResp = await rpc.RequestAsync("thread/start", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("cwd", rpcCwd);
-            if (!string.IsNullOrWhiteSpace(model) && model != "default")
-            {
-                w.WriteString("model", model);
-            }
-
-            w.WriteString("sandbox", "read-only");
-            w.WriteString("approvalPolicy", "never");
-            w.WriteBoolean("ephemeral", true);
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-        var threadId = threadResp.GetField("thread").GetString("id") ?? threadResp.GetString("threadId") ?? throw new InvalidOperationException("Codex thread missing");
-
-        _ = await rpc.RequestAsync("turn/start", w =>
-        {
-            w.WriteStartObject();
-            w.WriteString("threadId", threadId);
-            w.WriteString("cwd", rpcCwd);
-            if (!string.IsNullOrWhiteSpace(model) && model != "default")
-            {
-                w.WriteString("model", model);
-            }
-
-            w.WriteString("approvalPolicy", "never");
-            w.WriteStartArray("input");
-            w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", prompt);
-            w.WriteStartArray("text_elements");
-            w.WriteEndArray();
-            w.WriteEndObject();
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }, ct).ConfigureAwait(false);
-
-        _ = await turnDone.Task.ConfigureAwait(false);
-        lock (deltaBuffer)
-        {
-            var output = deltaBuffer.Length > 0 ? deltaBuffer.ToString() : completedText ?? string.Empty;
-            return (output, reportedPrompt, reportedCompletion);
-        }
-    }
-
-    /// <summary>
-    /// 从 ACP 或 Codex JSON-RPC 负载节点中提取上报的输入与输出令牌计数
-    /// </summary>
-    /// <param name="element">JSON 对象元素</param>
-    /// <param name="promptTokens">累计捕获的输入令牌数引用</param>
-    /// <param name="completionTokens">累计捕获的输出令牌数引用</param>
-    private static void ExtractReportedTokenUsage(JsonElement element, ref int? promptTokens, ref int? completionTokens)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        static void InspectUsageObject(JsonElement obj, ref int? prompt, ref int? completion)
-        {
-            if (obj.ValueKind != JsonValueKind.Object)
-            {
-                return;
-            }
-
-            foreach (var key in new[] { "input_tokens", "inputTokens", "prompt_tokens", "promptTokens" })
-            {
-                if (obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var parsed) && parsed > 0)
-                {
-                    prompt = parsed;
-                    break;
-                }
-            }
-
-            foreach (var key in new[] { "output_tokens", "outputTokens", "completion_tokens", "completionTokens" })
-            {
-                if (obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var parsed) && parsed > 0)
-                {
-                    completion = parsed;
-                    break;
-                }
-            }
-        }
-
-        InspectUsageObject(element, ref promptTokens, ref completionTokens);
-        foreach (var childKey in new[] { "usage", "tokenUsage", "totalTokenUsage", "lastTokenUsage" })
-        {
-            if (element.TryGetProperty(childKey, out var child))
-            {
-                InspectUsageObject(child, ref promptTokens, ref completionTokens);
-                if (child.ValueKind == JsonValueKind.Object && child.TryGetProperty("total", out var total))
-                {
-                    InspectUsageObject(total, ref promptTokens, ref completionTokens);
-                }
-            }
-        }
     }
 
     /// <summary>

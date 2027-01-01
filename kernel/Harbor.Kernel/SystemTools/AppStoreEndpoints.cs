@@ -670,7 +670,14 @@ internal sealed partial class CoreApi
             return Error(404, "not_found");
         }
 
-        await Installer.RollbackSystemPackageAsync(appId, Ct);
+        try
+        {
+            await Installer.RollbackSystemPackageAsync(appId, Ct);
+        }
+        catch (HpkgInstallException ex)
+        {
+            return Error(ex.StatusCode, ex.ErrorCode);
+        }
         var dto = (await LoadInstalledAppDtosAsync(KernelLocalizer.Locale(context)))
             .FirstOrDefault(a => a.AppId == appId);
         return dto is null

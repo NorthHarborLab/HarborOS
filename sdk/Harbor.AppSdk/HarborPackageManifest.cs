@@ -348,6 +348,8 @@ public sealed record HarborPackageSignature(
 [JsonSerializable(typeof(HarborSdkAiCliCatalogResponse))]
 [JsonSerializable(typeof(HarborSdkAiCliCompleteRequest))]
 [JsonSerializable(typeof(HarborSdkAiCliCompleteResponse))]
+[JsonSerializable(typeof(HarborSdkCodexRequest))]
+[JsonSerializable(typeof(HarborSdkCodexResponse))]
 [JsonSerializable(typeof(HarborSdkAiCliTurnRequest))]
 [JsonSerializable(typeof(HarborSdkAiCliTurnEvent))]
 [JsonSerializable(typeof(HarborSdkAiCliExtensionsRequest))]

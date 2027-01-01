@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { nextTick, onMounted, watch } from "vue";
+import { nextTick, watch, ref, shallowRef } from "vue";
+import { Pin, PinOff } from "lucide-vue-next";
+import { pinProject } from "../../agentBackendClient";
+import { agentFeedback } from "../agentFeedback";
+import { tAgent } from "../agentLocale";
 import { projectDirectoryColumns } from "../definitions/columns";
 import { formatEngineLabel, formatModeLabel } from "../definitions/constants";
 import type { DesktopDevProject } from "../definitions/types";
@@ -21,6 +25,35 @@ const emit = defineEmits<{
   edit: [project: DesktopDevProject];
   remove: [project: DesktopDevProject];
 }>();
+
+const changing = ref(false);
+function pinned(row: DesktopDevProject) {
+  return "pinned" in row && row.pinned === true;
+}
+function counts(row: DesktopDevProject) {
+  const total =
+    "sessionCount" in row && typeof row.sessionCount === "number" ? row.sessionCount : 0;
+  const active = "activeCount" in row && typeof row.activeCount === "number" ? row.activeCount : 0;
+  return tAgent(`${total} 个会话 · ${active} 个进行中`, `${total} sessions · ${active} active`);
+}
+async function togglePin(row: DesktopDevProject) {
+  if (changing.value || !props.canManageProject) return;
+  changing.value = true;
+  try {
+    await pinProject(row.id, row.version, !pinned(row));
+    await reloadIfMounted();
+  } catch (error) {
+    void agentFeedback.notifyError(error, tAgent("更新置顶状态失败", "Failed to update pin"));
+  } finally {
+    changing.value = false;
+  }
+}
+const keyword = ref("");
+const projects = shallowRef<DesktopDevProject[]>();
+const engine = ref("");
+watch([keyword, engine], () => {
+  if (gridApi.isMounted) void gridApi.reload();
+});
 
 const [ProjectGrid, gridApi] = useVbenVxeGrid<DesktopDevProject>({
   persistenceKey: "dev-workbench-projects-grid",
@@ -42,7 +75,15 @@ const [ProjectGrid, gridApi] = useVbenVxeGrid<DesktopDevProject>({
     proxyConfig: {
       ajax: {
         query: async ({ page }) => {
-          const all = await props.loadProjects();
+          projects.value ??= await props.loadProjects();
+          const filter = keyword.value.toLowerCase().trim();
+          const all = projects.value.filter(
+            (row) =>
+              (!engine.value || engine.value === row.defaultEngine) &&
+              [row.name, row.rootPath, row.defaultModel].some((value) =>
+                value?.toLowerCase().includes(filter),
+              ),
+          );
           const currentPage = page?.currentPage ?? 1;
           const pageSize = page?.pageSize ?? 20;
           const start = (currentPage - 1) * pageSize;
@@ -59,22 +100,16 @@ const [ProjectGrid, gridApi] = useVbenVxeGrid<DesktopDevProject>({
 async function reloadIfMounted(): Promise<void> {
   await nextTick();
   if (props.open && gridApi.isMounted) {
+    projects.value = undefined;
     await gridApi.reload();
   }
 }
 
-onMounted(() => {
-  if (props.open) {
-    void reloadIfMounted();
-  }
-});
-
 watch(
   () => props.open,
-  (isOpen) => {
-    if (isOpen) {
-      void reloadIfMounted();
-    }
+  (open) => {
+    if (!open) projects.value = undefined;
+    else if (gridApi.isMounted) void reloadIfMounted();
   },
   { flush: "post" },
 );
@@ -96,21 +131,53 @@ function handleConfirm(): void {
   <FormModal
     class="dw-directory-modal"
     :open="open"
-    title="研发项目目录管理"
+    :title="tAgent('项目目录', 'Projects')"
     :busy="busy"
     :show-reset="false"
-    :confirm-text="canManageProject ? '新建项目' : '完成'"
+    :confirm-text="canManageProject ? tAgent('新建项目', 'New project') : tAgent('完成', 'Done')"
     @cancel="emit('close')"
     @confirm="handleConfirm"
   >
+    <div class="project-search">
+      <input
+        v-model="keyword"
+        class="dw-input"
+        type="search"
+        :aria-label="tAgent('搜索项目', 'Search projects')"
+        :placeholder="tAgent('搜索名称、路径或模型', 'Search names, paths or models')"
+      />
+      <select v-model="engine" :aria-label="tAgent('按引擎筛选', 'Filter by engine')">
+        <option value="">{{ tAgent("全部引擎", "All engines") }}</option>
+        <option v-for="key in ['codex', 'agy', 'custom'] as const" :key="key" :value="key">
+          {{ formatEngineLabel(key) }}
+        </option>
+      </select>
+      <button type="button" class="button" :disabled="busy" @click="reloadIfMounted">
+        {{ tAgent("刷新", "Refresh") }}
+      </button>
+    </div>
     <div class="dw-directory-grid-shell">
-      <ProjectGrid>
+      <ProjectGrid @vue:mounted="reloadIfMounted">
         <template #project="{ row }">
           <div class="dw-grid-project-cell">
             <div class="dw-grid-project-top">
+              <button
+                v-if="canManageProject"
+                type="button"
+                class="table-row-action"
+                :aria-pressed="pinned(row)"
+                :disabled="changing || busy"
+                :aria-label="
+                  pinned(row) ? tAgent('取消置顶', 'Unpin') : tAgent('置顶项目', 'Pin project')
+                "
+                @click.stop="togglePin(row)"
+              >
+                <component :is="pinned(row) ? PinOff : Pin" :size="14" />
+              </button>
               <strong>{{ row.name }}</strong>
+              <small class="dw-muted">{{ counts(row) }}</small>
               <span v-if="row.id === activeProjectId" class="dw-tag" data-tone="success">
-                当前活动
+                {{ tAgent("当前活动", "Current") }}
               </span>
             </div>
             <span class="dw-mono dw-muted dw-truncate">
@@ -141,7 +208,7 @@ function handleConfirm(): void {
               :disabled="busy || row.id === activeProjectId"
               @click="emit('select', row)"
             >
-              切换
+              {{ tAgent("切换", "Switch") }}
             </button>
             <button
               v-if="canManageProject"
@@ -150,7 +217,7 @@ function handleConfirm(): void {
               :disabled="busy"
               @click="emit('edit', row)"
             >
-              编辑
+              {{ tAgent("编辑", "Edit") }}
             </button>
             <button
               v-if="canManageProject"
@@ -160,7 +227,7 @@ function handleConfirm(): void {
               :disabled="busy"
               @click="emit('remove', row)"
             >
-              删除
+              {{ tAgent("删除", "Remove") }}
             </button>
           </div>
         </template>
@@ -168,3 +235,15 @@ function handleConfirm(): void {
     </div>
   </FormModal>
 </template>
+<style scoped>
+.project-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.project-search input {
+  flex: 1;
+  min-width: 0;
+}
+</style>

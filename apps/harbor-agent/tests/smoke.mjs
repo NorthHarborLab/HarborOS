@@ -33,6 +33,8 @@ const interrupted = new Promise((ready) => {
 });
 let version = 1;
 let readOnlyRequests = 0;
+const controls = [];
+let interaction;
 const handshake = Promise.withResolvers();
 const sendHeaders = Promise.withResolvers();
 const sendReply = Promise.withResolvers();
@@ -163,6 +165,41 @@ const server = createServer(async (req, res) => {
       emit({ done: true });
       return res.end();
     }
+    case "/ai/cli/codex": {
+      assert.equal(body.workspaceId, "w");
+      if (body.action === "tools") return json({data:{items:[{name:"docs/lookup",revision:"v1",description:"Lookup"}]}});
+      const entry = {externalId:"native-id",title:"Local history"};
+      if (body.action === "archive" || body.action === "unarchive") {
+        assert.equal(body.threadId, entry.externalId);
+        assert.equal(body.revision,"preview1");
+        return json({data:{}});
+      }
+      if (body.action === "list" || body.action === "archived") return json({data:{items:[entry],canLoad:true,canFork:true}});
+      if (body.action === "read" || body.action === "fork") {
+        assert.equal(body.threadId, entry.externalId);
+        if (body.action === "fork") {
+          assert.equal(body.throughTurnId, "first");
+          entry.externalId = "fork-id";
+        }
+        return json({data:{entry,revision:"preview1",messages:[{role:"user",text:"Original prompt",turnId:"first"}]}});
+      }
+      assert.equal(body.controlId, interaction.id);
+      controls.push(body.action);
+      if (body.action === "steer") {
+        assert.equal(body.text, "More details");
+        interaction.emit({kind:"approval",content:JSON.stringify({approvalId:"a1",kind:"codex",command:"git status"})});
+      } else if (body.action === "approve") {
+        assert.equal(body.requestId,"a1");
+        interaction.emit({kind:"question",content:JSON.stringify({type:"dev.input.requested",inputId:"f".repeat(32),questions:[]})});
+      } else if (body.action === "answer") {
+        assert.deepEqual(body.answers,[["private answer"]]);
+      } else if (body.action === "interrupt") {
+        interaction.emit({kind:"interrupted"});
+        interaction.emit({kind:"done",done:true});
+        interaction.res.end();
+      } else throw Error(body.action);
+      return json({data:{}});
+    }
     case "/ai/cli/turns/stream": {
       assert.ok(workspaces.some((w) => w.id === body.workspaceId));
       assert.equal(body.executionMode, "workspace");
@@ -189,6 +226,13 @@ const server = createServer(async (req, res) => {
       const emit = (evt) => res.write("data: " + JSON.stringify(evt) + "\n\n");
       const extId = body.externalSessionId || body.engine + "-ext-1";
       emit({ kind: "session", externalSessionId: extId });
+      if (body.prompt.endsWith("live coding")) {
+        assert.match(body.controlId,/^[a-f0-9]{32}$/);
+        assert.match(body.prompt,/docs\/lookup/);
+        interaction = {id:body.controlId, emit, res};
+        emit({kind:"activity",toolName:"turn/diff/updated",content:JSON.stringify({method:"turn/diff/updated",detail:"+ change"})});
+        return;
+      }
       emit({ kind: "thinking", content: "plan " + body.engine });
       emit({ kind: "assistant", content: "cli:" + body.engine + ":" + extId });
       emit({ kind: "tool", content: "checked", toolName: "read" });
@@ -545,6 +589,50 @@ try {
     await call("/sessions/" + cli.id + "/turns", { prompt: "follow up" });
     assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
   }
+  const work = (name,...args) => call("/workbench/" + name,{args});
+  const project = (await call("/projects"))[0];
+  const pinned = await work("pinProject","w",project.version,true);
+  assert.equal(pinned.pinned,true);
+  await call("/workbench/pinProject",{args:["w",project.version,false]},409);
+  assert.equal((await call("/projects"))[0].pinned,true);
+  const [tool] = await work("mcpTools","w");
+  assert.equal(tool.name, "docs/lookup");
+  const {items:[native]} = await work("nativeHistory","w","codex");
+  const preview = await work("previewHistory","w","codex", native);
+  const source = {...native,revision:preview.revision,action:"import",clientRequestId:"import1"};
+  await work("archiveHistory","w",{...source,archived:true});
+  assert.equal((await work("archivedHistory","w")).items[0].externalId,native.externalId);
+  await work("archiveHistory","w",{...source,archived:false});
+  const imported = await work("connectHistory","w","codex",source);
+  assert.equal((await work("connectHistory","w","codex",source)).id,imported.id);
+  assert.equal((await call("/sessions/"+imported.id)).events[0].content,"Original prompt");
+  const fork = await work("connectHistory","w","codex",{...source,action:"fork",clientRequestId:"fork1",throughTurnId:"first"});
+  assert.equal(fork.externalSessionId,"fork-id");
+  assert.notEqual(fork.id,imported.id);
+  const live = await post("/sessions",{engine:"codex",initialPrompt:"live coding",mode:"accept-edits",mcpTool:tool});
+  const waitFor = async (matches) => {
+    for (let i=0;i<100;i++) {
+      const snapshot = await call("/sessions/"+live.id);
+      if (matches(snapshot)) return snapshot;
+      await delay(20);
+    }
+    throw Error("Interaction timeout");
+  };
+  const ready = await waitFor(s=>s.events.some(e=>e.payload?.type==="turnDiff"));
+  const steer = [live.id,ready.events[0].payload.turnId,"request1","More details"];
+  await call("/workbench/steerTurn",{args:steer},404,"2");
+  await work("steerTurn",...steer);
+  await work("steerTurn",...steer);
+  await waitFor(s=>s.pendingApproval?.approvalId==="a1" && s.status==="waiting-approval");
+  await work("approveAction",live.id,"a1",true);
+  await waitFor(s=>s.events.some(e=>e.payload?.type==="dev.input.requested"));
+  await work("answerInput",live.id,"f".repeat(32),[["private answer"]]);
+  await call("/sessions/"+live.id+"/interrupt",{});
+  const finished = await waitFor(s=>s.status==="interrupted");
+  assert.doesNotMatch(JSON.stringify(finished),/private answer/);
+  assert.deepEqual(controls,["steer","approve","answer","interrupt"]);
+  const hits = await work("searchMessages","w","More details");
+  assert.equal(hits.items[0].sessionId,live.id);
   const pty = await post("/pty/open");
   await call("/pty/read", pty, 404, "2");
   for (const action of ["read", "input", "resize", "close"]) await post("/pty/" + action, pty);

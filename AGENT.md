@@ -22,8 +22,8 @@
    - **应用与小组件实时数据强制走统一 SSE**：桌面 Shell 维护唯一 1 条多路复用 SSE 连接（`/api/system/events/stream` / `/api/desktop/events/stream`，通过 `POST /api/desktop/events/subscription` 原位更新监控订阅），经 `postMessage` 向窗口与 `:82` 小组件分发 `monitor`、`notification`、`data.changed` 与 `invalidate` 事件。**除用户主动点击刷新、首屏初始化及切回可见态同步外，严禁小组件或应用使用 `setInterval` / 固定周期 `setTimeout` 后台轮询业务数据，也严禁单个小组件各自建立常驻 SSE 连接**（详见[前端规范](docs/frontend.md#实时数据刷新与统一-sse-推送约束)）。
 
 3. **Vue 3 原生桌面、系统 `.hpkg` 生态与三源隔离**
-   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`）以及 `apps/system/` 下的 22 项系统 `.hpkg` 软件包（17 项纯前端包含 `harbor-store` + 5 项全栈 Native AOT 后端包：`local-files`、`object-storage`、`host-terminal`、`host-gateway`、`host-backup`）统一采用 **Vue 3 + TypeScript**，标准状态管理和路由技术栈为 **Pinia + Vue Router**。Shell 必须同时使用两者。独立应用存在跨视图共享状态或多视图路由时分别使用对应库，单视图工具和无状态共享组件无需注册未使用的插件。详见[前端规范](docs/frontend.md)。
-   - 微内核通过 `SystemPackageWhitelist` 与 `SystemPackageSeeder` 管理受保护的 22 项系统包（禁止卸载、支持 `.hpkg` 签名升级与出厂预置包回退），桌面目录与软件中心直接从 `installed_apps` 动态读取 `widgets`、`fileHandlers`、`intents`、`commands`、`services`、`locales`。
+   - `web/` 桌面外壳（`web/apps/shell`）、共享组件库（`web/packages/ui`）以及 `apps/system/` 下的 23 项带界面的系统 `.hpkg` 软件包（17 项纯前端包含 `harbor-store`，6 项全栈 Native AOT 后端包包含 `local-files`、`object-storage`、`host-terminal`、`host-network`、`host-gateway`、`host-backup`）统一采用 **Vue 3 + TypeScript**，标准状态管理和路由技术栈为 **Pinia + Vue Router**。Shell 必须同时使用两者。独立应用存在跨视图共享状态或多视图路由时分别使用对应库，单视图工具和无状态共享组件无需注册未使用的插件。详见[前端规范](docs/frontend.md)。
+   - 微内核通过 `SystemPackageWhitelist` 与 `SystemPackageSeeder` 管理受保护的 24 项系统包，含无窗口常驻服务 [Harbor AI Runtime](apps/system/ai-runtime/README.md)（禁止卸载、支持 `.hpkg` 签名升级与出厂预置包回退），桌面目录与软件中心直接从 `installed_apps` 动态读取 `widgets`、`fileHandlers`、`intents`、`commands`、`services`、`locales`。
    - **三源物理隔离与动态 Host/IP 派生**：`:81`（Shell 与受控 API）、`:82`（`.hpkg` 只读静态沙箱，剥离 Cookie/Authorization 且隔离后端二进制）、`:83`（60 秒单次票据本地开发预览代理）。`GET /desktop-config.json` 必须按校验后的请求 `Host` 或显式配置 `Harbor:PublicPackageOrigin`、`Harbor:PublicDevPreviewOrigin` 动态派生 `:82`/`:83` 地址，**严禁硬编码下发 `127.0.0.1`**。
 
 4. **极简 OS 权限模型与零隐式调用方身份（Zero Ambient Authority）**

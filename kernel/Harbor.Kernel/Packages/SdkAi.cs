@@ -50,7 +50,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 构造上游消息数组, 保留工具调用标识并按策略夹紧最大输出令牌字段
+    /// 生成受信路由, 流式选项与预算上限字段
     /// </summary>
     /// <param name="model">调用模型</param>
     /// <param name="input">请求内容</param>
@@ -58,40 +58,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="policyMaxOutputTokens">可选预算策略允许的最大输出 Token 上限</param>
     /// <param name="maxOutputTokenParam">上游模型接受的最大输出参数字段名 (默认 max_tokens, 兼容 max_completion_tokens)</param>
     /// <returns>上游模型请求 JSON 对象</returns>
-    internal static JsonObject ChatBody(
+    internal static JsonObject ChatPolicy(
         string model,
         HarborSdkAiChatRequest input,
         bool streaming,
         int? policyMaxOutputTokens = null,
         string maxOutputTokenParam = "max_tokens")
     {
-        var messages = new JsonArray();
-        if (!string.IsNullOrWhiteSpace(input.SystemPrompt))
-        {
-            messages.Add((JsonNode)new JsonObject { ["role"] = "system", ["content"] = input.SystemPrompt });
-        }
-        foreach (var message in input.Messages ?? [])
-        {
-            var item = new JsonObject { ["role"] = message.Role, ["content"] = message.Content };
-            if (message.ToolCallId != null)
-            {
-                item["tool_call_id"] = message.ToolCallId;
-            }
-            if (message.ToolCalls != null)
-            {
-                item["tool_calls"] = new JsonArray(message.ToolCalls.Select(call => new JsonObject
-                {
-                    ["id"] = call.Id, ["type"] = "function",
-                    ["function"] = new JsonObject { ["name"] = call.Name, ["arguments"] = call.ArgumentsJson }
-                }).ToArray());
-            }
-            messages.Add((JsonNode)item);
-        }
-        if (!string.IsNullOrWhiteSpace(input.Prompt))
-        {
-            messages.Add((JsonNode)new JsonObject { ["role"] = "user", ["content"] = input.Prompt });
-        }
-        var body = new JsonObject { ["model"] = model, ["messages"] = messages, ["stream"] = streaming };
+        var body = new JsonObject { ["model"] = model, ["stream"] = streaming };
         if (streaming)
         {
             body["stream_options"] = new JsonObject { ["include_usage"] = true };
@@ -108,16 +82,6 @@ public sealed partial class KernelSdkSocketHost
                 ? "max_completion_tokens"
                 : "max_tokens";
             body[tokenKey] = clampedMaxTokens.Value;
-        }
-        if (input.Tools is { Count: > 0 })
-        {
-            body["tools"] = new JsonArray(input.Tools.Select(tool => new JsonObject
-            {
-                ["type"] = "function", ["function"] = new JsonObject
-                {
-                    ["name"] = tool.Name, ["description"] = tool.Description, ["parameters"] = JsonNode.Parse(tool.ParametersJson)
-                }
-            }).ToArray());
         }
         return body;
     }
@@ -619,7 +583,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 合并流式工具参数片段并保留上游用量
+    /// 经独立运行时处理协议, 由内核发起计费请求和推送事件
     /// </summary>
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="url">模型服务地址</param>
@@ -642,82 +606,21 @@ public sealed partial class KernelSdkSocketHost
         CancellationToken ct,
         string maxOutputTokenParam = "max_tokens")
     {
-        using var response = await ModelRequest(
-            url.TrimEnd('/') + "/chat/completions",
-            keyRef,
-            ChatBody(model, input, streaming, gate.MaxOutputTokens, maxOutputTokenParam),
-            gate,
-            ct);
-        if (!response.IsSuccessStatusCode)
+        var policy = ChatPolicy(model, input, streaming, gate.MaxOutputTokens, maxOutputTokenParam);
+        return await supervisor.ChatRuntimeAsync(input, policy, async body =>
         {
-            var reasonCode = await AiRejectionReasonAsync(response.Content, ct);
-            logger.LogWarning("AI chat HTTP {StatusCode}, category {Category}", (int)response.StatusCode, reasonCode);
-            response.EnsureSuccessStatusCode();
-        }
-        var events = response.Content.Headers.ContentType?.MediaType == "text/event-stream";
-        var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var reader = new StreamReader(stream);
-        var calls = new SortedDictionary<int, HarborSdkAiToolCall>();
-        var reply = new StringBuilder();
-        var usage = new UpstreamUsage(0, 0);
-        string? reason = null;
-        do
-        {
-            JsonNode? data;
-            if (events)
+            var response = await ModelRequest(url.TrimEnd('/') + "/chat/completions", keyRef, body, gate, ct);
+            if (!response.IsSuccessStatusCode)
             {
-                var line = await reader.ReadLineAsync(ct);
-                if (line == null || line.Trim() == "data: [DONE]")
+                using (response)
                 {
-                    break;
-                }
-                if (!line.StartsWith("data:", StringComparison.Ordinal) || line[5..].Trim().Length == 0)
-                {
-                    continue;
-                }
-                data = JsonNode.Parse(line[5..]);
-            }
-            else
-            {
-                data = await JsonNode.ParseAsync(stream, cancellationToken: ct);
-            }
-            if (data?["usage"] is JsonObject stats)
-            {
-                usage = stats.Deserialize(KernelJsonContext.Default.UpstreamUsage) ?? usage;
-            }
-            if (data?["choices"] is not JsonArray { Count: > 0 } choices)
-            {
-                continue;
-            }
-            var choice = choices[0]!;
-            var message = choice["message"] ?? choice["delta"];
-            reason = choice["finish_reason"]?.ToString() ?? reason;
-            if (message?["content"]?.ToString() is { Length: > 0 } text)
-            {
-                reply.Append(text);
-                if (events && streaming)
-                {
-                    await SendChunk(ctx, new(text), ct);
+                    var reasonCode = await AiRejectionReasonAsync(response.Content, ct);
+                    logger.LogWarning("AI chat HTTP {StatusCode}, category {Category}", (int)response.StatusCode, reasonCode);
+                    response.EnsureSuccessStatusCode();
                 }
             }
-            if (message?["tool_calls"] is JsonArray tools)
-            {
-                for (var i = 0; i < tools.Count; i++)
-                {
-                    var tool = tools[i]!;
-                    var index = tool["index"]?.GetValue<int>() ?? i;
-                    var current = calls.GetValueOrDefault(index);
-                    calls[index] = new(tool["id"]?.ToString() ?? current?.Id ?? "",
-                        current?.Name + tool["function"]?["name"]?.ToString(),
-                        current?.ArgumentsJson + tool["function"]?["arguments"]?.ToString());
-                }
-            }
-        } while (events);
-        if (reply.Length == 0 && calls.Count == 0 && reason == null)
-        {
-            throw new InvalidDataException();
-        }
-        return (reply.ToString(), usage, calls.Count == 0 ? null : calls.Values.ToArray(), reason, events && streaming);
+            return response;
+        }, streaming ? text => SendChunk(ctx, new(text), ct) : null, ct);
     }
 
     /// <summary>
@@ -795,40 +698,27 @@ public sealed partial class KernelSdkSocketHost
             }
             else
             {
-                using var response = await ModelRequest(route.Url.TrimEnd('/') + "/embeddings", route.Key, new()
+                var command = new JsonObject
                 {
-                    ["model"] = route.Model,
-                    ["input"] = new JsonArray(input.Input.Select(text => (JsonNode)text).ToArray()),
-                }, gate, ct);
-                if (!response.IsSuccessStatusCode)
+                    ["operation"] = "embedding", ["items"] = new JsonArray(input.Input.Select(text => (JsonNode)text).ToArray())
+                };
+                var result = await supervisor.InvokeRuntimeAsync(command, async channel =>
                 {
-                    return Error(ctx, 502, "ai_upstream_failed");
+                    var body = (await channel.ReadAsync(ct))["post"]?.AsObject() ?? throw new InvalidDataException();
+                    body["model"] = route.Model;
+                    using var response = await ModelRequest(route.Url.TrimEnd('/') + "/embeddings", route.Key, body, gate, ct);
+                    response.EnsureSuccessStatusCode();
+                    var value = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.JsonObject, ct);
+                    await channel.SendAsync(new JsonObject { ["body"] = value }, ct);
+                    return await channel.ResultAsync(ct);
+                }, ct);
+                var embedded = result.Deserialize(Sdk.HarborSdkAiEmbeddingResponse) ?? throw new InvalidDataException();
+                vectors = embedded.Embeddings.ToArray();
+                tokens = embedded.PromptTokens;
+                if (vectors.Length != input.Input.Count || vectors.Any(v => v.Length is < 1 or > 16384 || v.Length != vectors[0].Length))
+                {
+                    throw new InvalidDataException();
                 }
-                var body = await response.Content.ReadFromJsonAsync(KernelJsonContext.Default.JsonObject, ct);
-                if (body?["data"] is not JsonArray data || data.Count != input.Input.Count)
-                {
-                    return Error(ctx, 502, "ai_upstream_failed");
-                }
-                vectors = new float[data.Count][];
-                var dimension = 0;
-                foreach (var row in data)
-                {
-                    if (row is not JsonObject item || item["index"] is not JsonValue number ||
-                        !number.TryGetValue<int>(out var index) || index < 0 || index >= vectors.Length ||
-                        vectors[index] is not null || item["embedding"] is not JsonArray values ||
-                        values.Count is < 1 or > 16384 || dimension != 0 && values.Count != dimension)
-                    {
-                        return Error(ctx, 502, "ai_upstream_failed");
-                    }
-                    dimension = values.Count;
-                    var vector = values.Deserialize(KernelJsonContext.Default.SingleArray)!;
-                    if (!vector.All(float.IsFinite) || !vector.Any(value => value != 0))
-                    {
-                        return Error(ctx, 502, "ai_upstream_failed");
-                    }
-                    vectors[index] = vector;
-                }
-                tokens = body["usage"]?["prompt_tokens"]?.GetValue<int>() ?? 0;
             }
 
             if (tokens <= 0)
@@ -856,7 +746,7 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, ex.ErrorCode == "local_embedding_model_missing" ? 503 : 502, ex.ErrorCode);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or IOException ||
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or IOException or InvalidDataException ||
             ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return Error(ctx, 502, "ai_upstream_failed");

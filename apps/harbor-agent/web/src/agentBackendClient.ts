@@ -2,6 +2,7 @@ import {
   createDesktopClient,
   type DesktopAppBackendRequest,
   type DesktopDevSessionStreamEvent,
+  type DesktopDevHistoryPage,
 } from "@harbor/desktop-sdk";
 import { createRequestId } from "./dev-workbench/helpers/turnSubmission";
 
@@ -181,6 +182,14 @@ export function createAgentClient(client = createDesktopClient()): Client {
         engine,
         ...(options?.refresh !== undefined ? { refresh: options.refresh } : {}),
       }),
+    async changeExtension(workspaceId, engine, kind, name, enabled, reviewId) {
+      const result = await post<{ reviewId?: unknown }>("/workbench/changeExtension", {
+        args: [workspaceId, engine, kind, name, enabled, reviewId],
+      });
+      if (result.reviewId != null && typeof result.reviewId !== "string")
+        throw Error("invalid_review");
+      return result.reviewId ?? null;
+    },
     projects: () => get("/projects"),
     createProject: (body) => post("/projects", body),
     updateProject: (id, body) =>
@@ -289,3 +298,33 @@ export function createAgentClient(client = createDesktopClient()): Client {
 }
 
 export const agentClient = createAgentClient();
+
+/** Agent-only actions use the package gateway and never send a local filesystem path. */
+export function pinProject(id: string, version: number, pinned: boolean) {
+  return request(agentClient, {
+    path: "/workbench/pinProject",
+    method: "POST",
+    body: { args: [id, version, pinned] },
+  });
+}
+
+export function archivedHistory(workspace: string, cursor?: string) {
+  return request<DesktopDevHistoryPage>(agentClient, {
+    path: "/workbench/archivedHistory",
+    method: "POST",
+    body: { args: [workspace, cursor] },
+  });
+}
+
+export function archiveHistory(
+  workspace: string,
+  externalId: string,
+  revision: string,
+  archived: boolean,
+) {
+  return request(agentClient, {
+    path: "/workbench/archiveHistory",
+    method: "POST",
+    body: { args: [workspace, { externalId, revision, archived }] },
+  });
+}

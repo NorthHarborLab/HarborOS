@@ -16,6 +16,7 @@ for manifest in apps/system/*/manifest.json; do
   cmp "$manifest" "$stage/$id/manifest.json"
   node -e 'let m=require("./"+process.argv[1]); console.log(m.id,m.version,JSON.stringify(m.aptDependencies||[]))' "$manifest"
 done | tee "$evidence/dependencies.log"
+HARBOR_AI_RUNTIME_STAGE="$stage/ai-runtime" bash scripts/verify/ai-runtime-native.sh 2>&1 | tee "$evidence/ai-runtime.log"
 probe=()
 if [[ -n "${HARBOR_OFFLINE_PROBE:-}" ]]; then
   bash scripts/verify/forge-sandbox-verify.sh "$HARBOR_OFFLINE_PROBE" >"$evidence/daemon-check.json"
@@ -52,7 +53,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
       cat "/records/$target.log"
     done
   '
-grep -q 'boot=2 verified=23 skipped=23' "$evidence/kernel.log"
+grep -q 'boot=2 verified=24 skipped=24' "$evidence/kernel.log"
 grep -q 'Passed .*StreamingArchive_RoundTripsAndPassesRestoreDrill' "$evidence/backup.log"
 if grep -Ei 'htons\((5432|6379)\)|docker\.sock|containerd\.sock|podman\.sock|execve\("[^"]*/(psql|pg_dump|pg_restore)"' "$evidence"/*.trace; then
   exit 1
