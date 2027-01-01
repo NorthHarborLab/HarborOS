@@ -264,17 +264,20 @@ export function buildImeStreamMessage(text: string): BrowserImeStreamMessage | n
 export function buildViewportStreamMessage(
   width: number,
   height: number,
+  desktop = false,
 ): BrowserViewportStreamMessage {
   width = Number.isFinite(width) && width > 0 ? width : 320;
   height = Number.isFinite(height) && height > 0 ? height : 240;
   // Keep the visible area's aspect ratio when a limit requires scaling both axes.
-  const scale = Math.min(3840 / width, 2160 / height, Math.max(1, 320 / width, 240 / height));
-  const clampedW = Math.max(320, Math.round(width * scale));
-  const clampedH = Math.max(240, Math.round(height * scale));
+  const [minW, minH, maxW, maxH] = desktop
+    ? ([640, 480, 2560, 1440] as const)
+    : ([320, 240, 3840, 2160] as const);
+  const scale = Math.min(maxW / width, maxH / height, Math.max(1, minW / width, minH / height));
+  const step = desktop ? 2 : 1;
   return {
     type: "viewport",
-    width: clampedW,
-    height: clampedH,
+    width: Math.max(minW, Math.round((width * scale) / step) * step),
+    height: Math.max(minH, Math.round((height * scale) / step) * step),
   };
 }
 
@@ -294,6 +297,21 @@ export function parseStreamTextFrame(raw: string): BrowserStreamServerMessage | 
       record.sdp.length <= 16384
     ) {
       return { type: "rtc-offer", sdp: record.sdp };
+    }
+    if (
+      record.type === "desktop-window" &&
+      (record.action === "minimize" || record.action === "maximize" || record.action === "restore")
+    )
+      return { type: "desktop-window", action: record.action };
+    const gesture = record.gesture;
+    if (typeof gesture === "number" && Number.isSafeInteger(gesture) && gesture > 0) {
+      if (record.type === "desktop-drag") return { type: "desktop-drag", gesture };
+      if (record.type === "desktop-copy") {
+        const text = record.text;
+        if (text == null) return { type: "desktop-copy", gesture };
+        if (typeof text === "string" && text.length <= 8192 && !text.includes("\0"))
+          return { type: "desktop-copy", gesture, text };
+      }
     }
     if (record.type === "rtc-end") return { type: "rtc-end" };
     if (record.type === "session" && record.session && typeof record.session === "object") {

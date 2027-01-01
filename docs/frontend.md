@@ -3,12 +3,20 @@
 ## 技术栈与边界
 
 - 新增前端使用 Vue 3、TypeScript，优先使用 Composition API 和 `<script setup lang="ts">`。Shell 必须使用 Pinia 与 Vue Router。跨视图共享状态由 Pinia 管理，多视图导航使用 Vue Router。单视图组件优先维护局部状态，无需注册未使用的插件。参考 [Vue 状态管理](https://vuejs.org/guide/scaling-up/state-management.html)与[路由指南](https://vuejs.org/guide/scaling-up/routing.html)。
-- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.2.1`**，通过应用 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml` 锁定；既有 `1.2.0` 归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
+- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.5.0`**，通过应用 `web/vendor/harbor-desktop-sdk-1.5.0.tgz` 与 `pnpm-lock.yaml` 锁定，既有归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
 - **客户端门面与生命周期封装**：
   - 独立应用优先调用 `useHarborDesktop(options?)`，一站式完成客户端创建、`bindModuleTheme()` 主题变量同步、`client.ready()` 握手、`window-opened` 意图监听、响应式 `context` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载时的自动清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
   - 需直接创建底层客户端实例时，第三方与通用独立应用应优先使用精简公开门面 `createAppClient(options?)`（仅暴露通用应用接口，隐藏 20+ 系统私有管理接口）；23 项带界面的受保护系统包可继续使用完整 `createDesktopClient()`。
 - 组件负责展示和交互，组合函数管理可复用行为，SDK 负责通信与类型。外部数据先以 `unknown` 接收并校验，禁止用宽泛类型断言代替协议校验。窗口关闭时回收订阅、计时器、Worker、对象 URL 和异步请求，防止状态写入下一个账号或窗口。
 - 桌面桥接核验来源、实例、消息类型与能力。不得转发用户令牌或任意 URL。应用间打开窗口的意图不授予数据访问权。后端通过 SDK 或跨应用服务总线调用。
+
+## 无标题栏窗口
+
+默认由 Shell 绘制标题栏。需要自绘时按 [SDK 窗口契约](sdk.md#应用接管标题栏)探测 `windowFrame`，接管当前窗口并提供双语、键盘可达的最小化、最大化或还原、关闭入口。紧凑浮窗只占用申请的矩形区域。使用 `onFrameChanged` 同步用户通过任务栏恢复标题栏的操作，无需重新挂载 iframe。
+
+可选的桌面浮动工具栏通过 `context.windowToolbar` 探测。普通无标题栏窗口调用 `client.window.setToolbar` 声明命令，Shell 负责拖动、键盘微调、固定和自动隐藏。最小化时隐藏，进入紧凑布局、恢复系统标题栏或断开应用连接时清除。参见 [0064](adr/0064-browser-desktop-controls.md)。
+
+跨窗口拖动需另行探测 `context.windowDrag`。按下主指针时登记手势，待容器内窗口实际移动后再请求 Shell 移动外窗。松开、取消和失焦时结束手势。这样可以保留原生标签点击和拖动。参见[跨源拖动](adr/0065-browser-desktop-input.md#跨源拖动)。
 
 ## 标准布局、页面过渡、加载态与宿主级反馈
 

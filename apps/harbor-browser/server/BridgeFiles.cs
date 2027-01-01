@@ -14,6 +14,34 @@ internal static partial class BridgeFiles
     private const int SafeOpen = 0x20000 | 0x80000 | 0x800;
 
     /// <summary>
+    /// 相对已固定的父目录独占创建新目录
+    /// </summary>
+    /// <param name="parent">上传根目录描述符</param>
+    /// <param name="name">服务端随机编号</param>
+    /// <param name="mode">目录访问权限</param>
+    /// <returns>成功时返回零</returns>
+    [LibraryImport("libc", EntryPoint = "mkdirat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int MakeDirectory(int parent, string name, int mode);
+
+    /// <summary>
+    /// 每个选择使用不同的上传子目录, 保留原文件名并拒绝已存在或被替换的链接
+    /// </summary>
+    /// <param name="folder">不可变上传根目录句柄</param>
+    /// <param name="key">当前服务生成的随机目录编号</param>
+    /// <returns>新目录的固定句柄</returns>
+    internal static SafeFileHandle NewUploadDirectory(SafeFileHandle folder, string key)
+    {
+        var parent = (int)folder.DangerousGetHandle();
+        var fd = key.Length == 32 && key.All(char.IsAsciiHexDigitLower) && MakeDirectory(parent, key, 0x1E8) == 0
+            ? OpenAt(parent, key, SafeOpen | 0x10000, 0) : -1;
+        if (fd < 0)
+        {
+            throw new BrowserApiException(409, "upload_conflict", "无法建立上传目录", "Cannot create upload folder");
+        }
+        return new SafeFileHandle(fd, ownsHandle: true);
+    }
+
+    /// <summary>
     /// Linux statx 结构中的基础元数据, 固定布局不依赖运行时反射封送
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 256)]

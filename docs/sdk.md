@@ -4,7 +4,7 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.2.3`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.3.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.5.0`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.5.0.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
 | `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.6.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.6.0.nupkg`）及 `packages.lock.json` |
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
@@ -296,7 +296,69 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 | `Harbor.Vector` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
 | `Harbor.Inference` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
 
-### 前端 SDK `1.2.x` 公开 API 与示例（当前基线 `1.2.3`）
+### 前端 SDK `1.5.x` 公开 API 与示例（当前基线 `1.5.0`）
+
+前端 1.5.0 保持握手协议版本 1。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
+
+| Shell 握手字段 | 最早支持的桌面 SDK | 缺少该字段时的处理 |
+| --- | --- | --- |
+| `windowFrame` | 1.3.0 | 保留系统标题栏 |
+| `windowToolbar` | 1.4.0 | 在应用内显示工具栏 |
+| `windowDrag` | 1.5.0 | 由应用处理自身可捕获的拖动，指针越出窗口后可能中断 |
+
+#### 应用接管标题栏
+
+`1.3.0` 新增可选的窗口能力，协议版本仍为 1。默认使用系统标题栏。普通应用在握手结果包含 `windowFrame` 时可请求无标题栏。旧 Shell、组件、移动分享与独立预览保持默认布局。仅控制调用方自己的窗口。
+
+```ts
+const { client, context } = useHarborDesktop()
+const frame = shallowRef<DesktopWindowFrameState>()
+const stop = client.window.onFrameChanged(value => { frame.value = value })
+onBeforeUnmount(stop)
+
+async function showLauncher() {
+  if (!context.value?.windowFrame) return
+  frame.value = await client.window.setFrame({
+    header: false,
+    compactSize: { width: 610, height: 54 },
+  })
+}
+```
+
+| 调用 | 行为 |
+| --- | --- |
+| `setFrame({ header: false })` | 隐藏桌面标题栏并恢复常规窗口尺寸。可选的 `compactSize` 为临时外框尺寸，宽 240–960、高 40–640，单位为整数 CSS 像素，受可用桌面范围限制 |
+| `setFrame({ header: true })` | 恢复系统标题栏和原布局，不能同时指定小尺寸 |
+| `drag({ phase, pointerId, screenX, screenY, x, y })` | 1.5.0 起，握手含 `windowDrag` 时可登记普通无标题栏窗口的主指针拖动。仅操作当前窗口，坐标均为整数 CSS 像素 |
+| `moveBy(dx, dy)` | 仅平移可移动的无标题栏窗口，位移须为绝对值不超过 16384 的整数。用指针捕获与屏幕坐标的差值避免抖动 |
+| `minimize()`、`maximize()`、`restore()`、`close()` | 最小化、最大化、还原和请求关闭。还原沿用 `window.snap`，关闭沿用桌面未保存确认 |
+| `onFrameChanged(listener)` | 订阅含 `header`、`compact`、`maximized` 的实际状态，返回取消订阅函数。应用也可通过 `setFrame` 的返回值获得当前状态 |
+
+通过公开组件 `WindowControls` 或自绘按钮提供窗口操作。应用只能在 `header === false` 时绘制替代按钮，必须保留可访问的关闭入口。用户右键点击任务栏图标可强制恢复系统标题栏，当前连接后续隐藏请求返回系统布局。重连时恢复默认配置。临时尺寸不会覆盖常规布局。参见 [0063](adr/0063-window-frame.md)。
+
+#### 跨窗口拖动
+
+从 `1.5.0` 起，按下主指针时发送 `prepare`，以应用客户区内的初始位置作为固定的 `x` 与 `y`，`screenX` 与 `screenY` 随同一指针更新。确认属于窗口拖动后发送 `move`，松开时发送 `finish`，取消或误触时发送 `cancel`。未获确认的移动不改变窗口。指针越出跨源应用时，Shell 可接续位置和松开事件，不向应用回传桌面数据。失焦、连接释放或超时结束跟踪。旧 Shell 使用 `moveBy`。参见[浏览器输入决策](adr/0065-browser-desktop-input.md)。
+
+#### 桌面浮动工具栏
+
+从 `1.4.0` 起，握手返回 `windowToolbar: true` 的普通应用可以在非紧凑的无标题栏窗口调用 `client.window.setToolbar(items)`。工具栏位于桌面，平移范围独立于应用。传入空数组删除。系统标题栏恢复、进入紧凑布局和断线都会清除。最小化时工具栏随窗口隐藏。
+
+每个按钮提供唯一 `id`、标题 `title` 和本地 Lucide 图标名 `icon`。可附加短文本 `label`、按下状态 `pressed` 及一层 `menu`。最多 8 个按钮，每个菜单最多 32 项。菜单项仅包含 `id` 和 `title`。所有标识在当前工具栏内唯一，最多 80 个字母、数字或 `_.:-`，标题及短文本最长 100 字符。Shell 仅将点击发给所属应用的 `client.commands.onExecute` 监听器。应用需保留旧桌面的回退入口。
+
+```ts
+const stopToolbar = client.commands.onExecute(({ id }) => {
+  if (id === "refresh") reloadCurrentView()
+})
+onBeforeUnmount(stopToolbar)
+if (context.value?.windowToolbar && frame.value?.header === false && !frame.value.compact) {
+  await client.window.setToolbar([{ id: "refresh", title: t("refresh"), icon: "refresh-cw" }])
+}
+```
+
+详见 [0064](adr/0064-browser-desktop-controls.md)。
+
+#### 常规能力
 
 - **客户端门面与组合函数**：
   - `createAppClient(options?)`：面向第三方应用的精简公开客户端门面，仅暴露通用应用能力（窗口、对话框、剪贴板、存储、通知、意图、`tip`、`message`、`appBackend` 等），隐藏 20+ 系统私有管理接口；`createDesktopClient()` 保持 100% 向后兼容供 22 项系统包使用。

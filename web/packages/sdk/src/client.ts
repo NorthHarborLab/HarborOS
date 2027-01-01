@@ -90,6 +90,11 @@ import {
   type DesktopEventName,
   type DesktopMethod,
   type DesktopWindowSettingsState,
+  type DesktopWindowToolbarItem,
+  type DesktopWindowFrameOptions,
+  type DesktopWindowFrameState,
+  type DesktopWindowDrag,
+  isDesktopWindowFrameState,
   type DesktopNotification,
   type DesktopNotificationPage,
   type DesktopNotificationSummary,
@@ -167,6 +172,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       if (message.event === "theme-changed" && !isDesktopTheme(message.payload)) return;
       if (message.event === "timezone-changed" && !isDesktopTimeZoneEvent(message.payload)) return;
       if (message.event === "navigation" && !isDesktopNavigationEvent(message.payload)) return;
+      if (message.event === "window-frame" && !isDesktopWindowFrameState(message.payload)) return;
       try {
         listeners.get(message.event)?.forEach((listener) => listener(message.payload));
       } finally {
@@ -443,8 +449,7 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       !isNavigationShortcutBlockedTarget(key.target)
     ) {
       key.preventDefault();
-      const direction: DesktopNavigationDirection =
-        key.key === "ArrowLeft" ? "back" : "forward";
+      const direction: DesktopNavigationDirection = key.key === "ArrowLeft" ? "back" : "forward";
       listeners.get("navigation")?.forEach((listener) => listener({ direction }));
     }
   });
@@ -567,6 +572,17 @@ export function createDesktopClient(options: DesktopClientOptions = {}) {
       },
       focus: () => call<void>("window.focus"),
       close: () => call<void>("window.close"),
+      setToolbar: (items: DesktopWindowToolbarItem[]) =>
+        storageCall<void>("window.setToolbar", { items }),
+      setFrame: (options: DesktopWindowFrameOptions) =>
+        storageCall<DesktopWindowFrameState>("window.setFrame", options),
+      onFrameChanged: (listener: (state: DesktopWindowFrameState) => void) =>
+        subscribe("window-frame", listener),
+      minimize: () => call<void>("window.minimize"),
+      maximize: () => call<void>("window.maximize"),
+      restore: () => call<void>("window.snap", { side: "restore" }),
+      drag: (input: DesktopWindowDrag) => call<void>("window.drag", input),
+      moveBy: (dx: number, dy: number) => call<void>("window.moveBy", { dx, dy }),
       snap: (side: DesktopSnapSide | "restore") => {
         if (side !== "restore" && !isDesktopSnapSide(side)) {
           return Promise.reject(

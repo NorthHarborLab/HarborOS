@@ -146,12 +146,13 @@ public sealed partial class BrowserEndpointTests : IAsyncLifetime
     /// 经桌面端点启动会话, 确认初始页面由对应会话仓加载
     /// </summary>
     /// <param name="profile">指定仓编号, 缺省使用默认匿名仓</param>
+    /// <param name="mode">测试目标模式, 默认个人浏览</param>
     /// <returns>新会话编号</returns>
-    private async Task<string> StartAsync(string? profile = null)
+    private async Task<string> StartAsync(string? profile = null, string mode = "personal")
     {
         var result = await RequestAsync("/sessions", new JsonObject
         {
-            ["profileId"] = profile ?? await ProfileAsync(),
+            ["profileId"] = profile ?? await ProfileAsync(), ["mode"] = mode,
             ["initialUrl"] = "https://docs.harbor.test/start",
         });
         Assert.Equal("https://docs.harbor.test/start", result["currentUrl"]!.ToString());

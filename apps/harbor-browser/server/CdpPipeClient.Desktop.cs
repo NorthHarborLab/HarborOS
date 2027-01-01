@@ -8,6 +8,87 @@ namespace Harbor.Browser.Server;
 internal sealed partial class CdpPipeClient
 {
     /// <summary>
+    /// 首次关联的原生窗口编号, 切换或关闭页面标签后仍可查询
+    /// </summary>
+    private int? _windowId;
+
+    /// <summary>
+    /// 查询原生窗口状态, 只响应由窗口管理器实际完成的变化
+    /// </summary>
+    /// <param name="ct">当前输入操作的取消信号</param>
+    /// <returns>原生窗口状态</returns>
+    internal async Task<string?> WindowStateAsync(CancellationToken ct) =>
+        (await WindowBoundsAsync(ct)).State;
+
+    /// <summary>
+    /// 查询同一个原生窗口的状态和实际位置, 以窗口位移区分顶栏拖动与网页或标签拖动
+    /// </summary>
+    /// <param name="ct">本次原生输入的超时或断开信号</param>
+    /// <returns>窗口状态和虚拟显示器中的左上角像素坐标</returns>
+    public async Task<(string? State, int X, int Y)> WindowBoundsAsync(CancellationToken ct)
+    {
+        JsonNode? bounds;
+        if (_windowId is null)
+        {
+            var window = await SendCommandAsync("Browser.getWindowForTarget",
+                new JsonObject { ["targetId"] = GetTabState().ActiveTabId }, null, ct);
+            _windowId = window["windowId"]!.GetValue<int>();
+            bounds = window["bounds"];
+        }
+        else
+        {
+            var result = await SendCommandAsync("Browser.getWindowBounds", new JsonObject { ["windowId"] = _windowId }, null, ct);
+            bounds = result["bounds"];
+        }
+        return (bounds?["windowState"]?.ToString(), bounds?["left"]?.GetValue<int>() ?? 0,
+            bounds?["top"]?.GetValue<int>() ?? 0);
+    }
+
+    /// <summary>
+    /// 保持原生按钮图标与外窗一致, 普通窗口按虚拟显示器尺寸重新排版
+    /// </summary>
+    /// <param name="maximized">桌面报告的最大化状态</param>
+    /// <param name="width">已确认的显示宽度</param>
+    /// <param name="height">已确认的显示高度</param>
+    /// <param name="ct">当前输入操作的取消信号</param>
+    /// <returns>窗口调整任务</returns>
+    public async Task FitWindowAsync(bool maximized, int width, int height, CancellationToken ct)
+    {
+        var state = await WindowStateAsync(ct);
+        if (state == "fullscreen")
+        {
+            return;
+        }
+        if (state == "minimized" || (!maximized && state == "maximized"))
+        {
+            await SetBoundsAsync(new JsonObject { ["windowState"] = "normal" }, ct);
+            // Chrome 在 X11 窗口管理器确认还原前会拒绝后续尺寸或最大化请求
+            await Task.Delay(100, ct);
+            state = await WindowStateAsync(ct);
+        }
+        if (!maximized)
+        {
+            await SetBoundsAsync(new JsonObject
+            {
+                ["left"] = 0, ["top"] = 0, ["width"] = width, ["height"] = height,
+            }, ct);
+        }
+        else if (state != "maximized")
+        {
+            await SetBoundsAsync(new JsonObject { ["windowState"] = "maximized" }, ct);
+        }
+    }
+
+    /// <summary>
+    /// 独立发送窗口状态和尺寸, 避免提交不兼容的参数组合
+    /// </summary>
+    /// <param name="bounds">受控窗口参数</param>
+    /// <param name="ct">输入取消令牌</param>
+    /// <returns>浏览器确认结果</returns>
+    private Task SetBoundsAsync(JsonObject bounds, CancellationToken ct) =>
+        SendCommandAsync("Browser.setWindowBounds", new JsonObject { ["windowId"] = _windowId, ["bounds"] = bounds }, null, ct);
+
+    /// <summary>
     /// 读取当前页面的 CSS 视口和缩放比例, 避免把原生地址栏和标签栏算入可见网页范围
     /// </summary>
     /// <param name="ct">取消页面度量查询的令牌</param>

@@ -484,6 +484,7 @@ function openFromMenu(app: AppManifest) {
   menuOpen.value = false;
 }
 const t = createTranslator({
+  restoreHeader: { "zh-CN": "右键恢复系统标题栏", "en-US": "Right-click to restore the title bar" },
   share: { "zh-CN": "分享到探索舱", "en-US": "Share to Scout" },
   leaveShare: { "zh-CN": "退出分享", "en-US": "Close sharing" },
   desktopSize: {
@@ -979,6 +980,8 @@ const commandEntries = computed<CommandEntry[]>(() => {
           v-interactive
           :class="{ running: !item.minimized, active: item.id === activeWindowId }"
           :aria-label="item.title"
+          :title="item.headerless ? t('restoreHeader') : undefined"
+          @contextmenu="item.headerless && ($event.preventDefault(), desktop.restoreHeader(item))"
           @click="taskClick(item.id)"
         >
           <AppIcon

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Harbor.AppSdk;
 using Harbor.Browser.Server;
@@ -35,11 +36,13 @@ public sealed class SelkiesTests
     public async Task DesktopFrame()
     {
         var bridge = Environment.GetEnvironmentVariable("HARBOR_TEST_SELKIES_DIR")!;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var stream = new SelkiesStream();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var sizes = System.Threading.Channels.Channel.CreateUnbounded<(int Width, int Height)>();
+        using var stream = new SelkiesStream((width, height) => sizes.Writer.TryWrite((width, height)));
         await stream.ConnectAsync(bridge, 960, 600, deadline.Token);
         var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         var video = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var copied = new TaskCompletionSource<BrowserDesktopGestureDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pump = stream.PumpAsync((frame, _) =>
         {
             if (frame[0] == 4)
@@ -51,7 +54,7 @@ public sealed class SelkiesTests
                 received.TrySetResult(frame);
             }
             return Task.CompletedTask;
-        }, deadline.Token);
+        }, deadline.Token, result => copied.TrySetResult(result));
         if (await Task.WhenAny(pump, received.Task) == pump)
         {
             await pump;
@@ -64,11 +67,65 @@ public sealed class SelkiesTests
         var keyFrame = await video.Task.WaitAsync(deadline.Token);
         Assert.Equal(0x11, keyFrame[1]);
         await stream.InputAsync(new("mouse", "mouseMoved", 90, 75), deadline.Token);
+        if (Environment.GetEnvironmentVariable("HARBOR_TEST_PERSONAL") == "1")
+        {
+            Assert.False(File.Exists(Path.Combine(bridge, "cdp.sock")));
+            await using var window = await PersonalDesktop.ConnectAsync(bridge, deadline.Token);
+            await window.FitWindowAsync(false, 960, 600, deadline.Token);
+            await Task.Delay(180, deadline.Token);
+            Assert.Equal("normal", (await window.WindowBoundsAsync(deadline.Token)).State);
+            await window.FitWindowAsync(true, 960, 600, deadline.Token);
+            await Task.Delay(180, deadline.Token);
+            Assert.Equal("maximized", (await window.WindowBoundsAsync(deadline.Token)).State);
+            const string address = "https://harbor-input.example/test";
+            await stream.InputAsync(new("desktop-open", Text: address), deadline.Token);
+            await Task.Delay(800, deadline.Token);
+            await stream.InputAsync(new("desktop-address", Text: "copy", Gesture: 43), deadline.Token);
+            Assert.Equal(new BrowserDesktopGestureDto("desktop-copy", 43, address), await copied.Task.WaitAsync(deadline.Token));
+            await ClickTitleAsync(stream, 940, deadline.Token);
+            await window.Disconnected.WaitAsync(deadline.Token);
+            await deadline.CancelAsync();
+            return;
+        }
         await using var cdp = new CdpPipeClient(Path.Combine(bridge, "cdp.sock"), desktop: true);
         await cdp.InitializeAsync(960, 600, "about:blank", _ => Assert.Fail("不应截取页面流"), () => { }, deadline.Token);
         var page = await cdp.DesktopViewportAsync(deadline.Token);
         Assert.InRange(page.Height, 1, 599);
         Assert.InRange(page.Width, 1, 960);
+        await cdp.FitWindowAsync(false, 960, 600, deadline.Token);
+        await Task.Delay(150, deadline.Token);
+        Assert.Equal("normal", await cdp.WindowStateAsync(deadline.Token));
+        await ShortcutAsync(stream, "l", deadline.Token);
+        await stream.InputAsync(new("desktop-paste", Text: "harbor,本地桌面"), deadline.Token);
+        await Task.Delay(150, deadline.Token);
+        Assert.False(copied.Task.IsCompleted);
+        await ShortcutAsync(stream, "a", deadline.Token);
+        await ShortcutAsync(stream, "c", deadline.Token, 42);
+        Assert.Equal(new BrowserDesktopGestureDto("desktop-copy", 42, "harbor,本地桌面"), await copied.Task.WaitAsync(deadline.Token));
+        await stream.InputAsync(new("key", "keyDown", Key: "Escape"), deadline.Token);
+        await stream.InputAsync(new("key", "keyUp", Key: "Escape"), deadline.Token);
+        await ClickTitleAsync(stream, 902, deadline.Token);
+        Assert.Equal("maximized", await cdp.WindowStateAsync(deadline.Token));
+        await ClickTitleAsync(stream, 862, deadline.Token);
+        Assert.Equal("minimized", await cdp.WindowStateAsync(deadline.Token));
+        await cdp.FitWindowAsync(true, 960, 600, deadline.Token);
+        await Task.Delay(200, deadline.Token);
+        Assert.Equal("maximized", await cdp.WindowStateAsync(deadline.Token));
+        await ClickTitleAsync(stream, 902, deadline.Token);
+        Assert.Equal("normal", await cdp.WindowStateAsync(deadline.Token));
+        foreach (var size in new[] { (Width: 1216, Height: 768), (Width: 960, Height: 600) })
+        {
+            await stream.InputAsync(new("viewport", Width: size.Width, Height: size.Height), deadline.Token);
+            while (await sizes.Reader.ReadAsync(deadline.Token) != size)
+            {
+                // 等待目标尺寸, 忽略首次连接和切换编码器的初始帧
+            }
+            await cdp.FitWindowAsync(false, size.Width, size.Height, deadline.Token);
+            await Task.Delay(250, deadline.Token);
+            var actual = await cdp.DesktopViewportAsync(deadline.Token);
+            Assert.InRange(actual.Width, size.Width - 24, size.Width);
+            Assert.InRange(actual.Height, size.Height - 180, size.Height - 50);
+        }
         var previous = cdp.GetTabState().ActiveTabId;
         await stream.InputAsync(new("key", "keyDown", Key: "Control"), deadline.Token);
         await stream.InputAsync(new("key", "keyDown", Key: "t"), deadline.Token);
@@ -80,8 +137,95 @@ public sealed class SelkiesTests
         }
         Assert.NotEqual(previous, cdp.GetTabState().ActiveTabId);
         Assert.NotEmpty((await cdp.CaptureScreenshotAsync(deadline.Token)).ImageBytes);
+        Assert.False(cdp.Disconnected.IsCompleted);
+        await ClickTitleAsync(stream, 940, deadline.Token);
+        await cdp.Disconnected.WaitAsync(deadline.Token);
         await deadline.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pump);
+    }
+
+    /// <summary>
+    /// 在独立测试显示器内发送完整的控制组合键, 不触碰宿主桌面的剪贴板
+    /// </summary>
+    /// <param name="stream">测试观看连接</param>
+    /// <param name="key">小写快捷键字母</param>
+    /// <param name="ct">桌面测试截止信号</param>
+    /// <param name="gesture">仅主动复制时提供正整数编号</param>
+    /// <returns>组合键释放后的等待任务</returns>
+    private static async Task ShortcutAsync(SelkiesStream stream, string key, CancellationToken ct, int gesture = 0)
+    {
+        await stream.InputAsync(new("key", "keyDown", Key: "Control"), ct);
+        await stream.InputAsync(new("key", "keyDown", Key: key, Modifiers: 2, Gesture: gesture), ct);
+        await stream.InputAsync(new("key", "keyUp", Key: key, Modifiers: 2), ct);
+        await stream.InputAsync(new("key", "keyUp", Key: "Control"), ct);
+        await Task.Delay(60, ct);
+    }
+
+    /// <summary>
+    /// 未请求, 已消费, 其他连接, 秘密与历史快照均不得覆写用户剪贴板
+    /// </summary>
+    [Fact]
+    public void ClipboardOnlyDeliversOneExplicitChange()
+    {
+        var source = new SelkiesClipboard();
+        var other = new SelkiesClipboard();
+        var frame = "clipboard,YWJj"u8;
+        Assert.Null(source.Receive(frame));
+        source.Begin(1);
+        Assert.Null(other.Receive(frame));
+        Assert.Equal(new BrowserDesktopGestureDto("desktop-copy", 1, "abc"), source.Receive(frame));
+        Assert.Null(source.Receive(frame));
+        source.Begin(2);
+        Assert.Null(source.Receive("clipboard_secret"u8));
+        source.Begin(3);
+        Assert.Null(source.Receive(frame));
+        source.Begin(4);
+        Assert.Null(source.Receive("clipboard_reply,cr"u8));
+        Assert.Null(source.Receive(frame));
+        source.Begin(5);
+        source.Begin(0);
+        Assert.Null(source.Receive(frame));
+    }
+
+    /// <summary>
+    /// 网页选区只提取纯文本, 图片, 乱码与过长内容不会作为文本写回
+    /// </summary>
+    [Fact]
+    public void ClipboardExtractsPlainTextAndBoundsFragments()
+    {
+        var source = new SelkiesClipboard();
+        var json = """{"text/plain":"示例","text/html":"<b>其他</b>"}"""u8;
+        var encoded = Convert.ToBase64String(json);
+        const string flavors = "application/x-selkies-clipboard-flavours";
+        source.Begin(1);
+        Assert.Equal("示例", source.Receive(Encoding.UTF8.GetBytes($"clipboard_binary,{flavors},{encoded}"))?.Text);
+        source.Begin(2);
+        Assert.Null(source.Receive(Encoding.UTF8.GetBytes($"clipboard_start,{flavors},{json.Length}")));
+        Assert.Null(source.Receive(Encoding.UTF8.GetBytes("clipboard_data," + encoded[..8])));
+        Assert.Null(source.Receive(Encoding.UTF8.GetBytes("clipboard_data," + encoded[8..])));
+        Assert.Equal("示例", source.Receive("clipboard_finish"u8)?.Text);
+        foreach (var invalid in new[] { "clipboard_binary,image/png,YWJj", "clipboard_start,text/plain,9999999",
+            "clipboard,%%", "clipboard,/w==", "clipboard,AA==", "clipboard," + Convert.ToBase64String(new byte[8193]) })
+        {
+            source.Begin(3);
+            Assert.Equal(new BrowserDesktopGestureDto("desktop-copy", 3), source.Receive(Encoding.UTF8.GetBytes(invalid)));
+            Assert.Null(source.Receive("clipboard,YWJj"u8));
+        }
+    }
+
+    /// <summary>
+    /// 通过真实 Selkies 链路点击固定测试环境的 Chrome 原生标题栏
+    /// </summary>
+    /// <param name="stream">本机隔离桌面</param>
+    /// <param name="x">测试分辨率下的横坐标</param>
+    /// <param name="ct">测试超时信号</param>
+    /// <returns>窗口管理器收到点击的等待任务</returns>
+    private static async Task ClickTitleAsync(SelkiesStream stream, int x, CancellationToken ct)
+    {
+        await stream.InputAsync(new("mouse", "mouseMoved", x, 20), ct);
+        await stream.InputAsync(new("mouse", "mousePressed", x, 20, "left"), ct);
+        await stream.InputAsync(new("mouse", "mouseReleased", x, 20, "left"), ct);
+        await Task.Delay(250, ct);
     }
 
     /// <summary>
@@ -89,17 +233,80 @@ public sealed class SelkiesTests
     /// </summary>
     /// <param name="status">镜像检查响应状态</param>
     /// <param name="body">模拟响应的原始正文</param>
+    /// <param name="code">界面可识别的错误类别</param>
     /// <returns>验证受控拒绝的任务</returns>
     [Theory]
-    [InlineData(403, "")]
-    [InlineData(404, "{}")]
-    [InlineData(200, "{")]
-    [InlineData(200, "{\"Id\":\"untrusted:latest\"}")]
-    public async Task InvalidOrMissingImageIsUnavailable(int status, string body)
+    [InlineData(403, "", "selkies_docker_denied")]
+    [InlineData(500, "", "selkies_docker_unavailable")]
+    [InlineData(404, "{}", "selkies_image_missing")]
+    [InlineData(200, "{", "selkies_docker_unavailable")]
+    [InlineData(200, "{\"Id\":\"untrusted:latest\"}", "selkies_docker_unavailable")]
+    public async Task InvalidOrMissingImageIsUnavailable(int status, string body, string code)
     {
         var error = await Assert.ThrowsAsync<BrowserApiException>(() =>
             SelkiesContainer.ResolveAsync((_, _) => Task.FromResult(new HarborSdkDockerProxyResponse(status, body)), default));
-        Assert.Equal("selkies_unavailable", error.ErrorCode);
+        Assert.Equal(code, error.ErrorCode);
+        if (status == 404)
+        {
+            Assert.Contains(SelkiesContainer.Image, error.ZhMessage);
+            Assert.Contains(SelkiesContainer.Image, error.EnMessage);
+        }
+    }
+
+    /// <summary>
+    /// 构建回复即使包含中间进度或镜像编号也必须检查最后的错误
+    /// </summary>
+    /// <returns>完成流式结果验证的任务</returns>
+    [Fact]
+    public async Task ImageBuildRequiresVerifiedFinalId()
+    {
+        var image = "sha256:" + new string('d', 64);
+        var success = $$$"""{"id":"moby.image.id","aux":{"ID":"{{{image}}}"}}""";
+        var failure = """{"error":"private logs"}""";
+        var valid = "{\"aux\":\"trace\"}\n" + success;
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(valid));
+        Assert.Equal(image, await SelkiesImageBuilder.ReadResultAsync(stream, default));
+        foreach (var invalid in new[] { "", "{}", success.Replace(image, "bad"), valid + "\n" + failure })
+        {
+            using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(invalid));
+            var error = await Assert.ThrowsAsync<BrowserApiException>(() => SelkiesImageBuilder.ReadResultAsync(input, default));
+            Assert.Equal("selkies_build_failed", error.ErrorCode);
+            Assert.DoesNotContain("private logs", error.Message);
+        }
+    }
+
+    /// <summary>
+    /// 自检无权访问外网和宿主目录, 验收失败也要回收临时容器
+    /// </summary>
+    /// <returns>验证失败清理和隔离规格的任务</returns>
+    [Fact]
+    public async Task FailedCheckRemovesIsolatedContainer()
+    {
+        var id = new string('a', 64);
+        var image = "sha256:" + new string('d', 64);
+        var calls = new List<HarborSdkDockerProxyRequest>();
+        var builder = new SelkiesImageBuilder((request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(calls.Count == 1
+                ? new HarborSdkDockerProxyResponse(201, $$"""{"Id":"{{id}}"}""")
+                : new HarborSdkDockerProxyResponse(204, ""));
+        }, (request, _) =>
+        {
+            Assert.Equal($"/v1.45/containers/{id}/wait?condition=not-running", request.Path);
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"StatusCode":1}""") });
+        });
+        var error = await Assert.ThrowsAsync<BrowserApiException>(() => builder.CheckAsync(image, "exit 1", default));
+        Assert.Equal("selkies_check_failed", error.ErrorCode);
+        Assert.Equal(3, calls.Count);
+        var spec = JsonNode.Parse(calls[0].BodyJson!)!;
+        Assert.Equal(image, spec["Image"]!.ToString());
+        Assert.Equal("65534:65534", spec["User"]!.ToString());
+        Assert.Equal("none", spec["HostConfig"]!["NetworkMode"]!.ToString());
+        Assert.Null(spec["HostConfig"]!["Mounts"]);
+        Assert.Null(spec["HostConfig"]!["Binds"]);
+        Assert.Equal("DELETE", calls[2].Method);
+        Assert.Equal($"/v1.45/containers/{id}?force=true&v=true", calls[2].Path);
     }
 
     /// <summary>
@@ -140,7 +347,8 @@ public sealed class SelkiesTests
         var start = container.StartAsync(template, bridge, 960, 600, default);
         if (fail)
         {
-            await Assert.ThrowsAsync<BrowserApiException>(() => start);
+            var error = await Assert.ThrowsAsync<BrowserApiException>(() => start);
+            Assert.Equal("selkies_start_failed", error.ErrorCode);
         }
         else
         {
@@ -150,8 +358,19 @@ public sealed class SelkiesTests
         await container.StopAsync();
         var spec = JsonNode.Parse(calls[0].BodyJson!)!;
         Assert.Equal(image, spec["Image"]!.ToString());
+        var startup = spec["Entrypoint"]![2]!.ToString();
+        Assert.Contains("--manual-resolution false", startup);
+        Assert.Contains("--disable-background-mode", startup);
+        Assert.Contains("--proxy-server=http://127.0.0.1:18080", startup);
+        Assert.DoesNotContain("host-resolver-rules", startup);
+        Assert.DoesNotContain("--no-sandbox", startup);
         var host = spec["HostConfig"]!;
         Assert.Equal("none", host["NetworkMode"]!.ToString());
+        Assert.Equal(768, host["PidsLimit"]!.GetValue<int>());
+        Assert.Equal(2147483648L, host["Memory"]!.GetValue<long>());
+        Assert.Equal(host["Memory"]!.ToString(), host["MemorySwap"]!.ToString());
+        Assert.Equal(536870912, host["ShmSize"]!.GetValue<int>());
+        Assert.Null(host["Devices"]);
         Assert.True(host["ReadonlyRootfs"]!.GetValue<bool>());
         Assert.Equal("65534:65534", spec["User"]!.ToString());
         Assert.Equal(bridge, Assert.Single(host["Mounts"]!.AsArray())!["Source"]!.ToString());

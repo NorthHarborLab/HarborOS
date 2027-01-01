@@ -67,6 +67,12 @@
 - [0060 Harbor Browser 双运行引擎](0060-browser-selkies.md)
 
 - [0061 在独立浏览器沙箱验证工作区页面](0061-agent-browser-verification.md)
+- [0062 在 Browser 选择容器引擎时准备镜像](0062-browser-image-build.md)
+- [0063 应用按窗口接管标题栏](0063-window-frame.md)
+- [0064 浏览器原生窗口操作与桌面浮动工具栏](0064-browser-desktop-controls.md)
+- [0065 浏览器桌面拖动和显式文本传递](0065-browser-desktop-input.md)
+- [0066 个人浏览与主脑协作分开启动](0066-browser-session-mode.md)
+- [0067 浏览器会话授权与桌面文件选择](0067-browser-desktop-portal.md)
 
 ## 新建记录
 

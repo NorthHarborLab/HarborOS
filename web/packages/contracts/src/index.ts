@@ -114,6 +114,12 @@ export interface DesktopNavigationEvent {
 }
 export interface DesktopContext {
   mode?: "window" | "widget" | "widget-popover";
+  /** Present when this window supports app-drawn controls. */
+  windowFrame?: DesktopWindowFrameState;
+  /** Shell can render a detached command bar for this window. */
+  windowToolbar?: true;
+  /** The Shell can continue a confirmed title drag beyond this embedded frame. */
+  windowDrag?: true;
   widget?: DesktopWidgetContext;
   pushState?: DesktopPushState;
   permissionSnapshot?: DesktopModulePermissionSnapshot;
@@ -166,6 +172,49 @@ export interface DesktopEvent extends EnvelopeBase {
 }
 
 export type DesktopEnvelope = DesktopRequest | DesktopResponse | DesktopEvent;
+export interface DesktopWindowToolbarItem {
+  id: string;
+  title: string;
+  /** Name of a bundled Lucide icon, without the namespace. */
+  icon: string;
+  label?: string;
+  pressed?: boolean;
+  menu?: { id: string; title: string }[];
+}
+
+export interface DesktopWindowFrameOptions {
+  header: boolean;
+  /** Temporary outer size in CSS pixels. Omit to resume the normal layout. */
+  compactSize?: { width: number; height: number };
+}
+
+export interface DesktopWindowDrag {
+  phase: "prepare" | "move" | "finish" | "cancel";
+  pointerId: number;
+  screenX: number;
+  screenY: number;
+  /** Original pointer position inside the app in CSS pixels. */
+  x: number;
+  y: number;
+}
+
+export interface DesktopWindowFrameState {
+  header: boolean;
+  compact: boolean;
+  maximized: boolean;
+}
+
+export function isDesktopWindowFrameState(value: unknown): value is DesktopWindowFrameState {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const state = value as Partial<DesktopWindowFrameState>;
+  return (
+    typeof state.header === "boolean" &&
+    typeof state.compact === "boolean" &&
+    typeof state.maximized === "boolean" &&
+    !(state.compact && (state.header || state.maximized))
+  );
+}
+
 export interface DesktopWindowSettingsState {
   enabled: boolean;
   active?: boolean;
@@ -190,6 +239,7 @@ export type DesktopEventName =
   | "intent-received"
   | "window-opened"
   | "window-settings"
+  | "window-frame"
   | "navigation"
   | "reminder-fired"
   | "data-refresh-requested"
@@ -259,6 +309,12 @@ export type DesktopMethod =
   | "window.setTitle"
   | "window.setDirty"
   | "window.setSettings"
+  | "window.setToolbar"
+  | "window.setFrame"
+  | "window.minimize"
+  | "window.maximize"
+  | "window.moveBy"
+  | "window.drag"
   | "window.focus"
   | "window.close"
   | "window.open"
@@ -434,6 +490,7 @@ const DESKTOP_EVENTS = new Set<unknown>([
   "intent-received",
   "window-opened",
   "window-settings",
+  "window-frame",
   "navigation",
   "reminder-fired",
   "data-refresh-requested",

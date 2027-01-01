@@ -42,10 +42,11 @@ mkdir -p "$stage/server/linux-x64/sandbox-ro"
   export GOTOOLCHAIN=local
   go mod verify
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/server/linux-x64/harbor-browser-media" .
-  chmod 755 "$stage/server/linux-x64/harbor-browser-media"
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/server/linux-x64/sandbox-ro/harbor-browser-portal" ./cmd/portal
+  chmod 755 "$stage/server/linux-x64/harbor-browser-media" "$stage/server/linux-x64/sandbox-ro/harbor-browser-portal"
   {
     cat "$(go env GOROOT)/LICENSE"
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -mod=readonly -buildvcs=false -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . |
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go list -mod=readonly -buildvcs=false -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . ./cmd/portal |
       LC_ALL=C sort -u | while read -r module version dir; do
         printf '\n%s %s\n' "$module" "$version"
         cat "$dir/LICENSE"
@@ -59,5 +60,7 @@ install -m 755 "$root/netbridge/bin/Release/net11.0/linux-x64/publish/harbor-bro
 install -m 644 "$root/server/SandboxAssets/chromium-managed-policy.json" "$stage/server/linux-x64/sandbox-ro/chromium-managed-policy.json"
 install -m 755 "$root/server/SandboxAssets/harbor-browser-sandbox-init.sh" "$stage/server/linux-x64/sandbox-ro/harbor-browser-sandbox-init.sh"
 install -m 644 "$root/server/SandboxAssets/"{selkies-seccomp.json,moby-LICENSE.txt} "$stage/server/linux-x64/sandbox-ro/"
+bash "$root/selkies/build-context.sh" "$stage/server/linux-x64/selkies-build.tar"
+install -m 644 "$root/selkies/check-image.sh" "$stage/server/linux-x64/selkies-check.sh"
 cp -R "$web_build/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"

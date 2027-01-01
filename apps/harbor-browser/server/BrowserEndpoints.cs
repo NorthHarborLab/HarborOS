@@ -74,6 +74,45 @@ internal static class BrowserEndpoints
         .FirstOrDefault(lang => lang is "zh" or "en") == "en";
 
     /// <summary>
+    /// 长时间构建前先发送响应头, 已开始的响应通过结构化错误报告失败
+    /// </summary>
+    /// <param name="ctx">前台构建请求</param>
+    /// <param name="sessions">本机镜像准备与授权服务</param>
+    /// <param name="ct">客户端断开信号</param>
+    /// <returns>构建和响应写入任务</returns>
+    private static async Task BuildAsync(HttpContext ctx, BrowserSessionManager sessions, CancellationToken ct)
+    {
+        ctx.Response.ContentType = "application/json; charset=utf-8";
+        try
+        {
+            var result = await sessions.BuildImageAsync(ctx.GetHarborCaller(), async () =>
+            {
+                // 先发送合法的 JSON 前导空白, 避免代理在首次下载期间等待响应头超时
+                await ctx.Response.WriteAsync(" ", ct);
+                await ctx.Response.Body.FlushAsync(ct);
+            }, ct);
+            await System.Text.Json.JsonSerializer.SerializeAsync(ctx.Response.Body, result, BrowserJsonContext.Default.EnginePreference, ct);
+        }
+        catch (BrowserApiException ex) when (ctx.Response.HasStarted)
+        {
+            var error = new HarborSdkErrorResponse(ex.ErrorCode, English(ctx) ? ex.EnMessage : ex.ZhMessage);
+            await System.Text.Json.JsonSerializer.SerializeAsync(ctx.Response.Body, error,
+                HarborAppSdkJsonContext.Default.HarborSdkErrorResponse, ct);
+        }
+    }
+
+    /// <summary>
+    /// 设备文件分块的请求体上限
+    /// </summary>
+    private sealed class DeviceBodyLimit : Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata
+    {
+        /// <summary>
+        /// 传输较大的文件时限制各分块的大小
+        /// </summary>
+        public long? MaxRequestBodySize => 8L * 1024 * 1024;
+    }
+
+    /// <summary>
     /// 绑定桌面客户端声明的 REST 与同屏端点, 签发内网授权与配置容器引擎需要短时提权
     /// </summary>
     /// <param name="app">启用 SDK 网关与源生成路由的宿主</param>
@@ -107,14 +146,20 @@ internal static class BrowserEndpoints
 
         app.MapGet("/state", (HttpContext ctx, CancellationToken ct) =>
             sessions.GetStateAsync(ctx.GetHarborCaller(), English(ctx), ct));
-        app.MapPost("/engine", (HttpContext ctx, EnginePreference body, CancellationToken ct) =>
+        var engine = app.MapGroup("/engine");
+        engine.AddEndpointFilter((context, next) =>
         {
-            if (ctx.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
+            if (context.HttpContext.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
             {
                 throw new BrowserApiException(403, "access_denied", "仅允许前台用户操作", "Foreground users only");
             }
-            return sessions.ConfigureEngineAsync(ctx.GetHarborCaller(), body, ct);
+            return next(context);
         });
+        engine.MapPost("", (HttpContext ctx, EnginePreference body, CancellationToken ct) =>
+            sessions.ConfigureEngineAsync(ctx.GetHarborCaller(), body, ct));
+        engine.MapGet("/image", (HttpContext ctx, CancellationToken ct) =>
+            sessions.ImageStateAsync(ctx.GetHarborCaller(), ct));
+        engine.MapPost("/build", (HttpContext ctx, CancellationToken ct) => BuildAsync(ctx, sessions, ct));
         app.MapPost("/profiles", (HttpContext ctx, BrowserCreateProfileRequest body, CancellationToken ct) =>
             store.CreateProfileAsync(ctx.GetHarborCaller().AccountId, body, ct));
         app.MapDelete("/profiles/{id}", (HttpContext ctx, string id, CancellationToken ct) =>
@@ -154,43 +199,26 @@ internal static class BrowserEndpoints
             }
             return new BrowserDeleteResultDto(true, id);
         });
-        app.MapPost("/intranet-grants", async (HttpContext ctx, BrowserCreateIntranetGrantRequest body, CancellationToken ct) =>
+        app.MapGet("/bookmarks", (HttpContext ctx, CancellationToken ct) =>
+            store.ListBookmarksAsync(ctx.GetHarborCaller().AccountId, ct));
+        var interactive = app.MapGroup("/sessions/{id}");
+        interactive.AddEndpointFilter((context, next) =>
         {
-            var caller = ctx.GetHarborCaller();
-            var grant = await store.CreateIntranetGrantAsync(caller.AccountId, body, ct);
-            try
+            if (context.HttpContext.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
             {
-                await AuditGrantAsync(ctx, caller, "create", grant.Id, ct);
-                return grant;
+                throw new BrowserApiException(403, "access_denied", "仅允许前台用户操作", "Foreground users only");
             }
-            catch
-            {
-                await store.DeleteIntranetGrantAsync(caller.AccountId, grant.Id, CancellationToken.None);
-                throw;
-            }
-        }).RequireHarborSudo();
-        app.MapDelete("/intranet-grants/{id}", async (HttpContext ctx, string id, CancellationToken ct) =>
-        {
-            var caller = ctx.GetHarborCaller();
-            if (!await store.DeleteIntranetGrantAsync(caller.AccountId, id, ct))
-            {
-                throw new BrowserApiException(404, "grant_not_found", "未找到内网授权", "Intranet grant was not found");
-            }
-            await AuditGrantAsync(ctx, caller, "revoke", id, ct);
-            return new BrowserDeleteResultDto(true, id);
+            return next(context);
         });
+        interactive.MapPost("/picker/{request}/grant", (HttpContext ctx, string id, string request, BrowserUploadRequest body, CancellationToken ct) =>
+            sessions.StagePickedAsync(ctx.GetHarborCaller(), id, request, body, null, ct));
+        interactive.MapPost("/picker/{request}/device", (HttpContext ctx, string id, string request, CancellationToken ct) =>
+            sessions.StagePickedAsync(ctx.GetHarborCaller(), id, request, null, ctx.Request, ct)).WithMetadata(new DeviceBodyLimit());
+        interactive.MapPost("/picker/{request}/finish", (HttpContext ctx, string id, string request, PortalSelection body, CancellationToken ct) =>
+            sessions.FinishPickerAsync(ctx.GetHarborCaller(), id, request, body, ct));
+        interactive.MapPost("/intranet", (HttpContext ctx, string id, CancellationToken ct) =>
+            sessions.SetIntranetAsync(ctx.GetHarborCaller(), id, true, ct)).RequireHarborSudo();
+        interactive.MapDelete("/intranet", (HttpContext ctx, string id, CancellationToken ct) =>
+            sessions.SetIntranetAsync(ctx.GetHarborCaller(), id, false, ct));
     }
-
-    /// <summary>
-    /// 仅将授权编号写入内核审计, 不记录内网地址和用户事由
-    /// </summary>
-    /// <param name="ctx">提供内核 SDK 客户端的请求</param>
-    /// <param name="caller">经网关核验的在途用户</param>
-    /// <param name="action">签发或撤销动作</param>
-    /// <param name="id">账号名下的授权编号</param>
-    /// <param name="ct">取消本次审计写入的信号</param>
-    /// <returns>内核接受审计的任务</returns>
-    private static Task AuditGrantAsync(HttpContext ctx, HarborCallerIdentity caller, string action, string id, CancellationToken ct) =>
-        ctx.RequestServices.GetRequiredService<IHarborKernelSdkClient>().WithCallerTrace(caller.TraceId)
-            .WriteAuditAsync(new HarborSdkAuditWriteRequest("browser.intranet", action, id), ct);
 }

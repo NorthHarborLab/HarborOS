@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useMotion } from "@desktop/ui/useMotion";
+import WindowToolbar from "../components/WindowToolbar.vue";
 import WindowFrame from "../components/WindowFrame.vue";
 import BuiltinContent from "../features/builtins/BuiltinContent.vue";
 import { isBuiltin } from "../features/builtins/registry";
@@ -69,4 +70,18 @@ const windowLeave = (element: Element, done: () => void) => {
           @catalog-changed="desktop.refreshCatalog()"
         /> </template></WindowFrame
   ></TransitionGroup>
+  <template v-for="item in desktop.windows" :key="item.id">
+    <WindowToolbar
+      v-if="
+        item.toolbar?.length && item.headerless && !item.compactBounds && item.status === 'ready'
+      "
+      v-show="!item.minimized"
+      :item="item"
+      @focus="desktop.focus(item)"
+      @command="desktop.toolbarCommand(item, $event)"
+      @pin="desktop.pinToolbar(item)"
+      @move="item.toolbarPosition = $event"
+      @bounds="desktop.setBounds(item, $event)"
+    />
+  </template>
 </template>

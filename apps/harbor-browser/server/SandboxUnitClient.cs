@@ -84,6 +84,7 @@ public static class BrowserRuntimeProbe
             }
             TryEnsureExecutableMode(Path.Combine(fullDir, "harbor-browser-sandbox-init.sh"));
             TryEnsureExecutableMode(Path.Combine(fullDir, "harbor-browser-netbridge"));
+            TryEnsureExecutableMode(Path.Combine(fullDir, "harbor-browser-portal"));
         }
 
         return fullDir;

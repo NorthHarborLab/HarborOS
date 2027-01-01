@@ -93,7 +93,7 @@
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
 | **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.1.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，采用分区活动栏与文件夹树形资源管理器、后端连接池与大表秒开、可视化设计器、单元格原地直编 SQL 提交、词条式 22 类组合筛选与表头直接排序、PG 大小写敏感智能补全与 EXPLAIN、结构/数据同步、7 格式流式导入导出、个人密钥双模录入及键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
-| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.2.0 的桌面和主脑按账号配置新建会话，默认使用系统沙箱。一次授权即可启用 [Docker + Selkies](apps/harbor-browser/README.md#selkies)。在桌面操作远程 Chrome，人工接管期间主脑无法观察或操作网页。探索舱和 Agent 的[开发页面验证](apps/harbor-browser/README.md#开发页面验证)始终使用系统沙箱。 |
+| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.2.12 手动打开默认使用[个人浏览](apps/harbor-browser/README.md#浏览模式)，主脑只可操作协作会话，两种模式分开保存登录资料。[管理窗口](apps/harbor-browser/README.md#管理窗口)使用可收起的左侧菜单，浏览时整个管理窗口折叠为小条，拖动 Chrome 顶栏或使用原生按钮可控制桌面窗口，支持会话内网授权、两种上传来源、原生收藏同步和鼠标侧键导航，[悬浮菜单栏](apps/harbor-browser/README.md#悬浮菜单栏)可拖出浏览器，可在选择引擎时构建缺少的镜像。支持容器会话声音，在受控 HTTP 下支持 H.264 视频和[实时性能面板](apps/harbor-browser/README.md#实时性能)。桌面和主脑按账号配置新建会话，默认使用系统沙箱。一次授权即可启用 [Docker + Selkies](apps/harbor-browser/README.md#selkies)。在桌面操作远程 Chrome，人工接管期间主脑无法观察或操作网页。探索舱和 Agent 的[开发页面验证](apps/harbor-browser/README.md#开发页面验证)始终使用系统沙箱。 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
 | **[Harbor Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |

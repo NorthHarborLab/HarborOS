@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
@@ -10,7 +11,8 @@ namespace Harbor.Browser.Server;
 /// 每条已鉴权的同屏连接独占一个只发送视频的协商状态, 画面输入从不等待编码
 /// </summary>
 /// <param name="post">原连接的有界发送队列</param>
-internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
+/// <param name="desktop">可选的受控桌面连接, 直接发送已编码的视频而不经过二次压缩</param>
+internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post, SelkiesStream? desktop = null)
 {
     /// <summary>
     /// 单个应用进程最多同时承载两路媒体, 超出容量保持图片通道
@@ -95,6 +97,31 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
     }
 
     /// <summary>
+    /// 桌面直通时按顺序提交完整访问单元, 积压时终止尝试以免跳过参考帧
+    /// </summary>
+    /// <param name="frame">已校验的 Selkies 协议帧</param>
+    /// <returns>此帧由媒体进程处理时为真</returns>
+    public bool PushDesktop(byte[] frame)
+    {
+        if (desktop is null || frame.Length <= 12 || frame[0] != 4)
+        {
+            return false;
+        }
+        lock (_sync)
+        {
+            if (_frames is null)
+            {
+                return false;
+            }
+            if (!_frames.Writer.TryWrite(frame))
+            {
+                _ = _stop?.CancelAsync();
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
     /// 接受绑定本连接的媒体指令, 不将应答凭据传入网页或输入日志
     /// </summary>
     /// <param name="msg">经网关鉴权的同屏消息</param>
@@ -109,7 +136,7 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
             switch (msg.Type)
             {
                 case "rtc-start" when _stop is null:
-                    if (!_motion || Environment.TickCount64 < _nextStart || !Slots.Wait(0))
+                    if ((desktop is null && !_motion) || Environment.TickCount64 < _nextStart || !Slots.Wait(0))
                     {
                         post(WebSocketMessageType.Text, "{\"type\":\"rtc-end\"}"u8.ToArray());
                         return;
@@ -117,10 +144,10 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
                     _nextStart = Environment.TickCount64 + 5000;
                     _stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                     _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _frames = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1)
+                    _frames = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(desktop is null ? 1 : 4)
                     {
                         SingleReader = true,
-                        FullMode = BoundedChannelFullMode.DropOldest,
+                        FullMode = desktop is null ? BoundedChannelFullMode.DropOldest : BoundedChannelFullMode.Wait,
                     });
                     var local = IPAddress.TryParse(msg.Text, out var ip) ? ip.ToString() : "";
                     _worker = Task.Run(() => RunAsync(local, _answer.Task, _frames.Reader, _stop));
@@ -157,7 +184,7 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
     /// </summary>
     /// <param name="local">仅供选择本机网卡的地址字面量</param>
     /// <param name="answer">桌面返回的握手参数</param>
-    /// <param name="frames">只保留最新画面的输入队列</param>
+    /// <param name="frames">独立截图或有序桌面视频的有界输入队列</param>
     /// <param name="stop">本次握手和编码的生命周期</param>
     /// <returns>断开或回退到图片的任务</returns>
     private async Task RunAsync(string local, Task<string> answer, ChannelReader<byte[]> frames, CancellationTokenSource stop)
@@ -181,6 +208,10 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
                 RedirectStandardOutput = true,
                 ArgumentList = { local },
             };
+            if (desktop is not null)
+            {
+                start.ArgumentList.Add("desktop");
+            }
             start.Environment.Clear();
             start.Environment["PATH"] = "/usr/bin:/bin";
             start.Environment["GOMAXPROCS"] = "2";
@@ -207,6 +238,28 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
                 var input = process.StandardInput.BaseStream;
                 var line = await answer.WaitAsync(ct);
                 await input.WriteAsync(Encoding.ASCII.GetBytes(line + "\n"), ct);
+                if (desktop is not null)
+                {
+                    if (await process.StandardOutput.ReadLineAsync(ct) != "ready")
+                    {
+                        return;
+                    }
+                    try
+                    {
+                        await desktop.InputAsync(new("desktop-video", Text: "h264"), ct);
+                        var feedback = RelayFeedbackAsync(process.StandardOutput, desktop, ct);
+                        var video = RelayFramesAsync(input, frames, stop);
+                        await Task.WhenAny(feedback, video);
+                        await stop.CancelAsync();
+                        await Task.WhenAll(feedback, video);
+                    }
+                    finally
+                    {
+                        using var reset = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                        await desktop.InputAsync(new("desktop-video", Text: "jpeg"), reset.Token);
+                    }
+                    return;
+                }
                 await foreach (var frame in frames.ReadAllAsync(ct))
                 {
                     await input.WriteAsync(frame, ct);
@@ -223,7 +276,7 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException
-            or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            or WebSocketException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             // 可选媒体路径失败时保留同屏连接及所有输入通道。
         }
@@ -246,6 +299,41 @@ internal sealed class VideoRelay(Action<WebSocketMessageType, byte[]> post)
                     }
                 }
                 _last = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 将媒体进程归并的丢包反馈映射到固定关键帧请求
+    /// </summary>
+    /// <param name="output">仅含本地媒体进程事件的管道</param>
+    /// <param name="stream">当前观看者的私有桌面连接</param>
+    /// <param name="ct">媒体连接终止信号</param>
+    /// <returns>进程退出或连接关闭时结束的任务</returns>
+    private static async Task RelayFeedbackAsync(StreamReader output, SelkiesStream stream, CancellationToken ct)
+    {
+        while (await output.ReadLineAsync(ct) == "key")
+        {
+            await stream.RefreshAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// 用帧头的末尾四字节记录负载长度, 不复制桌面画面, 空闲时释放视频名额
+    /// </summary>
+    /// <param name="input">媒体进程的标准输入</param>
+    /// <param name="frames">当前连接独占的桌面帧</param>
+    /// <param name="stop">握手与空闲期限</param>
+    /// <returns>写入结束任务</returns>
+    private async Task RelayFramesAsync(Stream input, ChannelReader<byte[]> frames, CancellationTokenSource stop)
+    {
+        await foreach (var frame in frames.ReadAllAsync(stop.Token))
+        {
+            BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(8), frame.Length - 12);
+            await input.WriteAsync(frame.AsMemory(8), stop.Token);
+            if (_playing)
+            {
+                stop.CancelAfter(TimeSpan.FromSeconds(6));
             }
         }
     }

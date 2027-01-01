@@ -14,13 +14,15 @@ namespace Harbor.Browser.NetBridge;
 /// <param name="CdpUnixSocketPath">可选的沙箱内 CDP 控制 Unix 域套接字监听路径</param>
 /// <param name="CdpInputPipePath">可选的写入浏览器 FD 3 的命名管道路径</param>
 /// <param name="CdpOutputPipePath">可选的读取浏览器 FD 4 的命名管道路径</param>
+/// <param name="WindowSocketPath">仅限个人模式的窗口管理套接字路径, 与调试管道互斥</param>
 public sealed record NetBridgeOptions(
     int ListenPort = NetBridgeRelay.DefaultListenPort,
     string UpstreamUnixSocketPath = NetBridgeRelay.DefaultUpstreamUnixSocketPath,
     string? PortFilePath = null,
     string? CdpUnixSocketPath = null,
     string? CdpInputPipePath = null,
-    string? CdpOutputPipePath = null);
+    string? CdpOutputPipePath = null,
+    string? WindowSocketPath = null);
 
 /// <summary>
 /// 在断网沙箱私有回环端口与宿主机受控 Unix 域套接字之间执行零依赖全双工字节转发
@@ -112,6 +114,7 @@ public sealed class NetBridgeRelay : IAsyncDisposable
         string? cdpSock = null;
         string? cdpIn = null;
         string? cdpOut = null;
+        string? window = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -132,6 +135,10 @@ public sealed class NetBridgeRelay : IAsyncDisposable
             {
                 portFile = args[++i];
             }
+            else if (current == "--window-sock" && i + 1 < args.Length)
+            {
+                window = args[++i];
+            }
             else if (current == "--cdp-sock" && i + 1 < args.Length)
             {
                 cdpSock = args[++i];
@@ -150,7 +157,11 @@ public sealed class NetBridgeRelay : IAsyncDisposable
             }
         }
 
-        return new NetBridgeOptions(listenPort, upstreamUds, portFile, cdpSock, cdpIn, cdpOut);
+        if (window is not null && (string.IsNullOrWhiteSpace(window) || cdpSock is not null || cdpIn is not null || cdpOut is not null))
+        {
+            throw new ArgumentException("个人桌面与调试管道不可同时启用");
+        }
+        return new NetBridgeOptions(listenPort, upstreamUds, portFile, cdpSock, cdpIn, cdpOut, window);
     }
 
     /// <summary>

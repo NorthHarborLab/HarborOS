@@ -1,13 +1,10 @@
 import type { DesktopAppIntentEnvelope, DesktopOpenParams } from "@harbor/desktop-sdk";
 import type { BrowserMessageKey } from "./i18n";
 import type {
-  BrowserIntranetGrant,
   BrowserLaunchIntent,
   BrowserSecurityBadgeKind,
   BrowserSession,
   CoBrowseMode,
-  CreateIntranetGrantInput,
-  IntranetGrantDraft,
 } from "./types";
 
 const FORBIDDEN_SCHEME_PREFIXES = [
@@ -116,62 +113,14 @@ function ipv4MatchesCidr(ipUint32: number, cidrHost: string, prefixBits: number)
   return (ipUint32 & mask) >>> 0 === (network & mask) >>> 0;
 }
 
-export function isIntranetGrantExpired(
-  grant: Pick<BrowserIntranetGrant, "expiresAt">,
-  nowMs = Date.now(),
-): boolean {
-  const parsed = Date.parse(grant.expiresAt);
-  if (!Number.isFinite(parsed)) {
-    return false;
-  }
-  return parsed <= nowMs;
-}
-
-export function doesGrantMatchUrl(
-  grant: BrowserIntranetGrant,
-  parsedUrl: URL,
-  profileId: string,
-  nowMs = Date.now(),
-): boolean {
-  if (grant.profileId !== profileId || isIntranetGrantExpired(grant, nowMs)) {
-    return false;
-  }
-  const effectivePort = parsedUrl.port
-    ? Number(parsedUrl.port)
-    : parsedUrl.protocol === "https:"
-      ? 443
-      : 80;
-  if (grant.allowedPorts.length > 0 && !grant.allowedPorts.includes(effectivePort)) {
-    return false;
-  }
-  const targetHost = parsedUrl.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const grantTarget = grant.hostOrCidr.trim().toLowerCase();
-  if (!grantTarget) {
-    return false;
-  }
-  if (grantTarget.includes("/")) {
-    const [cidrBase = "", prefixStr = ""] = grantTarget.split("/", 2);
-    const prefix = Number(prefixStr);
-    const ipVal = parseIpv4ToUint32(targetHost);
-    if (ipVal !== null && Number.isInteger(prefix)) {
-      return ipv4MatchesCidr(ipVal, cidrBase, prefix);
-    }
-    return false;
-  }
-  return targetHost === grantTarget.replace(/^\[|\]$/g, "");
-}
-
 export interface BrowserUrlSecurityClassification {
   badge: BrowserSecurityBadgeKind;
   vaultBadge: "anonymous-vault" | "authenticated-vault";
-  matchingGrantId: string | null;
 }
 
 export function classifyUrlSecurity(
   url: string,
-  session: Pick<BrowserSession, "profileId" | "profileKind"> | null | undefined,
-  intranetGrants: readonly BrowserIntranetGrant[],
-  nowMs = Date.now(),
+  session: Pick<BrowserSession, "profileKind" | "intranetAllowed"> | null | undefined,
 ): BrowserUrlSecurityClassification {
   const vaultBadge =
     session?.profileKind === "authenticated" ? "authenticated-vault" : "anonymous-vault";
@@ -180,35 +129,38 @@ export function classifyUrlSecurity(
     return {
       badge: vaultBadge,
       vaultBadge,
-      matchingGrantId: null,
     };
   }
   try {
     const parsed = new URL(trimmed);
-    if (session) {
-      const matched = intranetGrants.find((g) =>
-        doesGrantMatchUrl(g, parsed, session.profileId, nowMs),
-      );
-      if (matched) {
-        return {
-          badge: "lan-authorized",
-          vaultBadge,
-          matchingGrantId: matched.id,
-        };
+    // Only label literal private addresses. DNS and port checks remain on the server.
+    if (
+      session?.intranetAllowed &&
+      ["http:", "https:"].includes(parsed.protocol) &&
+      !isPermanentlyBlockedSsrfTarget(parsed.hostname)
+    ) {
+      const ip = parseIpv4ToUint32(parsed.hostname);
+      if (
+        /^\[f[cd][0-9a-f]{2}:/i.test(parsed.hostname) ||
+        (ip !== null &&
+          (ipv4MatchesCidr(ip, "10.0.0.0", 8) ||
+            ipv4MatchesCidr(ip, "172.16.0.0", 12) ||
+            ipv4MatchesCidr(ip, "192.168.0.0", 16) ||
+            ipv4MatchesCidr(ip, "100.64.0.0", 10)))
+      ) {
+        return { badge: "lan-authorized", vaultBadge };
       }
     }
     if (parsed.protocol === "https:") {
       return {
         badge: "https",
         vaultBadge,
-        matchingGrantId: null,
       };
     }
     if (parsed.protocol === "http:") {
       return {
         badge: "http",
         vaultBadge,
-        matchingGrantId: null,
       };
     }
   } catch {
@@ -217,7 +169,6 @@ export function classifyUrlSecurity(
   return {
     badge: vaultBadge,
     vaultBadge,
-    matchingGrantId: null,
   };
 }
 
@@ -248,28 +199,6 @@ export function validateUpstreamProxyUrl(raw: string): {
   } catch {
     return { valid: false, normalized: null, reasonKey: "invalidProxyUrlTip" };
   }
-}
-
-export function parsePortsList(raw: string): number[] | null {
-  const tokens = raw
-    .split(/[,\s]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) {
-    return null;
-  }
-  const unique = new Set<number>();
-  for (const token of tokens) {
-    if (!/^\d{1,5}$/.test(token)) {
-      return null;
-    }
-    const port = Number(token);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      return null;
-    }
-    unique.add(port);
-  }
-  return [...unique].sort((a, b) => a - b);
 }
 
 /**
@@ -315,80 +244,6 @@ export function isPermanentlyBlockedSsrfTarget(hostOrCidr: string): boolean {
     }
   }
   return false;
-}
-
-function isValidHostOrCidrSyntax(hostOrCidr: string): boolean {
-  const trimmed = hostOrCidr.trim();
-  if (!trimmed || trimmed.length > 253 || /[\s\0\r\n@?#]/.test(trimmed)) {
-    return false;
-  }
-  if (trimmed.includes("/")) {
-    const parts = trimmed.split("/");
-    if (parts.length !== 2) {
-      return false;
-    }
-    const [base = "", prefixText = ""] = parts;
-    if (!/^\d{1,3}$/.test(prefixText)) {
-      return false;
-    }
-    const prefix = Number(prefixText);
-    if (parseIpv4ToUint32(base) !== null) {
-      return prefix >= 8 && prefix <= 32;
-    }
-    if (base.includes(":")) {
-      return prefix >= 16 && prefix <= 128 && /^[0-9a-fA-F:]+$/.test(base);
-    }
-    return false;
-  }
-  if (parseIpv4ToUint32(trimmed) !== null) {
-    return true;
-  }
-  const strippedIpv6 = trimmed.replace(/^\[|\]$/g, "");
-  if (strippedIpv6.includes(":")) {
-    return /^[0-9a-fA-F:]+$/.test(strippedIpv6);
-  }
-  return /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/.test(
-    trimmed,
-  );
-}
-
-export function validateIntranetGrantDraft(
-  draft: IntranetGrantDraft,
-):
-  | { valid: true; payload: CreateIntranetGrantInput }
-  | { valid: false; reasonKey: BrowserMessageKey } {
-  const profileId = draft.profileId.trim();
-  if (!profileId) {
-    return { valid: false, reasonKey: "grantErrProfileRequired" };
-  }
-  const hostOrCidr = draft.hostOrCidr.trim();
-  if (isPermanentlyBlockedSsrfTarget(hostOrCidr)) {
-    return { valid: false, reasonKey: "grantErrPermanentlyBlocked" };
-  }
-  if (!isValidHostOrCidrSyntax(hostOrCidr)) {
-    return { valid: false, reasonKey: "grantErrInvalidHostOrCidr" };
-  }
-  const allowedPorts = parsePortsList(draft.allowedPortsText);
-  if (!allowedPorts || allowedPorts.length === 0) {
-    return { valid: false, reasonKey: "grantErrInvalidPorts" };
-  }
-  if (!Number.isInteger(draft.ttlMinutes) || draft.ttlMinutes < 1 || draft.ttlMinutes > 1440) {
-    return { valid: false, reasonKey: "grantErrInvalidTtl" };
-  }
-  const reason = draft.reason.trim();
-  if (reason.length < 2 || reason.length > 240) {
-    return { valid: false, reasonKey: "grantErrReasonRequired" };
-  }
-  return {
-    valid: true,
-    payload: {
-      profileId,
-      hostOrCidr,
-      allowedPorts,
-      ttlMinutes: draft.ttlMinutes,
-      reason,
-    },
-  };
 }
 
 /**

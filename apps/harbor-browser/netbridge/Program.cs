@@ -42,7 +42,15 @@ internal static class Program
         };
 
         await using var relay = new NetBridgeRelay(options);
-        await relay.RunUntilCancelledAsync(cts.Token).ConfigureAwait(false);
+        if (options.WindowSocketPath is { } path)
+        {
+            relay.Start(cts.Token);
+            await DesktopWindow.ServeAsync(path, cts.Token);
+        }
+        else
+        {
+            await relay.RunUntilCancelledAsync(cts.Token).ConfigureAwait(false);
+        }
         return 0;
     }
 }

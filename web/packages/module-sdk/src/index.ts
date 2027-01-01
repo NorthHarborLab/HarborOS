@@ -29,6 +29,7 @@ export type {
 } from "@desktop/ui/calendarPicker";
 
 // Keep the Node entry usable by SDK tooling without an SFC loader.
+export const WindowControls = defineAsyncComponent(() => import("@desktop/ui/WindowControls.vue"));
 export const DatePicker = defineAsyncComponent(() => import("@desktop/ui/DatePicker.vue"));
 export const DateRangePicker = defineAsyncComponent(
   () => import("@desktop/ui/DateRangePicker.vue"),
@@ -36,9 +37,7 @@ export const DateRangePicker = defineAsyncComponent(
 export const BucketPickerModal = defineAsyncComponent(
   () => import("@desktop/ui/BucketPickerModal.vue"),
 );
-export const TimeZoneSelect = defineAsyncComponent(
-  () => import("@desktop/ui/TimeZoneSelect.vue"),
-);
+export const TimeZoneSelect = defineAsyncComponent(() => import("@desktop/ui/TimeZoneSelect.vue"));
 export const CronExpressionInput = defineAsyncComponent(
   () => import("@desktop/ui/CronExpressionInput.vue"),
 );

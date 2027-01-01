@@ -95,6 +95,9 @@ internal sealed partial class BrowserSessionManager
             }
             switch (request.Action)
             {
+                case "current-page":
+                    // 仅返回上面已同步的真实活动标签, 不执行导航
+                    break;
                 case "back":
                     await cdp.GoBackAsync(ct);
                     break;
@@ -160,6 +163,10 @@ internal sealed partial class BrowserSessionManager
     /// <returns>发布的接管状态快照</returns>
     private static BrowserSessionDto ChangeTakeover(Session session, bool active, string? reason)
     {
+        if (!session.Collaboration && session.Proxy.Scout is null)
+        {
+            throw new BrowserApiException(409, "personal_session", "个人浏览不能交给主脑", "Personal browsing cannot be handed to Mind");
+        }
         if (!active && session.Proxy.Scout is not null)
         {
             throw new BrowserApiException(409, "scout_return_required", "请到探索舱核对来源后交还",

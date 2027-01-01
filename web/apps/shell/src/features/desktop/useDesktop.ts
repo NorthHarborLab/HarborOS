@@ -1,3 +1,4 @@
+import { embeddedWindowDrag } from "./embeddedWindowDrag";
 import { createStreamTicket, createSessionClipboard, intentParams } from "./portals";
 import { createFileDialogs } from "../dialogs/fileDialogs";
 import { createSecretDialogs } from "../dialogs/secretDialogs";
@@ -108,10 +109,16 @@ import {
   parseConfig,
   TASKBAR_HEIGHT,
 } from "@desktop/core";
-import type { AppManifest, Bounds, DesktopConfig, DesktopWindow } from "@desktop/core";
+import type {
+  AppManifest,
+  Bounds,
+  DesktopConfig,
+  DesktopWindow as CoreWindow,
+} from "@desktop/core";
 import type {
   DesktopContext,
   DesktopDataInvalidation,
+  DesktopWindowToolbarItem,
   DesktopPushState,
   StorageService,
   StorageStatus,
@@ -152,6 +159,13 @@ import { useDesktopTheme } from "../preferences/useDesktopTheme";
 import { isBuiltin, parseDesktopApps, withBuiltins } from "../builtins/registry";
 import { createEnumDictionariesBridge } from "./enumDictionaries";
 
+// Detached controls and coordinates are local to the Shell, outside the saved application layout.
+export interface DesktopWindow extends CoreWindow {
+  toolbar?: DesktopWindowToolbarItem[];
+  toolbarPinned?: boolean;
+  toolbarPosition?: { x: number; y: number };
+}
+
 interface Runtime {
   receiveIntent?: (intent: DesktopAppIntentEnvelope) => void;
   pendingIntents?: DesktopAppIntentEnvelope[];
@@ -164,6 +178,7 @@ interface Runtime {
   resources: ResourceScope;
   connection?: ResourceScope;
   releaseConnection?: () => void;
+  restoreHeader?: () => void;
   notificationId?: string;
   customTitle?: boolean;
   refreshPermissions?: () => Promise<void>;
@@ -849,7 +864,12 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     item.minimized = true;
     scheduleBounds(item);
   }
+  function restoreHeader(item: DesktopWindow) {
+    runtimes.get(item.id)?.restoreHeader?.();
+    focus(item);
+  }
   function maximize(item: DesktopWindow) {
+    item.compactBounds = undefined;
     maximizeWindow(item, viewport());
     focus(item);
     scheduleBounds(item);
@@ -859,6 +879,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
       message(new Error("当前屏幕不足以满足该模块的最小窗口尺寸，请扩大浏览器窗口。"));
       return;
     }
+    item.compactBounds = undefined;
     focus(item);
     scheduleBounds(item);
   }
@@ -961,6 +982,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
               maximized: item.maximized,
               minimized: item.minimized,
               alwaysOnTop: item.alwaysOnTop,
+              toolbarPinned: item.toolbarPinned,
             },
             { ttlMs: null },
           )
@@ -1040,9 +1062,13 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     }
     const expected = generation;
     const saved = await systemStorage
-      ?.get<{ bounds: Bounds; maximized: boolean; minimized: boolean; alwaysOnTop?: boolean }>(
-        `window:${app.id}`,
-      )
+      ?.get<{
+        bounds: Bounds;
+        maximized: boolean;
+        minimized: boolean;
+        alwaysOnTop?: boolean;
+        toolbarPinned?: boolean;
+      }>(`window:${app.id}`)
       .catch(() => null);
     if (
       !current(expected) ||
@@ -1069,13 +1095,14 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
           typeof bounds[key as keyof Bounds] === "number" &&
           Number.isFinite(bounds[key as keyof Bounds]),
       );
-    const item = createWindow(
+    const item: DesktopWindow = createWindow(
       JSON.parse(JSON.stringify(app)) as AppManifest,
       viewport(),
       windows.length,
       validBounds ? bounds : undefined,
     );
     item.alwaysOnTop = saved?.value.alwaysOnTop === true;
+    item.toolbarPinned = saved?.value.toolbarPinned === true;
     if (saved?.value.maximized) maximizeWindow(item, viewport());
     if (restored) restoreWindow(item, restored, viewport());
     // Batch placement handles focus after the window has been opened.
@@ -1261,6 +1288,34 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
       if (!connection.disposed && runtimes.get(item.id) === runtime)
         runtime.host?.emitTaskCancelRequested(id);
     });
+    const supportsFrame = runtime.context.params?.intent !== "mobile-share";
+    let systemHeaderOnly = false;
+    let lastCompact: Bounds | undefined;
+    const frameState = () => ({
+      header: !item.headerless,
+      compact: !!item.compactBounds,
+      maximized: !item.compactBounds && item.maximized,
+    });
+    const drag = embeddedWindowDrag(
+      item,
+      viewport,
+      () =>
+        !!item.headerless &&
+        !item.compactBounds &&
+        !item.minimized &&
+        item.status === "ready" &&
+        !connection.disposed &&
+        hostSession.active() &&
+        document.activeElement === frame &&
+        canUseModulePermission(item.app, currentApp(), auth.permissions),
+      (bounds) => setBounds(item, bounds),
+    );
+    connection.onDispose(drag.stop);
+    function checkFrame() {
+      checkPortal();
+      if (!supportsFrame || item.status !== "ready" || !runtime?.context.windowFrame)
+        throw Object.assign(new Error("窗口控制不可用"), { code: "NOT_SUPPORTED" });
+    }
     function checkPortal() {
       if (
         !hostSession.active() ||
@@ -2182,6 +2237,63 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
           item.settingsActive = state.enabled ? Boolean(state.active) : false;
           item.settingsLabel = state.enabled ? state.label : undefined;
         },
+        setToolbar: (items) => {
+          checkFrame();
+          if (items.length && (!item.headerless || item.compactBounds))
+            throw Object.assign(new Error("当前窗口不支持浮动菜单"), { code: "NOT_SUPPORTED" });
+          item.toolbar = items.length ? items : undefined;
+        },
+        setFrame: async ({ header, compactSize }) => {
+          checkFrame();
+          item.headerless = !header && !systemHeaderOnly;
+          if (!item.headerless || compactSize) item.toolbar = undefined;
+          lastCompact = item.compactBounds ?? lastCompact;
+          item.compactBounds =
+            item.headerless && compactSize
+              ? clampBounds(
+                  {
+                    ...compactSize,
+                    x: lastCompact?.x ?? Math.round((viewport().width - compactSize.width) / 2),
+                    y: lastCompact?.y ?? 64,
+                  },
+                  viewport(),
+                  { width: 1, height: 1 },
+                )
+              : undefined;
+          await nextTick();
+          return frameState();
+        },
+        drag: (point) => {
+          checkFrame();
+          drag.drag(point);
+        },
+        moveBy: (dx, dy) => {
+          checkFrame();
+          if (
+            !item.headerless ||
+            item.minimized ||
+            (!item.compactBounds && (item.maximized || item.snapped))
+          )
+            return;
+          const bounds = item.compactBounds ?? item.bounds;
+          const next = clampBounds(
+            { ...bounds, x: bounds.x + dx, y: bounds.y + dy },
+            viewport(),
+            item.compactBounds ? { width: 1, height: 1 } : item.app.minSize,
+          );
+          if (item.compactBounds) item.compactBounds = next;
+          else setBounds(item, next);
+        },
+        minimize: () => {
+          checkFrame();
+          minimize(item);
+        },
+        maximize: () => {
+          checkFrame();
+          item.compactBounds = undefined;
+          if (!item.maximized) maximize(item);
+          else focus(item);
+        },
         focus: () => focus(item),
         close: async () => {
           await close(item);
@@ -2193,6 +2305,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
               code: "VIEWPORT_TOO_SMALL",
             });
           }
+          item.compactBounds = undefined;
           focus(item);
           scheduleBounds(item);
         },
@@ -2218,10 +2331,15 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
           setCompanionState(state);
         },
       },
-      onReady: () => {
+      onReady: (context) => {
         if (connection.disposed || !current(runtime.context.generation)) return;
         runtime.timer?.();
         item.status = "ready";
+        if (supportsFrame) {
+          context.windowFrame = frameState();
+          context.windowToolbar = true;
+          context.windowDrag = true;
+        }
         runtime.host?.emitVisibility(!item.minimized);
         if (runtime.pendingIntents?.length) {
           connection.timeout(() => {
@@ -2247,7 +2365,29 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
       },
     });
     const host = runtime.host;
+    if (supportsFrame) {
+      runtime.restoreHeader = () => {
+        systemHeaderOnly = true;
+        item.toolbar = undefined;
+        item.headerless = false;
+        item.compactBounds = undefined;
+      };
+      connection.onDispose(
+        watch(
+          [() => item.headerless, () => Boolean(item.compactBounds), () => item.maximized],
+          () => host.emitWindowFrame(frameState()),
+          { flush: "post" },
+        ),
+      );
+    }
     connection.onDispose(() => {
+      runtime.restoreHeader = undefined;
+      delete runtime.context.windowFrame;
+      delete runtime.context.windowToolbar;
+      delete runtime.context.windowDrag;
+      item.toolbar = undefined;
+      item.headerless = false;
+      item.compactBounds = undefined;
       commandRegistry.remove(item.id);
       dataUpdates.removeWindow(item.id);
       void taskService?.interruptInstance(item.id).catch(message);
@@ -2305,6 +2445,21 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
   async function reload(item: DesktopWindow) {
     const app = availableApps.value.find((v) => v.id === item.app.id);
     if (app && (await close(item))) await open(app);
+  }
+  function pinToolbar(item: DesktopWindow) {
+    item.toolbarPinned = !item.toolbarPinned;
+    scheduleBounds(item);
+  }
+  function toolbarCommand(item: DesktopWindow, id: string) {
+    if (locked || item.minimized || !item.headerless || item.status !== "ready") return;
+    if (
+      !item.toolbar?.some((button) =>
+        button.menu ? button.menu.some((entry) => entry.id === id) : button.id === id,
+      )
+    )
+      return;
+    focus(item);
+    runtimes.get(item.id)?.host?.emitCommand(id);
   }
   function openSettings(item: DesktopWindow) {
     if (!item.settingsEnabled) return;
@@ -2583,6 +2738,8 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
   function resize() {
     checkScreen();
     for (const item of windows) {
+      if (item.compactBounds)
+        item.compactBounds = clampBounds(item.compactBounds, viewport(), { width: 1, height: 1 });
       item.bounds = item.maximized
         ? clampBounds(
             { x: 0, y: 0, width: innerWidth, height: innerHeight - TASKBAR_HEIGHT },
@@ -2729,6 +2886,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     applyDesktopEdit,
     edits,
     toggleTop,
+    restoreHeader,
     focus,
     minimize,
     maximize,
@@ -2759,6 +2917,8 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     close,
     reload,
     openSettings,
+    toolbarCommand,
+    pinToolbar,
     navigateWindow,
     userInteractionRevision,
     showDesktop,

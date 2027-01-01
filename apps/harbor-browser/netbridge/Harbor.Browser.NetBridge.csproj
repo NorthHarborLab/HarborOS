@@ -6,6 +6,7 @@
     <AssemblyName>harbor-browser-netbridge</AssemblyName>
     <RootNamespace>Harbor.Browser.NetBridge</RootNamespace>
     <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>

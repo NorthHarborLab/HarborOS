@@ -126,6 +126,10 @@ import {
   type DesktopMethod,
   type DesktopNavigationDirection,
   type DesktopWindowSettingsState,
+  type DesktopWindowToolbarItem,
+  type DesktopWindowFrameOptions,
+  type DesktopWindowFrameState,
+  type DesktopWindowDrag,
   type DesktopNotification,
   type DesktopNotificationPage,
   type DesktopNotificationSummary,
@@ -242,6 +246,14 @@ export interface DesktopHostOptions {
     setTitle(title: string): void | Promise<void>;
     setDirty(dirty: boolean): void | Promise<void>;
     setSettings?(state: DesktopWindowSettingsState): void | Promise<void>;
+    setToolbar?(items: DesktopWindowToolbarItem[]): void | Promise<void>;
+    setFrame?(
+      options: DesktopWindowFrameOptions,
+    ): DesktopWindowFrameState | Promise<DesktopWindowFrameState>;
+    minimize?(): void | Promise<void>;
+    maximize?(): void | Promise<void>;
+    drag?(input: DesktopWindowDrag): void | Promise<void>;
+    moveBy?(dx: number, dy: number): void | Promise<void>;
     focus(): void | Promise<void>;
     close(): void | Promise<void>;
     snap?(side: DesktopSnapSide | "restore"): void | Promise<void>;
@@ -481,9 +493,7 @@ export function createDesktopHost(options: DesktopHostOptions) {
         return requireCapability(options.clipboard).writeText(params.text);
       case "intents.list":
         exactKeys(params, ["intentId"]);
-        return requireCapability(options.intents).list(
-          optionalString(params.intentId, "intentId"),
-        );
+        return requireCapability(options.intents).list(optionalString(params.intentId, "intentId"));
       case "intents.send":
         exactKeys(params, ["appId", "intent", "payload"]);
         return requireCapability(options.intents).send({
@@ -697,6 +707,47 @@ export function createDesktopHost(options: DesktopHostOptions) {
         return options.window.focus();
       case "window.close":
         return options.window.close();
+      case "window.setToolbar":
+        exactKeys(portalParams(params), ["items"]);
+        return requireCapability(options.window.setToolbar)(toolbarItems(params.items));
+      case "window.setFrame": {
+        exactKeys(portalParams(params), ["header", "compactSize"]);
+        const header = requireBoolean(params.header, "header");
+        const setFrame = requireCapability(options.window.setFrame);
+        if (params.compactSize === undefined) return setFrame({ header });
+        if (header) throw invalid("紧凑窗口必须由应用绘制标题栏");
+        const size = portalParams(params.compactSize);
+        exactKeys(size, ["width", "height"]);
+        const width = frameInteger(size.width, 240, 960);
+        const height = frameInteger(size.height, 40, 640);
+        return setFrame({ header, compactSize: { width, height } });
+      }
+      case "window.minimize":
+      case "window.maximize":
+        exactKeys(portalParams(params), []);
+        return requireCapability(
+          method === "window.minimize" ? options.window.minimize : options.window.maximize,
+        )();
+      case "window.drag": {
+        exactKeys(portalParams(params), ["phase", "pointerId", "screenX", "screenY", "x", "y"]);
+        const phase = params.phase;
+        if (phase !== "prepare" && phase !== "move" && phase !== "finish" && phase !== "cancel")
+          throw invalid("未知的窗口拖动阶段");
+        return requireCapability(options.window.drag)({
+          phase,
+          pointerId: frameInteger(params.pointerId, 0, 2147483647),
+          screenX: frameInteger(params.screenX, -131072, 131072),
+          screenY: frameInteger(params.screenY, -131072, 131072),
+          x: frameInteger(params.x, 0, 32768),
+          y: frameInteger(params.y, 0, 32768),
+        });
+      }
+      case "window.moveBy": {
+        exactKeys(portalParams(params), ["dx", "dy"]);
+        const dx = frameInteger(params.dx, -16384, 16384);
+        const dy = frameInteger(params.dy, -16384, 16384);
+        return requireCapability(options.window.moveBy)(dx, dy);
+      }
       case "window.snap": {
         exactKeys(portalParams(params), ["side"]);
         if (params.side !== "restore" && !isDesktopSnapSide(params.side)) {
@@ -913,6 +964,10 @@ export function createDesktopHost(options: DesktopHostOptions) {
     emitWindowSettings() {
       emit("window-settings");
     },
+    emitWindowFrame(state: DesktopWindowFrameState) {
+      context.windowFrame = state;
+      emit("window-frame", state);
+    },
     emitNavigation(direction: DesktopNavigationDirection) {
       if (destroyed) return;
       if (direction !== "back" && direction !== "forward") {
@@ -1010,6 +1065,46 @@ function requireCapability<T>(value: T | undefined): T {
   return value;
 }
 
+function toolbarItems(value: unknown): DesktopWindowToolbarItem[] {
+  if (!Array.isArray(value) || value.length > 8) throw invalid("工具栏按钮数量无效");
+  const ids = new Set<string>();
+  function text(raw: unknown) {
+    if (typeof raw !== "string" || !raw.trim() || raw.length > 100) throw invalid("工具栏文本无效");
+    return raw.trim();
+  }
+  function command(item: Record<string, unknown>) {
+    const id = text(item.id);
+    if (!/^[a-zA-Z0-9_.:-]{1,80}$/.test(id) || ids.has(id)) throw invalid("工具栏命令无效");
+    ids.add(id);
+    return { id, title: text(item.title) };
+  }
+  return Array.from(value, (raw: unknown) => {
+    const item = portalParams(raw);
+    exactKeys(item, ["id", "title", "icon", "label", "pressed", "menu"]);
+    const icon = text(item.icon);
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(icon)) throw invalid("工具栏图标无效");
+    const button: DesktopWindowToolbarItem = { ...command(item), icon };
+    if (item.label !== undefined) button.label = text(item.label);
+    if (item.pressed !== undefined) button.pressed = requireBoolean(item.pressed, "pressed");
+    if (item.menu !== undefined) {
+      if (!Array.isArray(item.menu) || !item.menu.length || item.menu.length > 32)
+        throw invalid("工具栏菜单数量无效");
+      button.menu = Array.from(item.menu, (entry: unknown) => {
+        const choice = portalParams(entry);
+        exactKeys(choice, ["id", "title"]);
+        return command(choice);
+      });
+    }
+    return button;
+  });
+}
+
+function frameInteger(value: unknown, min: number, max: number) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
+    throw invalid("窗口尺寸或位移无效");
+  return value;
+}
+
 function portalParams(value: unknown) {
   const params = record(value);
   const prototype: unknown = Object.getPrototypeOf(params);
@@ -1050,7 +1145,13 @@ function secretPickerOptions(value: unknown): DesktopSecretPickerOptions | undef
 function fileDialogOptions(value: unknown, save = false): DesktopSaveFileDialogOptions | undefined {
   if (value === undefined) return undefined;
   const options = portalParams(value);
-  exactKeys(options, ["title", "initialPath", "backgroundIndex", "accept", ...(save ? ["suggestedName"] : [])]);
+  exactKeys(options, [
+    "title",
+    "initialPath",
+    "backgroundIndex",
+    "accept",
+    ...(save ? ["suggestedName"] : []),
+  ]);
   optionalString(options.title, "title");
   if (options.backgroundIndex !== undefined && typeof options.backgroundIndex !== "boolean")
     throw invalid("Invalid indexing permission");

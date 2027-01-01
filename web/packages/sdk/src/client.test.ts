@@ -490,6 +490,28 @@ it("configures titlebar settings after handshake and triggers handler only while
   client.destroy();
 });
 
+it("requests a frame after ready and delivers valid frame changes until disposal", async () => {
+  const { client, requests, receive } = setup();
+  const changed = vi.fn();
+  const stop = client.window.onFrameChanged(changed);
+  const frame = { header: false, compact: true, maximized: false };
+  const options = { header: false, compactSize: { width: 612, height: 54 } };
+  const result = client.window.setFrame(options);
+  expect(requests[0]?.method).toBe("ready");
+  receive({ kind: "response", requestId: requests[0]?.requestId, ok: true, result: bootstrap });
+  await vi.waitFor(() =>
+    expect(requests[1]).toMatchObject({ method: "window.setFrame", params: options }),
+  );
+  receive({ kind: "response", requestId: requests[1]?.requestId, ok: true, result: frame });
+  await expect(result).resolves.toEqual(frame);
+  receive({ kind: "event", event: "window-frame", payload: { ...frame, header: true } });
+  receive({ kind: "event", event: "window-frame", payload: frame });
+  stop();
+  receive({ kind: "event", event: "window-frame", payload: frame });
+  expect(changed).toHaveBeenCalledExactlyOnceWith(frame);
+  client.destroy();
+});
+
 it("exposes window.snap, desktop choreography, and companion state with strict validation", async () => {
   const { client, requests, receive } = setup();
   await expect(client.window.snap("invalid" as "left")).rejects.toMatchObject({

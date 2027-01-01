@@ -50,7 +50,6 @@ public sealed class BrowserApiException : Exception
 /// <param name="Profiles">归属当前账号的会话仓列表</param>
 /// <param name="Sessions">归属当前账号的运行中会话列表</param>
 /// <param name="Bookmarks">归属当前账号的书签列表</param>
-/// <param name="IntranetGrants">归属当前账号的未过期内网访问授权列表</param>
 /// <param name="RuntimeAvailable">宿主机是否同时具备可用浏览器与虚拟屏幕环境</param>
 /// <param name="BrowserBinary">探测到的宿主机 Chromium 或 Chrome 可执行路径</param>
 /// <param name="XvfbAvailable">宿主机是否安装可用 Xvfb 虚拟显示服务</param>
@@ -59,7 +58,6 @@ public sealed record BrowserStateDto(
     IReadOnlyList<BrowserProfileDto> Profiles,
     IReadOnlyList<BrowserSessionDto> Sessions,
     IReadOnlyList<BrowserBookmarkDto> Bookmarks,
-    IReadOnlyList<BrowserIntranetGrantDto> IntranetGrants,
     bool RuntimeAvailable,
     string? BrowserBinary,
     bool XvfbAvailable,
@@ -70,6 +68,13 @@ public sealed record BrowserStateDto(
 /// </summary>
 /// <param name="Engine">系统沙箱 native 或容器桌面 selkies</param>
 public sealed record EnginePreference(string Engine);
+
+/// <summary>
+/// 前台设置页可见的本机镜像状态
+/// </summary>
+/// <param name="Image">随包固定的镜像标签</param>
+/// <param name="Ready">本地镜像和隔离策略是否可用</param>
+public sealed record DesktopImageState(string Image, bool Ready);
 
 /// <summary>
 /// 描述单个浏览器会话仓的元数据与加密封存状态
@@ -135,6 +140,11 @@ public sealed record BrowserTabDto(
 /// <param name="CreatedAt">会话启动 UTC ISO-8601 时间文本</param>
 /// <param name="LastActiveAt">最后活跃 UTC ISO-8601 时间文本</param>
 /// <param name="Engine">启动时固定的实际引擎, 不随账号偏好变动</param>
+/// <param name="Mode">会话启动时锁定的个人浏览或主脑协作模式</param>
+/// <param name="IntranetAllowed">本次会话是否已获内网访问许可</param>
+/// <param name="PickerId">浏览器当前文件选择请求的临时编号</param>
+/// <param name="PickerMultiple">当前网页请求是否允许选择多个文件</param>
+/// <param name="BookmarkRevision">当前会话已同步的原生书签变更序号</param>
 public sealed record BrowserSessionDto(
     string Id,
     string ProfileId,
@@ -155,7 +165,12 @@ public sealed record BrowserSessionDto(
     int ViewportHeight,
     string CreatedAt,
     string LastActiveAt,
-    string Engine = "native");
+    string Engine = "native",
+    string Mode = "personal",
+    bool IntranetAllowed = false,
+    string? PickerId = null,
+    bool PickerMultiple = false,
+    long BookmarkRevision = 0);
 
 /// <summary>
 /// 描述启动新浏览器隔离会话的请求载荷
@@ -164,11 +179,13 @@ public sealed record BrowserSessionDto(
 /// <param name="InitialUrl">可选初始导航网址</param>
 /// <param name="ViewportWidth">可选初始视口宽度</param>
 /// <param name="ViewportHeight">可选初始视口高度</param>
+/// <param name="Mode">前台创建默认个人浏览, 协作需显式选择</param>
 public sealed record BrowserCreateSessionRequest(
     string ProfileId,
     string? InitialUrl = null,
     int? ViewportWidth = null,
-    int? ViewportHeight = null);
+    int? ViewportHeight = null,
+    string Mode = "personal");
 
 /// <summary>
 /// 描述浏览器会话地址栏导航请求
@@ -179,7 +196,7 @@ public sealed record BrowserNavigateRequest(string Url);
 /// <summary>
 /// 描述会话工具栏控制或单向显式粘贴动作请求
 /// </summary>
-/// <param name="Action">动作枚举 (back, forward, reload, new-tab, switch-tab, close-tab 或 paste)</param>
+/// <param name="Action">动作枚举 (current-page, back, forward, reload, new-tab, switch-tab, close-tab 或 paste)</param>
 /// <param name="TabId">切换或关闭标签页时的目标标签页标识</param>
 /// <param name="Url">新建标签页时的可选初始网址</param>
 /// <param name="Text">单向粘贴动作显式传入的文本内容</param>
@@ -295,42 +312,6 @@ public sealed record BrowserCreateBookmarkRequest(
     string Url);
 
 /// <summary>
-/// 描述经 Sudo 提权签发的单会话仓限时内网访问授权记录
-/// </summary>
-/// <param name="Id">授权记录唯一标识</param>
-/// <param name="ProfileId">允许访问内网的会话仓标识</param>
-/// <param name="HostOrCidr">允许的内网主机名, 单 IP 或 CIDR 网段</param>
-/// <param name="AllowedPorts">允许访问的目标 TCP 端口集合</param>
-/// <param name="TtlMinutes">授权有效分钟数</param>
-/// <param name="Reason">授权审计事由</param>
-/// <param name="CreatedAt">签发 UTC ISO-8601 时间文本</param>
-/// <param name="ExpiresAt">到期 UTC ISO-8601 时间文本</param>
-public sealed record BrowserIntranetGrantDto(
-    string Id,
-    string ProfileId,
-    string HostOrCidr,
-    IReadOnlyList<int> AllowedPorts,
-    int TtlMinutes,
-    string Reason,
-    string CreatedAt,
-    string ExpiresAt);
-
-/// <summary>
-/// 描述创建限时内网访问授权的请求载荷
-/// </summary>
-/// <param name="ProfileId">绑定会话仓标识</param>
-/// <param name="HostOrCidr">内网主机名, IP 或 CIDR 网段</param>
-/// <param name="AllowedPorts">允许的目标端口数组</param>
-/// <param name="TtlMinutes">有效分钟数 (1 到 1440)</param>
-/// <param name="Reason">授权原因说明</param>
-public sealed record BrowserCreateIntranetGrantRequest(
-    string ProfileId,
-    string HostOrCidr,
-    IReadOnlyList<int> AllowedPorts,
-    int TtlMinutes,
-    string Reason);
-
-/// <summary>
 /// 描述通用资源删除成功回执
 /// </summary>
 /// <param name="Ok">固定为 true 表示删除完成</param>
@@ -377,7 +358,7 @@ public sealed record BrowserWsErrorEnvelopeDto(
 /// <summary>
 /// 描述前端同屏画布经 WebSocket 发往服务端的键鼠, 中文输入法或视口尺寸帧
 /// </summary>
-/// <param name="Type">消息类别 (mouse, key, ime 或 viewport)</param>
+/// <param name="Type">消息类别 (mouse, key, ime, viewport 或受限的桌面及媒体控制)</param>
 /// <param name="EventType">细分事件名 (如 mouseMoved, mousePressed, keyDown 等)</param>
 /// <param name="X">鼠标横坐标</param>
 /// <param name="Y">鼠标纵坐标</param>
@@ -392,6 +373,7 @@ public sealed record BrowserWsErrorEnvelopeDto(
 /// <param name="KeyCode">虚拟键码数值</param>
 /// <param name="Width">调整后的视口像素宽度</param>
 /// <param name="Height">调整后的视口像素高度</param>
+/// <param name="Gesture">当前观看者的鼠标或复制手势编号, 零表示无关联</param>
 public sealed record BrowserWsClientMessageDto(
     string Type,
     string? EventType = null,
@@ -407,7 +389,16 @@ public sealed record BrowserWsClientMessageDto(
     string? Text = null,
     int KeyCode = 0,
     int Width = 0,
-    int Height = 0);
+    int Height = 0,
+    int Gesture = 0);
+
+/// <summary>
+/// 只向发起输入的观看者确认原生拖动或复制
+/// </summary>
+/// <param name="Type">桌面手势事件名称</param>
+/// <param name="Gesture">当前连接内的正整数序号</param>
+/// <param name="Text">仅复制成功时包含受限纯文本</param>
+internal sealed record BrowserDesktopGestureDto(string Type, int Gesture, string? Text = null);
 
 /// <summary>
 /// 描述内核静态 MCP 工具 browser.observe 转发至本服务的观察请求
@@ -617,12 +608,14 @@ public sealed record IsolatedUnitStatusResponse(
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(int[]))]
+[JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(IReadOnlyList<int>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
 [JsonSerializable(typeof(EnginePreference))]
+[JsonSerializable(typeof(DesktopImageState))]
 [JsonSerializable(typeof(BrowserStateDto))]
 [JsonSerializable(typeof(BrowserProfileDto))]
 [JsonSerializable(typeof(IReadOnlyList<BrowserProfileDto>))]
@@ -639,6 +632,9 @@ public sealed record IsolatedUnitStatusResponse(
 [JsonSerializable(typeof(BrowserNavigateRequest))]
 [JsonSerializable(typeof(BrowserSessionActionRequest))]
 [JsonSerializable(typeof(BrowserTakeoverRequest))]
+[JsonSerializable(typeof(PortalEvent))]
+[JsonSerializable(typeof(PortalSelection))]
+[JsonSerializable(typeof(PortalReply))]
 [JsonSerializable(typeof(BrowserUploadRequest))]
 [JsonSerializable(typeof(BrowserUploadResultDto))]
 [JsonSerializable(typeof(BrowserDownloadDto))]
@@ -649,14 +645,12 @@ public sealed record IsolatedUnitStatusResponse(
 [JsonSerializable(typeof(BrowserBookmarkDto))]
 [JsonSerializable(typeof(IReadOnlyList<BrowserBookmarkDto>))]
 [JsonSerializable(typeof(BrowserCreateBookmarkRequest))]
-[JsonSerializable(typeof(BrowserIntranetGrantDto))]
-[JsonSerializable(typeof(IReadOnlyList<BrowserIntranetGrantDto>))]
-[JsonSerializable(typeof(BrowserCreateIntranetGrantRequest))]
 [JsonSerializable(typeof(BrowserDeleteResultDto))]
 [JsonSerializable(typeof(BrowserWsSessionEnvelopeDto))]
 [JsonSerializable(typeof(BrowserWsMindCursorEnvelopeDto))]
 [JsonSerializable(typeof(BrowserWsErrorEnvelopeDto))]
 [JsonSerializable(typeof(BrowserWsClientMessageDto))]
+[JsonSerializable(typeof(BrowserDesktopGestureDto))]
 [JsonSerializable(typeof(McpObserveRequestDto))]
 [JsonSerializable(typeof(McpObserveNodeRefDto))]
 [JsonSerializable(typeof(IReadOnlyList<McpObserveNodeRefDto>))]

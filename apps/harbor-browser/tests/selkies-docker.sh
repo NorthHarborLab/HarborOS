@@ -5,7 +5,7 @@ if (( $# > 1 )); then
   echo "Usage: $0 [container-id]" >&2
   exit 2
 fi
-image="$(sudo docker image inspect --format '{{.Id}}' harbor-browser-selkies:0.2.0)"
+image="$(sudo docker image inspect --format '{{.Id}}' harbor-browser-selkies:0.2.2)"
 if (( $# == 0 )); then
   id="$(sudo docker ps --no-trunc -q --filter label=harbor.browser.unit --filter "ancestor=$image")"
 else
@@ -15,7 +15,7 @@ if [[ ! "$id" =~ ^[0-9a-f]{12,64}$ ]]; then
   echo 'Expected one running session. Use sudo docker ps --filter label=harbor.browser.unit and pass the container ID.' >&2
   exit 1
 fi
-sudo docker container inspect "$id" | python3 -c '
+mode="$(sudo docker container inspect "$id" | python3 -c '
 import json, re, sys
 def check(ok, message):
     if not ok:
@@ -28,19 +28,50 @@ check(re.fullmatch("[0-9a-f]{24}", unit), "session label")
 check(item["State"]["Running"] and item["Image"] == sys.argv[1], "running image")
 check(config["User"] == "65534:65534" and not host["Privileged"], "container user")
 check(host["NetworkMode"] == "none" and not host["PortBindings"] and not item["NetworkSettings"]["Ports"], "network")
+check(host["PidsLimit"] == 768 and not host.get("Devices"), "task limit or devices")
 check(host["ReadonlyRootfs"] and host["AutoRemove"], "filesystem or cleanup")
 check(not host["CapAdd"] and "ALL" in host["CapDrop"], "capabilities")
 options = host["SecurityOpt"]
 check("no-new-privileges=true" in options and any(o.startswith("seccomp={") for o in options), "security options")
-mounts = item["Mounts"]
-check(len(mounts) == 1 and mounts[0]["Type"] == "bind" and mounts[0]["Destination"] == "/sandbox"
-      and mounts[0]["Source"] == "/run/harbor-iso/harbor-browser/" + unit, "session mount")
-' "$image"
-names="$(sudo docker top "$id" -eo pid,comm | awk '{print $2}')"
-for name in Xvfb selkies chrome; do
-  if ! grep -Fxq "$name" <<<"$names"; then
-    echo "FAIL: $name process missing" >&2
-    exit 1
-  fi
-done
-echo "PASS: ${id:0:12} runs Xvfb, Selkies and Chrome with session isolation."
+mode = config["Cmd"][-1]
+check(mode in ("personal", "collaboration"), "session mode")
+mounts = {m["Destination"]: m for m in item["Mounts"]}
+session = mounts["/sandbox"]
+check(session["Type"] == "bind" and session["Source"] == "/run/harbor-iso/harbor-browser/" + unit, "session mount")
+check(len(mounts) == len(item["Mounts"]) == (3 if mode == "personal" else 2), "mount count")
+portal = mounts["/usr/local/bin/harbor-browser-portal"]
+check(not portal["RW"] and portal["Type"] == "bind" and portal["Source"].endswith("/sandbox-ro/harbor-browser-portal"), "read-only portal")
+if mode == "personal":
+    helper = mounts["/usr/local/bin/harbor-browser-netbridge"]
+    check(not helper["RW"] and helper["Type"] == "bind" and helper["Source"].endswith("/sandbox-ro/harbor-browser-netbridge"), "read-only window bridge")
+print(mode)
+' "$image")"
+# Docker needs PID to filter the process list. Never print command lines or URLs.
+sudo docker top "$id" -eo pid,comm,args | python3 -c '
+import sys
+main = []
+bridge = []
+names = set()
+for line in sys.stdin:
+    parts = line.split()
+    if len(parts) < 3 or not parts[0].isdigit():
+        continue
+    name, args = parts[1], parts[2:]
+    names.add(name)
+    if args[0].split("/")[-1] == "harbor-browser-netbridge":
+        bridge.append(args)
+    if name == "chrome" and "--user-data-dir=/sandbox/profile" in args and not any(a.startswith("--type=") for a in args):
+        main.append(args)
+for name in ("pulseaudio", "Xvfb", "selkies", "chrome"):
+    if name not in names:
+        sys.exit("FAIL: " + name + " process missing")
+personal = sys.argv[1] == "personal"
+if len(bridge) != 1 or ("--window-sock" in bridge[0]) != personal or ("--cdp-sock" in bridge[0]) == personal:
+    sys.exit("FAIL: session bridge does not match session mode")
+if len(main) != 1 or "--no-sandbox" in main[0]:
+    sys.exit("FAIL: expected one sandboxed Chrome browser")
+debug = [arg for arg in main[0] if arg.startswith("--remote-debugging")]
+if debug != (["--remote-debugging-pipe"] if sys.argv[1] == "collaboration" else []):
+    sys.exit("FAIL: Chrome debugging options do not match session mode")
+' "$mode"
+echo "PASS: ${id:0:12} runs Xvfb, Selkies and Chrome in $mode mode with session isolation."

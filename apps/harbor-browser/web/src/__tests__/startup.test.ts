@@ -23,7 +23,7 @@ vi.mock("@harbor/desktop-sdk", async (original) => {
       loading = sdk.useAppLoading(options);
       return loading;
     },
-    AppSidebarLayout: () => null,
+    AppSinglePageLayout: () => null,
     FormModal: () => null,
   };
 });

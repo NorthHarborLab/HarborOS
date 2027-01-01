@@ -40,11 +40,29 @@ internal sealed partial class BrowserSessionManager
         public SelkiesStream? Desktop { get; }
 
         /// <summary>
+        /// 当前连接从顶栏开始的左键手势和按下时的原生窗口位置, 在会话锁内读写
+        /// </summary>
+        public (BrowserWsClientMessageDto Press, int Left, int Top)? Drag { get; set; }
+
+        /// <summary>
+        /// 标题栏按下后尚未收到有效位移, 仅首段快速拖动需要为窗口管理器补齐中间位置
+        /// </summary>
+        public bool FirstMotion { get; set; }
+
+        /// <summary>
         /// 保序转发桌面增量画面, 在下游拥塞时等待队列腾出空间
         /// </summary>
         /// <param name="ct">同屏取消信号</param>
         /// <returns>桌面连接的完成任务, 原生会话不需要额外转发</returns>
-        public Task ForwardAsync(CancellationToken ct) => Desktop?.PumpAsync(_output.WriteStripeAsync, ct) ?? Task.CompletedTask;
+        public Task ForwardAsync(CancellationToken ct) => Desktop?.PumpAsync((frame, token) =>
+            Video.PushDesktop(frame) ? Task.CompletedTask : _output.WriteStripeAsync(frame, token), ct, Notify) ?? Task.CompletedTask;
+
+        /// <summary>
+        /// 回传当前连接发起的手势, 严禁广播给会话的其他观看者
+        /// </summary>
+        /// <param name="result">单次复制或拖动确认</param>
+        public void Notify(BrowserDesktopGestureDto result) => Post(WebSocketMessageType.Text,
+            JsonSerializer.SerializeToUtf8Bytes(result, BrowserJsonContext.Default.BrowserDesktopGestureDto));
 
         /// <summary>
         /// 创建观看者并启动唯一写入循环
@@ -56,7 +74,7 @@ internal sealed partial class BrowserSessionManager
         {
             Desktop = desktop;
             _socket = socket;
-            Video = new VideoRelay(Post);
+            Video = new VideoRelay(Post, desktop);
             Completion = SendAsync(ct);
         }
 
@@ -126,6 +144,16 @@ internal sealed partial class BrowserSessionManager
         private readonly Lock _sync = new();
 
         /// <summary>
+        /// 与会话共生的文件和书签门户, 专用隔离会话没有此连接
+        /// </summary>
+        public Portal? Portal { get; set; }
+
+        /// <summary>
+        /// 关闭时等候最后一批原生书签变更处理结束
+        /// </summary>
+        public Task PortalEvents { get; set; } = Task.CompletedTask;
+
+        /// <summary>
         /// 会话专属观看者集合, 仅在同步锁内修改
         /// </summary>
         private readonly HashSet<Viewer> _viewers = [];
@@ -166,9 +194,21 @@ internal sealed partial class BrowserSessionManager
         public string Bridge { get; }
 
         /// <summary>
-        /// 访问本单元浏览器的控制管道
+        /// 启动时固定的会话权限, 人工接管不能改变此值
         /// </summary>
-        public ICdpSessionController Cdp { get; }
+        public bool Collaboration { get; }
+
+        /// <summary>
+        /// 个人容器只持有窗口管理通道, 不实例化网页调试控制器
+        /// </summary>
+        public ISessionTransport Transport { get; }
+
+        /// <summary>
+        /// 仅在后端确实具备网页控制通道时提供访问
+        /// </summary>
+        public ICdpSessionController Cdp => Transport as ICdpSessionController ??
+            throw new BrowserApiException(409, "personal_desktop", "请使用个人浏览窗口中的 Chrome 操作",
+                "Use Chrome in the personal browsing window");
 
         /// <summary>
         /// 绑定本账号和仓授权的出站代理
@@ -231,27 +271,30 @@ internal sealed partial class BrowserSessionManager
         /// <param name="unitId">宿主机单元编号</param>
         /// <param name="profile">所属会话仓</param>
         /// <param name="bridge">共享目录绝对路径</param>
-        /// <param name="cdp">控制器实例</param>
+        /// <param name="transport">会话连接实例</param>
         /// <param name="proxy">出站代理实例</param>
         /// <param name="width">初始像素宽度</param>
         /// <param name="height">初始像素高度</param>
         /// <param name="clock">活动时钟</param>
         /// <param name="container">启动时绑定的可选桌面容器</param>
-        public Session(string id, string unitId, StoredBrowserProfile profile, string bridge, ICdpSessionController cdp,
-            EgressProxyServer proxy, int width, int height, Func<DateTimeOffset> clock, SelkiesContainer? container)
+        /// <param name="collaboration">仅主脑协作模式为真</param>
+        public Session(string id, string unitId, StoredBrowserProfile profile, string bridge, ISessionTransport transport,
+            EgressProxyServer proxy, int width, int height, Func<DateTimeOffset> clock, SelkiesContainer? container, bool collaboration)
         {
             Id = id;
             UnitId = unitId;
             Container = container;
             Profile = profile;
             Bridge = bridge;
-            Cdp = cdp;
+            Collaboration = collaboration;
+            Transport = transport;
             Proxy = proxy;
             _clock = clock;
             LastActivity = clock();
             var created = BrowserStore.FormatIso(LastActivity.ToUnixTimeMilliseconds());
             _state = new BrowserSessionDto(id, profile.Id, profile.Name, profile.Kind, "running", "", "about:blank",
-                "", false, false, [], false, null, false, null, width, height, created, created, container is null ? "native" : "selkies");
+                "", false, false, [], false, null, false, null, width, height, created, created, container is null ? "native" : "selkies",
+                collaboration ? "collaboration" : "personal");
         }
 
         /// <summary>
@@ -265,7 +308,7 @@ internal sealed partial class BrowserSessionManager
                 _frame = frame;
                 foreach (var viewer in _viewers)
                 {
-                    if (!viewer.Video.Push(frame, Cdp is CdpPipeClient { IsMotion: true }))
+                    if (!viewer.Video.Push(frame, Transport is CdpPipeClient { IsMotion: true }))
                     {
                         viewer.Post(WebSocketMessageType.Binary, frame);
                     }
@@ -314,15 +357,15 @@ internal sealed partial class BrowserSessionManager
                 {
                     Touch();
                 }
-                var tabs = Cdp.GetTabState();
+                var tabs = (Transport as ICdpSessionController)?.GetTabState();
                 _state = (change?.Invoke(State) ?? State) with
                 {
-                    ActiveTabId = tabs.ActiveTabId,
-                    CurrentUrl = tabs.CurrentUrl,
-                    Title = tabs.Title,
-                    Tabs = tabs.Tabs,
-                    CanGoBack = tabs.CanGoBack,
-                    CanGoForward = tabs.CanGoForward,
+                    ActiveTabId = tabs?.ActiveTabId ?? "",
+                    CurrentUrl = tabs?.CurrentUrl ?? "about:blank",
+                    Title = tabs?.Title ?? "",
+                    Tabs = tabs?.Tabs ?? [],
+                    CanGoBack = tabs?.CanGoBack ?? false,
+                    CanGoForward = tabs?.CanGoForward ?? false,
                 };
                 if (_viewers.Count > 0)
                 {
@@ -385,6 +428,8 @@ internal sealed partial class BrowserSessionManager
         {
             lock (_sync)
             {
+                _state = State with { Status = "closed" };
+                Broadcast(EncodeState());
                 var viewers = _viewers.ToArray();
                 _viewers.Clear();
                 _frame = null;
@@ -407,7 +452,13 @@ internal sealed partial class BrowserSessionManager
         }
         var session = Find(ctx.GetHarborCaller(), id);
         var ct = ctx.RequestAborted;
-        using var desktop = session.Container is null ? null : new SelkiesStream();
+        using var desktop = session.Container is null ? null : new SelkiesStream((width, height) =>
+        {
+            if (session.State.ViewportWidth != width || session.State.ViewportHeight != height)
+            {
+                session.Update(s => s with { ViewportWidth = width, ViewportHeight = height }, activity: false);
+            }
+        });
         var connection = await RunAsync(session, async s =>
         {
             if (desktop is not null)
@@ -469,7 +520,7 @@ internal sealed partial class BrowserSessionManager
     /// <returns>输入循环结束任务</returns>
     private static async Task ReceiveAsync(Session session, WebSocket socket, Viewer viewer, CancellationToken ct)
     {
-        var input = new ViewportInput(msg => RunAsync(session, s => HandleInputAsync(s, msg, viewer.Desktop, ct), ct));
+        var input = new ViewportInput(msg => RunAsync(session, s => HandleInputAsync(s, msg, viewer, ct), ct));
         try
         {
             await ReadMessagesAsync(input, socket, viewer, ct);
@@ -516,10 +567,7 @@ internal sealed partial class BrowserSessionManager
                     ?? throw new JsonException();
                 if (msg.Type is "rtc-start" or "rtc-answer" or "rtc-ready" or "rtc-stop")
                 {
-                    if (viewer.Desktop is null)
-                    {
-                        viewer.Video.Signal(msg);
-                    }
+                    viewer.Video.Signal(msg);
                     continue;
                 }
                 if (msg.Type == "viewport")
@@ -545,27 +593,182 @@ internal sealed partial class BrowserSessionManager
     }
 
     /// <summary>
+    /// 在首段快速拖动中补一个路径采样点, 防止鼠标在下一帧前已经越出应用边界
+    /// </summary>
+    /// <param name="viewer">本次拖动的发起者</param>
+    /// <param name="desktop">单个观看者的输入通道</param>
+    /// <param name="press">标题栏内的按下事件</param>
+    /// <param name="motion">左键保持时的实际移动事件</param>
+    /// <param name="ct">当前连接断开信号</param>
+    /// <returns>交给原生浏览器的移动采样, 最终释放位置仍使用原始坐标</returns>
+    private static async Task<BrowserWsClientMessageDto> PrepareWindowDragAsync(Viewer viewer, SelkiesStream desktop,
+        BrowserWsClientMessageDto press, BrowserWsClientMessageDto motion, CancellationToken ct)
+    {
+        var dx = motion.X - press.X;
+        var dy = motion.Y - press.Y;
+        var distance = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        if (distance < 8)
+        {
+            return motion;
+        }
+        viewer.FirstMotion = false;
+        // 首次位移触发 Chrome 向 X11 申请拖动, 下一次位移才真正改变位置
+        await desktop.InputAsync(motion with
+        {
+            X = press.X + dx * 5 / distance, Y = press.Y + dy * 5 / distance,
+        }, ct);
+        await Task.Delay(16, ct);
+        // 窗口管理器禁止标题栏越过虚拟屏幕顶边, 用一像素横移辨认纯向上拖动
+        return dx == 0 && dy < 0 ? motion with { X = motion.X > 0 ? motion.X - 1 : 1 } : motion;
+    }
+
+    /// <summary>
+    /// 同步外窗状态, 原生标题栏输入后仅向发起者回传真实的状态变化
+    /// </summary>
+    /// <param name="state">当前会话显示尺寸</param>
+    /// <param name="viewer">输入来源</param>
+    /// <param name="desktop">当前观看通道</param>
+    /// <param name="pipe">独立的浏览器控制通道</param>
+    /// <param name="msg">外窗状态或顶栏鼠标输入</param>
+    /// <param name="ct">观看者断开信号</param>
+    /// <returns>窗口同步任务</returns>
+    private static async Task SyncWindowAsync(BrowserSessionDto state, Viewer viewer, SelkiesStream desktop,
+        IDesktopWindow pipe, BrowserWsClientMessageDto msg, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            if (msg.Type == "desktop-window" && msg.Text is "maximized" or "normal")
+            {
+                viewer.Drag = null;
+                desktop.Maximized = msg.Text == "maximized";
+                await pipe.FitWindowAsync(desktop.Maximized.Value, state.ViewportWidth, state.ViewportHeight, deadline.Token);
+                return;
+            }
+            if (desktop.Maximized is not bool maximized)
+            {
+                return;
+            }
+            if (msg.EventType == "mousePressed")
+            {
+                viewer.Drag = null;
+                if (msg is { Button: "left", Gesture: > 0, Y: >= 0 and < 80 })
+                {
+                    var origin = await pipe.WindowBoundsAsync(deadline.Token);
+                    if (origin.State is "normal" or "maximized")
+                    {
+                        viewer.Drag = (msg, origin.X, origin.Y);
+                        viewer.FirstMotion = true;
+                    }
+                }
+                return;
+            }
+
+            var drag = viewer.Drag;
+            var released = msg.EventType == "mouseReleased";
+            if (released)
+            {
+                viewer.Drag = null;
+                // Selkies 注入和窗口管理器响应异步, 快速甩动可能在抬手后才报告位移
+                await Task.Delay(100, deadline.Token);
+            }
+            var moved = drag.HasValue && (Math.Abs(msg.X - drag.Value.Press.X) >= 3 ||
+                Math.Abs(msg.Y - drag.Value.Press.Y) >= 3);
+            if (!moved && !released)
+            {
+                return;
+            }
+            if (!released && !viewer.FirstMotion && drag is { } pending &&
+                Math.Abs(msg.X - pending.Press.X) <= 32 && Math.Abs(msg.Y - pending.Press.Y) <= 32)
+            {
+                // 小幅拖动可能只剩下单个移动事件, 等待 X11 确认这一帧的位移
+                await Task.Delay(16, deadline.Token);
+            }
+            var (current, left, top) = await pipe.WindowBoundsAsync(deadline.Token);
+            if (moved && drag is { } start && current == "normal" &&
+                (left != start.Left || top != start.Top || maximized))
+            {
+                // 确实是窗口本身移动时才结束 X11 拖动, 随后的屏幕坐标由外窗负责
+                viewer.Drag = null;
+                if (!released)
+                {
+                    await desktop.InputAsync(msg with { EventType = "mouseReleased", Button = "left" }, deadline.Token);
+                    await Task.Delay(25, deadline.Token);
+                }
+                desktop.Maximized = false;
+                await pipe.FitWindowAsync(false, state.ViewportWidth, state.ViewportHeight, deadline.Token);
+                viewer.Notify(new("desktop-drag", start.Press.Gesture));
+                return;
+            }
+            if (!released)
+            {
+                return;
+            }
+            if (current == "minimized")
+            {
+                await pipe.FitWindowAsync(maximized, state.ViewportWidth, state.ViewportHeight, deadline.Token);
+            }
+            else if (current is "normal" or "maximized" && (current == "maximized") != maximized)
+            {
+                desktop.Maximized = !maximized;
+            }
+            else
+            {
+                return;
+            }
+            viewer.Post(WebSocketMessageType.Text, current switch
+            {
+                "minimized" => """{"type":"desktop-window","action":"minimize"}"""u8.ToArray(),
+                "maximized" => """{"type":"desktop-window","action":"maximize"}"""u8.ToArray(),
+                _ => """{"type":"desktop-window","action":"restore"}"""u8.ToArray(),
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException ||
+            ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // 最后窗口可能刚被关闭, 专属管道结束后由会话管理器统一回收
+        }
+    }
+
+    /// <summary>
     /// 人工点击, 按键或输入法提交前先开启幕布, 避免主脑观察到人工输入
     /// </summary>
     /// <param name="session">持有控制锁的当前会话</param>
     /// <param name="msg">已反序列化的前端消息</param>
-    /// <param name="desktop">仅当前连接可用的桌面输入通道</param>
+    /// <param name="viewer">仅当前连接可用的观看者</param>
     /// <param name="ct">当前连接取消令牌</param>
     /// <returns>分派完成时的会话状态</returns>
-    private static async Task<BrowserSessionDto> HandleInputAsync(Session session, BrowserWsClientMessageDto msg, SelkiesStream? desktop, CancellationToken ct)
+    private static async Task<BrowserSessionDto> HandleInputAsync(Session session, BrowserWsClientMessageDto msg, Viewer viewer, CancellationToken ct)
     {
-        var cdp = session.Cdp;
         if (session.State.MindActive && msg is { Type: "mouse", EventType: "mousePressed" }
-            or { Type: "key", EventType: "keyDown" } or { Type: "ime" })
+            or { Type: "key", EventType: "keyDown" } or { Type: "ime" or "desktop-paste" or "desktop-history" })
         {
             ChangeTakeover(session, true, "人工输入接管");
         }
-        if (desktop is not null)
+        if (viewer.Desktop is { } desktop)
         {
+            if (viewer.FirstMotion && viewer.Drag is { } drag &&
+                msg is { Type: "mouse", EventType: "mouseMoved", Button: "left" })
+            {
+                msg = await PrepareWindowDragAsync(viewer, desktop, drag.Press, msg, ct);
+            }
+            if (msg.Type is "desktop-address" or "desktop-open" && session.Transport is not PersonalDesktop)
+            {
+                throw new JsonException();
+            }
             await desktop.InputAsync(msg, ct);
+            if (session.Transport is IDesktopWindow pipe && (msg.Type == "desktop-window" ||
+                msg is { Type: "mouse", EventType: "mousePressed" } ||
+                msg is { Type: "mouse", EventType: "mouseReleased", Y: >= 0 and < 80 } ||
+                viewer.Drag is not null && msg is { Type: "mouse", EventType: "mouseMoved" or "mouseReleased" }))
+            {
+                await SyncWindowAsync(session.State, viewer, desktop, pipe, msg, ct);
+            }
             session.Touch();
             return session.State;
         }
+        var cdp = session.Cdp;
         switch (msg.Type)
         {
             case "mouse" when msg.EventType is "mousePressed" or "mouseReleased" or "mouseMoved" or "mouseWheel":

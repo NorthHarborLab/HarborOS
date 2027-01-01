@@ -1,10 +1,4 @@
-export type BrowserSectionId =
-  | "live"
-  | "scout"
-  | "profiles"
-  | "downloads"
-  | "intranet"
-  | "bookmarks";
+export type BrowserSectionId = "sessions" | "live" | "scout" | "downloads" | "bookmarks";
 
 export type BrowserProfileKind = "anonymous" | "authenticated";
 
@@ -20,6 +14,7 @@ export type CoBrowseMode = "idle" | "mind-active" | "takeover";
 export type BrowserDownloadStatus = "downloading" | "quarantined" | "exported" | "failed";
 
 export type BrowserSessionActionKind =
+  | "current-page"
   | "back"
   | "forward"
   | "reload"
@@ -46,7 +41,14 @@ export interface BrowserTab {
 
 export type BrowserEngine = "native" | "selkies";
 
+export type BrowserMode = "personal" | "collaboration";
+
 export interface BrowserSession {
+  intranetAllowed?: boolean;
+  pickerId?: string;
+  pickerMultiple?: boolean;
+  bookmarkRevision?: number;
+  mode?: BrowserMode;
   engine?: BrowserEngine;
   id: string;
   profileId: string;
@@ -76,17 +78,6 @@ export interface BrowserBookmark {
   createdAt: string;
 }
 
-export interface BrowserIntranetGrant {
-  id: string;
-  profileId: string;
-  hostOrCidr: string;
-  allowedPorts: number[];
-  ttlMinutes: number;
-  reason: string;
-  createdAt: string;
-  expiresAt: string;
-}
-
 export interface BrowserDownload {
   id: string;
   sessionId: string;
@@ -110,7 +101,6 @@ export interface BrowserStateSnapshot {
   profiles: BrowserProfile[];
   sessions: BrowserSession[];
   bookmarks: BrowserBookmark[];
-  intranetGrants: BrowserIntranetGrant[];
   runtimeAvailable: boolean;
   browserBinary: string | null;
   xvfbAvailable: boolean;
@@ -123,6 +113,7 @@ export interface CreateProfileInput {
 }
 
 export interface LaunchSessionInput {
+  mode?: BrowserMode;
   profileId: string;
   initialUrl?: string;
   viewportWidth?: number;
@@ -160,22 +151,6 @@ export interface CreateBookmarkInput {
   url: string;
 }
 
-export interface CreateIntranetGrantInput {
-  profileId: string;
-  hostOrCidr: string;
-  allowedPorts: number[];
-  ttlMinutes: number;
-  reason: string;
-}
-
-export interface IntranetGrantDraft {
-  profileId: string;
-  hostOrCidr: string;
-  allowedPortsText: string;
-  ttlMinutes: number;
-  reason: string;
-}
-
 export interface MindCursorOverlayState {
   x: number;
   y: number;
@@ -184,7 +159,15 @@ export interface MindCursorOverlayState {
   updatedAtMs: number;
 }
 
+export type DesktopWindowAction = "minimize" | "maximize" | "restore";
+
+export type DesktopGesture =
+  | { type: "desktop-drag"; gesture: number }
+  | { type: "desktop-copy"; gesture: number; text?: string };
+
 export type BrowserStreamServerMessage =
+  | DesktopGesture
+  | { type: "desktop-window"; action: DesktopWindowAction }
   | { type: "rtc-offer"; sdp: string }
   | { type: "rtc-end" }
   | {
@@ -210,6 +193,7 @@ export type BrowserMouseButton = "none" | "left" | "middle" | "right";
 
 export interface BrowserMouseStreamMessage {
   type: "mouse";
+  gesture?: number;
   eventType: BrowserMouseEventKind;
   x: number;
   y: number;
@@ -224,6 +208,7 @@ export type BrowserKeyEventKind = "keyDown" | "keyUp";
 
 export interface BrowserKeyStreamMessage {
   type: "key";
+  gesture?: number;
   eventType: BrowserKeyEventKind;
   key: string;
   code: string;
@@ -244,7 +229,14 @@ export interface BrowserViewportStreamMessage {
 }
 
 export type BrowserStreamClientMessage =
+  | { type: "desktop-history"; text: "back" | "forward" }
+  | { type: "desktop-paste"; text: string }
+  | { type: "desktop-address"; text: "copy"; gesture: number }
+  | { type: "desktop-open"; text: string }
+  | { type: "desktop-window"; text: "normal" | "maximized" }
   | { type: "desktop-video"; text: "jpeg" | "h264" }
+  | { type: "desktop-audio"; text: "on" | "off" }
+  | { type: "desktop-rate"; text: "low" | "normal" }
   | BrowserMouseStreamMessage
   | BrowserKeyStreamMessage
   | BrowserImeStreamMessage

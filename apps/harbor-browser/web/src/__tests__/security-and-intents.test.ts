@@ -6,10 +6,8 @@ import {
   normalizeNavigableUrl,
   parseBrowserIntentEnvelope,
   parseBrowserLaunchIntent,
-  validateIntranetGrantDraft,
   validateUpstreamProxyUrl,
 } from "../security";
-import type { BrowserIntranetGrant } from "../types";
 
 describe("URL security guard, intranet SSRF grant validation, and window intents", () => {
   it("normalizes safe HTTP/HTTPS URLs and blocks dangerous protocols", () => {
@@ -29,76 +27,18 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
   });
 
   it("classifies URL security badges across HTTPS, HTTP, LAN Authorized, Anonymous Vault, and Authenticated Vault", () => {
-    const now = Date.parse("2026-12-29T01:00:00Z");
-    const grants: BrowserIntranetGrant[] = [
-      {
-        id: "grant-lan",
-        profileId: "prof-auth",
-        hostOrCidr: "192.168.50.0/24",
-        allowedPorts: [80, 8443],
-        ttlMinutes: 30,
-        reason: "NAS Admin",
-        createdAt: "2026-12-29T00:45:00Z",
-        expiresAt: "2026-12-29T01:15:00Z",
-      },
-    ];
-
-    expect(
-      classifyUrlSecurity(
-        "about:blank",
-        { profileId: "prof-anon", profileKind: "anonymous" },
-        grants,
-        now,
-      ).badge,
-    ).toBe("anonymous-vault");
-
-    expect(
-      classifyUrlSecurity(
-        "about:blank",
-        { profileId: "prof-auth", profileKind: "authenticated" },
-        grants,
-        now,
-      ).badge,
-    ).toBe("authenticated-vault");
-
-    expect(
-      classifyUrlSecurity(
-        "https://example.com/path",
-        { profileId: "prof-anon", profileKind: "anonymous" },
-        grants,
-        now,
-      ).badge,
-    ).toBe("https");
-
-    expect(
-      classifyUrlSecurity(
-        "http://example.com/path",
-        { profileId: "prof-anon", profileKind: "anonymous" },
-        grants,
-        now,
-      ).badge,
-    ).toBe("http");
-
-    // Matching CIDR + port + profile + active TTL -> LAN Authorized
-    const lanMatch = classifyUrlSecurity(
-      "https://192.168.50.12:8443/dashboard",
-      { profileId: "prof-auth", profileKind: "authenticated" },
-      grants,
-      now,
-    );
-    expect(lanMatch.badge).toBe("lan-authorized");
-    expect(lanMatch.matchingGrantId).toBe("grant-lan");
-
-    // Expired TTL falls back to standard protocol badge
-    const afterExpiry = Date.parse("2026-12-29T02:00:00Z");
-    expect(
-      classifyUrlSecurity(
-        "https://192.168.50.12:8443/dashboard",
-        { profileId: "prof-auth", profileKind: "authenticated" },
-        grants,
-        afterExpiry,
-      ).badge,
-    ).toBe("https");
+    const session = { profileKind: "authenticated", intranetAllowed: true } as const;
+    expect(classifyUrlSecurity("about:blank", session).badge).toBe("authenticated-vault");
+    expect(classifyUrlSecurity("", null).badge).toBe("anonymous-vault");
+    expect(classifyUrlSecurity("https://example.org", session).badge).toBe("https");
+    for (const host of ["192.168.1.9", "100.96.0.1", "10.0.0.1", "172.21.1.3", "[fd42::1]"]) {
+      const url = "http://" + host + ":8392/";
+      expect(classifyUrlSecurity(url, session).badge).toBe("lan-authorized");
+      expect(classifyUrlSecurity(url, { ...session, intranetAllowed: false }).badge).toBe("http");
+    }
+    for (const host of ["127.0.0.1", "100.100.100.200", "[fd00:ec2::254]"]) {
+      expect(classifyUrlSecurity("http://" + host, session).badge).toBe("http");
+    }
   });
 
   it("validates upstream proxy URLs for Harbor Ladder SOCKS5 and HTTP exit nodes", () => {
@@ -115,7 +55,7 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
     expect(validateUpstreamProxyUrl("socks5://127.0.0.1").valid).toBe(false);
   });
 
-  it("rejects permanently blocked loopback/metadata SSRF ranges and accepts scoped RFC 1918 & Tailscale grants", () => {
+  it("rejects permanently blocked loopback/metadata SSRF ranges", () => {
     for (const forbidden of [
       "127.0.0.1",
       "127.0.0.0/8",
@@ -134,55 +74,7 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
       expect(isPermanentlyBlockedSsrfTarget(forbidden), `Expected ${forbidden} to be blocked`).toBe(
         true,
       );
-      const res = validateIntranetGrantDraft({
-        profileId: "prof-1",
-        hostOrCidr: forbidden,
-        allowedPortsText: "80, 443",
-        ttlMinutes: 30,
-        reason: "Attempted forbidden grant",
-      });
-      expect(res).toEqual({ valid: false, reasonKey: "grantErrPermanentlyBlocked" });
     }
-
-    // Valid RFC 1918 and Tailscale CGNAT 100.64.0.0/10 grants pass
-    const validLan = validateIntranetGrantDraft({
-      profileId: "prof-1",
-      hostOrCidr: "100.64.0.0/10",
-      allowedPortsText: "443, 80, 443, 8443",
-      ttlMinutes: 60,
-      reason: "Tailscale internal service inspection",
-    });
-    expect(validLan).toEqual({
-      valid: true,
-      payload: {
-        profileId: "prof-1",
-        hostOrCidr: "100.64.0.0/10",
-        allowedPorts: [80, 443, 8443],
-        ttlMinutes: 60,
-        reason: "Tailscale internal service inspection",
-      },
-    });
-
-    // Invalid ports, TTL, and empty reason are rejected
-    expect(
-      validateIntranetGrantDraft({
-        profileId: "prof-1",
-        hostOrCidr: "192.168.1.1",
-        allowedPortsText: "0, 70000",
-        ttlMinutes: 30,
-        reason: "Router check",
-      }),
-    ).toEqual({ valid: false, reasonKey: "grantErrInvalidPorts" });
-
-    expect(
-      validateIntranetGrantDraft({
-        profileId: "prof-1",
-        hostOrCidr: "192.168.1.1",
-        allowedPortsText: "443",
-        ttlMinutes: 2000,
-        reason: "Router check",
-      }),
-    ).toEqual({ valid: false, reasonKey: "grantErrInvalidTtl" });
   });
 
   it("parses open-url intents, preview-port intents, and .url/.html file handler payloads", () => {

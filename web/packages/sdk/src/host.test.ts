@@ -156,6 +156,14 @@ describe("desktop host message boundary", () => {
 });
 
 function setup(roles?: DesktopRoles, widget?: DesktopContext["widget"]) {
+  const frame = {
+    setToolbar: vi.fn(),
+    setFrame: vi.fn(() => ({ header: false, compact: true, maximized: false })),
+    moveBy: vi.fn(),
+    drag: vi.fn(),
+    minimize: vi.fn(),
+    maximize: vi.fn(),
+  };
   const bus = new EventTarget();
   vi.stubGlobal("window", bus);
   const messages: unknown[] = [];
@@ -191,9 +199,9 @@ function setup(roles?: DesktopRoles, widget?: DesktopContext["widget"]) {
       }),
       markRead: () => ({ cursor: "8", inboxUnreadCount: 0, modules: [] }),
     },
-    window: { setTitle() {}, setDirty() {}, focus() {}, close() {}, open() {} },
+    window: { setTitle() {}, setDirty() {}, focus() {}, close() {}, open() {}, ...frame },
   });
-  return { bus, target, messages, host, updateProfile };
+  return { bus, target, messages, host, updateProfile, frame };
 }
 
 function request(method: string, params?: unknown) {
@@ -475,6 +483,81 @@ it("validates window.setSettings, emits window-settings events, and blocks widge
   void bus;
   void target;
   void messages;
+});
+
+it("limits frame requests to the calling window and validates dimensions and motion", async () => {
+  const { bus, target, messages, host, frame } = setup();
+  const compactSize = { width: 612, height: 54 };
+  const send = async (method: string, params?: unknown) => {
+    bus.dispatchEvent(message("https://app.example", target, request(method, params)));
+    await tick();
+    return messages.at(-1);
+  };
+  for (const params of [
+    {},
+    { header: 0 },
+    { header: true, compactSize },
+    { header: false, windowId: "other" },
+    { header: false, compactSize: { ...compactSize, x: 42 } },
+    { header: false, compactSize: { width: 614.5, height: 56 } },
+    { header: false, compactSize: { width: 240, height: 39 } },
+    { header: false, compactSize: { width: 10000, height: 50 } },
+  ])
+    expect(await send("window.setFrame", params)).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_ARGUMENT" },
+    });
+  expect(await send("window.setFrame", { header: false, compactSize })).toMatchObject({
+    ok: true,
+    result: { compact: true },
+  });
+  expect(frame.setFrame).toHaveBeenCalledExactlyOnceWith({ header: false, compactSize });
+  const button = { id: "main", title: "Menu", icon: "menu", menu: [{ id: "open", title: "Open" }] };
+  for (const items of [
+    [button, button],
+    [{ ...button, icon: "https://outside" }],
+    Array(9).fill(button),
+    [{ ...button, windowId: "other" }],
+    [{ ...button, menu: [{ id: "main", title: "Same" }] }],
+  ]) {
+    expect(await send("window.setToolbar", { items })).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_ARGUMENT" },
+    });
+  }
+  expect(await send("window.setToolbar", { items: [button] })).toMatchObject({ ok: true });
+  expect(frame.setToolbar).toHaveBeenCalledExactlyOnceWith([button]);
+  expect(await send("window.setToolbar", { items: [] })).toMatchObject({ ok: true });
+  expect(await send("window.moveBy", { dx: NaN, dy: 2 })).toMatchObject({ ok: false });
+  expect(await send("window.moveBy", { dx: -30, dy: 2 })).toMatchObject({ ok: true });
+  expect(frame.moveBy).toHaveBeenCalledExactlyOnceWith(-30, 2);
+  const drag = { phase: "prepare", pointerId: 1, screenX: -201, screenY: 73, x: 70, y: 6 };
+  for (const extra of [{ id: "other" }, { pointerId: -1 }, { phase: "send" }, { screenY: 0.5 }])
+    expect(await send("window.drag", { ...drag, ...extra })).toMatchObject({ ok: false });
+  expect(await send("window.drag", drag)).toMatchObject({ ok: true });
+  expect(frame.drag).toHaveBeenCalledExactlyOnceWith(drag);
+  for (const name of ["minimize", "maximize"]) {
+    expect(await send("window." + name, { id: "other" })).toMatchObject({ ok: false });
+    expect(await send("window." + name)).toMatchObject({ ok: true });
+  }
+  expect(frame.minimize).toHaveBeenCalledOnce();
+  expect(frame.maximize).toHaveBeenCalledOnce();
+  host.destroy();
+  const widget = setup(undefined, {
+    id: "test",
+    mode: "widget",
+    columns: 2,
+    rows: 2,
+    width: 200,
+    height: 160,
+  });
+  widget.bus.dispatchEvent(
+    message("https://app.example", widget.target, request("window.setFrame", { header: false })),
+  );
+  await tick();
+  expect(widget.messages.at(-1)).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+  expect(widget.frame.setFrame).not.toHaveBeenCalled();
+  widget.host.destroy();
 });
 
 it("validates window.snap, desktop.getTopology, desktop.choreograph, and companion.setState on host", async () => {

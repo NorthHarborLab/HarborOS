@@ -519,7 +519,7 @@ it("sends the latest settled size once and cancels a resize on session switch", 
   }
 });
 
-it("draws Selkies desktop stripes at their own rows and never sends CDP viewport overrides", async () => {
+it("draws Selkies stripes and requests a desktop resize at connection", async () => {
   const socket = new FakeWebSocket("ws://test");
   const draw = vi.fn();
   const controller = createViewportSessionController({
@@ -537,6 +537,71 @@ it("draws Selkies desktop stripes at their own rows and never sends CDP viewport
   socket.receiveBinary(new Uint8Array([3, 0, 0, 1, 255, 64, 255, 216]));
   await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
   expect(draw.mock.calls.map((call) => call[1])).toEqual([0, 320]);
-  expect(socket.sent).toEqual([]);
+  expect(socket.sent.map((m) => JSON.parse(m))).toEqual([
+    { type: "viewport", width: 960, height: 640 },
+  ]);
   controller.dispose();
+});
+
+it("coalesces only pending updates to the same row and closes decoded stripes", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const rows: number[] = [];
+  const finish: Array<() => void> = [];
+  const close = vi.fn();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: () => makeSession({ engine: "selkies" }),
+    getStageBounds: () => null,
+    webSocketFactory: () => socket,
+    createImageBitmapFn: () =>
+      new Promise((resolve) => finish.push(() => resolve({ width: 960, height: 64, close }))),
+    callbacks: { onStripe: (_, y) => rows.push(y) },
+  });
+  await controller.connect("first");
+  socket.open();
+  for (const row of [0, 0, 0, 64, 128, 192])
+    socket.receiveBinary(new Uint8Array([3, 0, 0, 1, 0, row, 255, 216]));
+  expect(finish).toHaveLength(3);
+  finish[1]!();
+  await vi.waitFor(() => expect(finish).toHaveLength(4));
+  finish[0]!();
+  await vi.waitFor(() => expect(finish).toHaveLength(5));
+  finish[2]!();
+  finish[3]!();
+  finish[4]!();
+  await vi.waitFor(() => expect(rows).toEqual([64, 0, 128, 192, 0]));
+  expect(close).toHaveBeenCalledTimes(5);
+  controller.dispose();
+});
+
+it("coalesces desktop resizes and only accepts native window state messages", async () => {
+  vi.useFakeTimers();
+  const socket = new FakeWebSocket("ws://test");
+  const windows = vi.fn();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: () => makeSession({ engine: "selkies" }),
+    getStageBounds: () => null,
+    webSocketFactory: () => socket,
+    callbacks: { onDesktopWindow: windows },
+  });
+  try {
+    await controller.connect("sess-1");
+    socket.open();
+    controller.resizeViewport(800, 600);
+    controller.resizeViewport(3840, 2160);
+    vi.advanceTimersByTime(150);
+    controller.resizeViewport(480, 360);
+    vi.advanceTimersByTime(150);
+    expect(socket.sent.map((m) => JSON.parse(m))).toEqual([
+      { type: "viewport", width: 2560, height: 1440 },
+      { type: "viewport", width: 640, height: 480 },
+    ]);
+    for (const action of ["minimize", "maximize", "restore", "close", "unknown"])
+      socket.receiveText({ type: "desktop-window", action });
+    expect(windows.mock.calls).toEqual([["minimize"], ["maximize"], ["restore"]]);
+  } finally {
+    controller.dispose();
+    vi.useRealTimers();
+  }
 });

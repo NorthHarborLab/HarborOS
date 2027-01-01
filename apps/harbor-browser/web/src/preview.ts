@@ -4,13 +4,7 @@ import {
   type DesktopAppBackendWireRequest,
   type DesktopMethod,
 } from "@harbor/desktop-sdk";
-import type {
-  BrowserBookmark,
-  BrowserDownload,
-  BrowserIntranetGrant,
-  BrowserProfile,
-  BrowserSession,
-} from "./types";
+import type { BrowserBookmark, BrowserDownload, BrowserProfile, BrowserSession } from "./types";
 
 function jsonResponse(status: number, payload: unknown): DesktopAppBackendResponse {
   return {
@@ -24,7 +18,6 @@ export function createBrowserPreviewHandlers(): Partial<
   Record<DesktopMethod, (params: unknown) => unknown | Promise<unknown>>
 > {
   const nowIso = new Date().toISOString();
-  const expiresIso = new Date(Date.now() + 45 * 60 * 1000).toISOString();
 
   const profiles: BrowserProfile[] = [
     {
@@ -97,19 +90,6 @@ export function createBrowserPreviewHandlers(): Partial<
     },
   ];
 
-  const intranetGrants: BrowserIntranetGrant[] = [
-    {
-      id: "grant-1",
-      profileId: "prof-auth-work",
-      hostOrCidr: "192.168.10.0/24",
-      allowedPorts: [80, 443, 8443],
-      ttlMinutes: 45,
-      reason: "Router gateway audit",
-      createdAt: nowIso,
-      expiresAt: expiresIso,
-    },
-  ];
-
   const downloadsBySession = new Map<string, BrowserDownload[]>([
     [
       "sess-preview-1",
@@ -129,6 +109,7 @@ export function createBrowserPreviewHandlers(): Partial<
     ],
   ]);
 
+  let engine = "native";
   return {
     "appBackend.request": (raw: unknown): DesktopAppBackendResponse => {
       const req = (raw ?? {}) as DesktopAppBackendWireRequest;
@@ -137,12 +118,18 @@ export function createBrowserPreviewHandlers(): Partial<
       const body =
         req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
 
+      if (method === "GET" && path === "/engine/image")
+        return jsonResponse(200, { image: "preview", ready: true });
+      if (method === "POST" && path === "/engine") {
+        engine = body.engine === "selkies" ? "selkies" : "native";
+        return jsonResponse(200, { engine });
+      }
       if (method === "GET" && path === "/state") {
         return jsonResponse(200, {
           profiles,
           sessions,
           bookmarks,
-          intranetGrants,
+          engine,
           runtimeAvailable: true,
           browserBinary: "/usr/bin/chromium",
           xvfbAvailable: true,
@@ -183,6 +170,7 @@ export function createBrowserPreviewHandlers(): Partial<
         const tabId = `tab-${createFallbackUuid().slice(0, 8)}`;
         const created: BrowserSession = {
           id: `sess-${createFallbackUuid().slice(0, 8)}`,
+          mode: body.mode === "collaboration" ? "collaboration" : "personal",
           profileId: profile?.id ?? "prof-anon",
           profileName: profile?.name ?? "Ephemeral",
           profileKind: profile?.kind ?? "anonymous",
@@ -363,34 +351,15 @@ export function createBrowserPreviewHandlers(): Partial<
         return jsonResponse(200, { ok: true, id });
       }
 
-      if (method === "POST" && path === "/intranet-grants") {
-        const ttl = typeof body.ttlMinutes === "number" ? body.ttlMinutes : 30;
-        const created: BrowserIntranetGrant = {
-          id: `grant-${createFallbackUuid().slice(0, 8)}`,
-          profileId: typeof body.profileId === "string" ? body.profileId : "",
-          hostOrCidr: typeof body.hostOrCidr === "string" ? body.hostOrCidr : "192.168.1.1",
-          allowedPorts: Array.isArray(body.allowedPorts)
-            ? body.allowedPorts.map(Number).filter((n) => Number.isInteger(n))
-            : [80, 443],
-          ttlMinutes: ttl,
-          reason: typeof body.reason === "string" ? body.reason : "",
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + ttl * 60_000).toISOString(),
-        };
-        intranetGrants.unshift(created);
-        return jsonResponse(200, created);
-      }
-
-      const deleteGrantMatch = /^\/intranet-grants\/([^/]+)$/.exec(path);
-      if (method === "DELETE" && deleteGrantMatch?.[1]) {
-        const id = decodeURIComponent(deleteGrantMatch[1]);
-        const idx = intranetGrants.findIndex((g) => g.id === id);
-        if (idx >= 0) {
-          intranetGrants.splice(idx, 1);
+      if (method === "GET" && path === "/bookmarks") return jsonResponse(200, bookmarks);
+      const network = /^\/sessions\/([^/]+)\/intranet$/.exec(path);
+      if (network) {
+        const session = sessions.find((s) => s.id === network[1]);
+        if (session) {
+          session.intranetAllowed = method === "POST";
+          return jsonResponse(200, session);
         }
-        return jsonResponse(200, { ok: true, id });
       }
-
       return jsonResponse(404, {
         code: "not_found",
         message: `Unhandled preview route ${method} ${path}`,

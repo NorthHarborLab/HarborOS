@@ -6,10 +6,18 @@ withDefaults(
     minimizable?: boolean;
     maximizable?: boolean;
     busy?: boolean;
+    minimizeLabel?: string;
+    maximizeLabel?: string;
     closeLabel?: string;
     restoreLabel?: string;
   }>(),
-  { maximizable: true, closeLabel: "关闭", restoreLabel: "还原窗口" },
+  {
+    maximizable: true,
+    minimizeLabel: "最小化",
+    maximizeLabel: "最大化",
+    closeLabel: "关闭",
+    restoreLabel: "还原窗口",
+  },
 );
 const emit = defineEmits<{ minimize: []; maximize: []; close: [] }>();
 </script>
@@ -19,7 +27,8 @@ const emit = defineEmits<{ minimize: []; maximize: []; close: [] }>();
       v-if="minimizable"
       type="button"
       class="window-chrome-button"
-      aria-label="最小化"
+      :aria-label="minimizeLabel"
+      :title="minimizeLabel"
       :disabled="busy"
       @click="emit('minimize')"
     >
@@ -29,7 +38,8 @@ const emit = defineEmits<{ minimize: []; maximize: []; close: [] }>();
       v-if="maximizable"
       type="button"
       class="window-chrome-button"
-      :aria-label="maximized ? restoreLabel : '最大化'"
+      :aria-label="maximized ? restoreLabel : maximizeLabel"
+      :title="maximized ? restoreLabel : maximizeLabel"
       :disabled="busy"
       @pointerdown.prevent
       @click="emit('maximize')"
@@ -44,6 +54,7 @@ const emit = defineEmits<{ minimize: []; maximize: []; close: [] }>();
       type="button"
       class="window-chrome-button window-chrome-close"
       :aria-label="closeLabel"
+      :title="closeLabel"
       :disabled="busy"
       @click="emit('close')"
     >
