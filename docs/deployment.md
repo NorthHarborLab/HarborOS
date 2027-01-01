@@ -24,6 +24,12 @@ HostAgent 必须配置 `--auth-token-file /run/harbor/host-agent.token`。内核
 
 HostAgent 使用 `RuntimeDirectoryPreserve=yes` 保留令牌。旧进程异常退出后可能遗留 `host-agent.sock`，导致 `ExecStartPost` 提前给旧节点设置归属，新节点却由 root 持有。使用配套的[服务单元](../deploy/systemd/harbor-host-agent.service)，在新实例启动前仅清理残留的套接字。遇到链接或普通文件应停止并核查。禁止对整个运行目录递归改权。
 
+### 应用后端停机回收
+
+配额后端通过 `systemd-run --user --scope` 进入用户管理器，内核服务被强制终止时不会自动带走这些进程。必须配套更新内核程序和[内核单元](../deploy/systemd/harbor-kernel.service)。内核为每个后端创建 `harbor-app-<内核 InvocationID>-<随机标识>.scope`。服务留出 45 秒正常停机时间，退出后由 `ExecStopPost` 仅停止本次启动的作用域。作用域内进程收到终止信号后仍未退出的，3 秒后由用户管理器强制回收。
+
+切换前用内核账号执行 [隔离回收测试](../scripts/verify/backend-scope-cleanup.sh)（`bash scripts/verify/backend-scope-cleanup.sh`），需要可用的 systemd 用户管理器。维护窗口内记录停机前的 `systemctl show harbor-kernel.service -p InvocationID --value`，停机后以内核账号执行 `systemctl --user list-units --state=active 'harbor-app-<旧 InvocationID>-*.scope'`，将占位符替换为刚才记录的值，确认没有仍在运行的旧作用域。旧版匿名 `run-p*.scope` 不在自动清理范围内，应逐个核实父进程、版本和套接字对端，禁止按名称批量终止。
+
 ## 切换与冒烟
 
 先在单独的版本目录校验制品，再按部署环境原子切换。服务单元发生变化才执行 `sudo systemctl daemon-reload`。以下命令只用于已获授权的维护窗口，逐步确认成功。

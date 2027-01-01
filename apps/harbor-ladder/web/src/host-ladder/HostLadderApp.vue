@@ -21,18 +21,14 @@ import LadderPolicyTable, { type PolicyEntry } from "./components/LadderPolicyTa
 import LadderProbeView from "./components/LadderProbeView.vue";
 import { layer, layers, probe, references, ruleProbe } from "./policy";
 import { navigation, modes } from "./definitions/constants";
-import type {
-  Application,
-  Client,
-  Editor,
-  Page,
-  TrafficUsage,
-} from "./definitions/types";
+import type { Application, Client, Editor, Page, TrafficUsage } from "./definitions/types";
 import { engineName, networkText, type Engine, type EnginePolicy } from "./network";
 import { callJson, useLadder } from "./api";
 import { useLadderBatch } from "./batch";
 import LadderBatchBar from "./components/LadderBatchBar.vue";
 import { nodeText } from "./nodes";
+import LadderInterfaces from "./components/LadderInterfaces.vue";
+import { interfaceAdvice, type VirtualInterface } from "./interfaces";
 import LadderGeo from "./components/LadderGeo.vue";
 import LadderHealth from "./components/LadderHealth.vue";
 import { nodeStatus } from "./health";
@@ -77,6 +73,7 @@ const {
 
 const uiText = createTranslator({
   navOverview: { "zh-CN": "概览", "en-US": "Overview" },
+  navInterfaces: { "zh-CN": "虚拟网卡", "en-US": "Virtual Interfaces" },
   navApps: { "zh-CN": "应用分流", "en-US": "App Routing" },
   navPolicies: { "zh-CN": "分流策略", "en-US": "Routing Rules" },
   navSets: { "zh-CN": "规则集", "en-US": "Rule Sets" },
@@ -244,7 +241,7 @@ const activePage = computed<string>({
 
 const navItems = computed<readonly AppNavItem[]>(() => {
   const groupFor = (name: Page): string | undefined => {
-    if (["应用分流", "分流策略", "规则集", "DNS 管理"].includes(name)) {
+    if (["应用分流", "虚拟网卡", "分流策略", "规则集", "DNS 管理"].includes(name)) {
       return uiText("groupTraffic");
     }
     if (["代理节点", "订阅"].includes(name)) {
@@ -580,7 +577,8 @@ const entries = computed<PolicyEntry[]>(() => {
               id: n.id,
               index,
               name: n.name,
-              detail: (n.reality ? "VLESS + REALITY" : n.protocol) + " · " + n.server + ":" + n.port,
+              detail:
+                (n.reality ? "VLESS + REALITY" : n.protocol) + " · " + n.server + ":" + n.port,
               location: nodeLocation(n.id),
               traffic,
               trafficTotal: traffic.total,
@@ -693,7 +691,15 @@ watch(
   { flush: "sync" },
 );
 
+const interfaceRefresh = ref(0);
+async function networkAdvice() {
+  const devices = await callJson<VirtualInterface[]>(props.client, "GET", "/interfaces").catch(
+    () => undefined,
+  );
+  return interfaceAdvice(devices);
+}
 function refreshAll() {
+  interfaceRefresh.value++;
   void loading.withLoading(() => execute(reload));
 }
 
@@ -716,7 +722,12 @@ function inspect(app: Application) {
 }
 async function save(policy: LadderPolicy) {
   if (!state.value) return;
+  const enablingTun = policy.settings.tun && !state.value.policy.settings.tun;
   accept(await api.save({ version: state.value.version, policy }));
+  if (enablingTun) {
+    const advice = await networkAdvice();
+    if (advice) void feedback.tip.warning(advice);
+  }
   await feedback.tip.success(uiText("draftSaved"));
 }
 function setDefault(event: Event) {
@@ -734,6 +745,10 @@ function publish() {
       const end = line.lastIndexOf(",");
       return line.slice(0, end + 1) + label(line.slice(end + 1));
     });
+    if (state.value?.policy.settings.tun) {
+      const advice = await networkAdvice();
+      if (advice) lines.value.unshift(advice, "");
+    }
     open("发布配置");
   });
 }
@@ -1143,8 +1158,21 @@ async function submit(
                 <div v-for="(w, i) in validation.warnings" :key="i">{{ w }}</div>
               </details>
             </template>
+            <LadderInterfaces
+              v-if="page === '虚拟网卡'"
+              :client="props.client"
+              :state="state"
+              :search="search"
+              :choices="choices"
+              :refresh="interfaceRefresh"
+              :manage="access.manage"
+              :busy="busy"
+              :execute="execute"
+              :save="save"
+              @settings="page = '设置'"
+            />
             <LadderGeo
-              v-if="page === '规则集' && !customSets"
+              v-else-if="page === '规则集' && !customSets"
               :elevated="elevated"
               :client="props.client"
               :state="state"

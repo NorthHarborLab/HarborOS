@@ -628,7 +628,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     }
 
     /// <summary>
-    /// 为应用后端进程配置基于 cgroup v2 (systemd-run --scope) 或 nice 软降权的整体进程树硬配额
+    /// 配置进程树的 cgroup v2 配额或 nice 软降权, 用户作用域按本次内核启动标识命名以便异常停机时回收
     /// </summary>
     /// <param name="start">待配置的进程启动信息</param>
     /// <param name="executable">应用后端可执行文件绝对路径</param>
@@ -663,6 +663,13 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             if (!isRoot)
             {
                 start.ArgumentList.Add("--user");
+                // 用户管理器独立于内核服务, 由 ExecStopPost 按本次启动标识回收整组后端及其子进程
+                if (start.Environment.TryGetValue("INVOCATION_ID", out var id) &&
+                    id is { Length: 32 } && Guid.TryParseExact(id, "N", out var invocation))
+                {
+                    start.ArgumentList.Add($"--unit=harbor-app-{invocation:N}-{Guid.NewGuid():N}.scope");
+                    start.ArgumentList.Add("--property=TimeoutStopSec=3s");
+                }
             }
 
             start.ArgumentList.Add("--scope");

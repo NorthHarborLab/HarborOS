@@ -28,9 +28,11 @@ Environment=Harbor__HostAgentAuthTokenFile=%d/host-agent-token
 Environment=Harbor__WebRootDirectory=/opt/harbor/os/wwwroot
 Environment=Harbor__SystemPackagesDirectory=/opt/harbor/os/system-packages
 ExecStart=/opt/harbor/os/harbor-kernel
+# 后端配额作用域位于用户管理器, 即使内核被强制终止也只回收本次启动的作用域
+ExecStopPost=:/bin/bash -ec '[[ "$INVOCATION_ID" =~ ^[0-9a-f]{32}$ ]]; export XDG_RUNTIME_DIR="/run/user/$UID"; [[ -S "$XDG_RUNTIME_DIR/bus" || -S "$XDG_RUNTIME_DIR/systemd/private" ]] || exit 0; exec /usr/bin/systemctl --user stop "harbor-app-$INVOCATION_ID-*.scope"'
 Restart=on-failure
 RestartSec=2s
-TimeoutStopSec=15s
+TimeoutStopSec=45s
 
 [Install]
 WantedBy=multi-user.target

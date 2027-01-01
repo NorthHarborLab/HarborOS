@@ -585,6 +585,8 @@ public sealed record LadderErrorDto(
 [JsonSerializable(typeof(LadderGeoRelease))]
 [JsonSerializable(typeof(LadderGeoDownload))]
 [JsonSerializable(typeof(LadderEngine[]))]
+[JsonSerializable(typeof(LadderInterface[]))]
+[JsonSerializable(typeof(LadderInterfaceRequest))]
 [JsonSerializable(typeof(LadderSettingsDto))]
 [JsonSerializable(typeof(LadderAppBindingDto))]
 [JsonSerializable(typeof(LadderGroupDto))]

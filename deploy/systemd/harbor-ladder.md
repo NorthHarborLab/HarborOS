@@ -20,6 +20,8 @@ sudo bash deploy/systemd/install-harbor-ladder-stats.sh Asia/Shanghai
 
 系统服务的运行目录只向应用账号授予遍历权限。账号需要能访问控制套接字并读取版本、待确认期限和事件。禁止公开配置、旧配置或节点链接。若已有管理员预装的 control 和 dns-test 要求特权，须由宿主管理员事先授权这两个固定程序。桌面中的网络变更仍需临时 Sudo 确认。
 
+Ladder 1.6.0 的「虚拟网卡」使用已有的 `host.network` 能力和当前请求身份，访问内核 SDK 的 `GET /sdk/v1/host/net/snapshot`。宿主内核需提供该快照，WireGuard 对端探测需要宿主支持 wireguard-tools。Ladder 不向前端传递密钥，不额外申请 sudoers 授权。已识别网卡但缺失对端时可从草稿回填或手动填写。
+
 在软件中心安装签名应用后，从 Ladder 预览并发布。确认前验证管理端 SSH、新建代理连接、Tailscale 和预期分流。确认失败时保留控制工具的独立回滚机制。恢复旧服务覆盖文件时同时恢复与之匹配的内核配置。
 
 ## 独立规则数据和流量

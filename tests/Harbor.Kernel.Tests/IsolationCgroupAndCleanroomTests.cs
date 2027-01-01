@@ -485,6 +485,34 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
+    /// 验证用户作用域按内核启动标识隔离, 重启后端不重名且无效标识不会扩大停机清理范围
+    /// </summary>
+    [Fact]
+    public void BackendScopesAreUniqueWithinEachKernelInvocation()
+    {
+        if (!OperatingSystem.IsLinux() || LinuxPeerCredentials.GetCurrentEffectiveUid() == 0)
+        {
+            return;
+        }
+
+        var spec = new HarborAppBackendSpec("bin", MaxMemoryMb: 128);
+        var start = new ProcessStartInfo("/bin/true");
+        var id = Guid.NewGuid().ToString("N");
+        start.Environment["INVOCATION_ID"] = id;
+        AppProcessSupervisor.ConfigureResourceQuotaStartInfo(start, "/bin/true", spec, forceSystemdScope: true);
+        var unit = Assert.Single(start.ArgumentList, arg => arg.StartsWith("--unit=", StringComparison.Ordinal));
+        Assert.Matches($"^--unit=harbor-app-{id}-[0-9a-f]{{32}}[.]scope$", unit);
+        Assert.Contains("--property=TimeoutStopSec=3s", start.ArgumentList);
+        AppProcessSupervisor.ConfigureResourceQuotaStartInfo(start, "/bin/true", spec, forceSystemdScope: true);
+        Assert.DoesNotContain(unit, start.ArgumentList);
+
+        start.Environment["INVOCATION_ID"] = "*";
+        AppProcessSupervisor.ConfigureResourceQuotaStartInfo(start, "/bin/true", spec, forceSystemdScope: true);
+        Assert.DoesNotContain(start.ArgumentList, arg => arg.StartsWith("--unit=", StringComparison.Ordinal));
+        Assert.Contains("--scope", start.ArgumentList);
+    }
+
+    /// <summary>
     /// 验证 cgroup v2 参数构建, 子进程凭据环境变量剥离以及 host.process.control 的冻结, 恢复与急停保护机制
     /// </summary>
     /// <returns>异步验证任务</returns>

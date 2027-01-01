@@ -112,8 +112,9 @@ function createFakeClient(overrides?: { status?: number; bodyText?: string }): {
 }
 
 describe("AppSidebarLayout navigation and zero-inline-feedback compliance", () => {
-  it("declares standard lucide icon keys for all 10 sidebar items", () => {
-    expect(navigation).toHaveLength(10);
+  it("declares standard lucide icon keys for all 11 sidebar items", () => {
+    expect(navigation).toHaveLength(11);
+    expect(navigation[2]?.key).toBe("navInterfaces");
     for (const item of navigation) {
       expect(item.iconName).toMatch(/^lucide:[a-z0-9-]+$/);
       expect(item.key).toMatch(/^nav[A-Z]/);

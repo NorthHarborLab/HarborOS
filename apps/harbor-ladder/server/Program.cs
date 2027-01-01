@@ -87,6 +87,7 @@ internal static class Program
         var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
         var dataDir = runtime.DataDir;
         var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        using var interfaces = LadderInterfaces.CreateClient(runtime);
         using var store = new LadderStore(dataDir);
         await store.InitializeAsync(CancellationToken.None);
         using var geo = new LadderGeoCatalog(dataDir, app.Lifetime.ApplicationStopping);
@@ -128,6 +129,12 @@ internal static class Program
                     "engine_missing" => Localize(ctx, "该内核或适配器尚未安装", "Engine or adapter missing"),
                     "engine_unsupported" => Localize(ctx, "此适配器仅支持本机混合端口, 请检查 TUN、共享、规则集与 DNS 策略", "Local mixed proxy only. Check TUN, LAN, rule sets and DNS settings"),
                     "ladder_control_failed" => Localize(ctx, "内核检查或切换失败, 请核对配置和服务状态", "Core validation or switch failed. Check settings and service status"),
+                    "interface_overlap" => Localize(ctx, "对端在保护网段内或与代理节点共用 IP，请检查排除范围和节点地址。", "Peer overlaps a protected range or a proxy server. Check exclusions and node addresses."),
+                    "interface_endpoint" => Localize(ctx, "请填写完整的对端 IP 及 1 到 65535 之间的端口。", "Enter a peer IP and port from 1 to 65535."),
+                    "interface_rules" => Localize(ctx, "该对端有重复或拒绝规则，请在分流策略中核对。", "Check duplicate or reject rules for this peer in Policies."),
+                    "interface_binding" => Localize(ctx, "已有多条或受限的 tailscaled 绑定，请在应用分流中调整。", "Review multiple or restricted tailscaled bindings in App Routing."),
+                    "interface_ipv6" => Localize(ctx, "IPv6 对端需要先开启双栈接管。", "Enable IPv6 routing for an IPv6 peer."),
+                    "interface_scan" => Localize(ctx, "无法读取网络快照，请检查主机网络权限。", "Cannot read the network snapshot. Check host network permissions."),
                     "geo_missing" => Localize(ctx, "请在设置选择包含所需分类的本地版本并保存", "Select and save a local release containing the required categories"),
                     "geo_invalid" => Localize(ctx, "数据校验失败, 请选择其他版本", "Data verification failed. Select another release"),
                     _ => Localize(ctx, "应用操作失败, 请检查授权和连接", "Application operation failed")
@@ -166,6 +173,23 @@ internal static class Program
                 ? runtime with { Traffic = LadderTraffic.Read(), Usage = LadderTrafficUsage.Read() }
                 : runtime;
         }
+
+        app.MapGet("/interfaces", (RequestDelegate)(async ctx =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var items = await LadderInterfaces.ScanAsync(interfaces, ctx.GetHarborCaller(), profile.Policy, ctx.RequestAborted);
+            await Results.Json(items, json.LadderInterfaceArray).ExecuteAsync(ctx);
+        }));
+
+        app.MapPost("/interfaces/preview", (RequestDelegate)(async ctx =>
+        {
+            var input = await JsonSerializer.DeserializeAsync(ctx.Request.Body, json.LadderInterfaceRequest, ctx.RequestAborted)
+                ?? throw new ArgumentException("网卡策略为空");
+            var profile = await store.ReadProfileAsync(ctx.RequestAborted);
+            var policy = LadderInterfacePlan.Preview(profile, input);
+            await Results.Json(policy, json.LadderPolicyDto).ExecuteAsync(ctx);
+        }));
 
         app.MapGet("/engines", (RequestDelegate)(async ctx =>
             await Results.Json(LadderEngine.List(), json.LadderEngineArray).ExecuteAsync(ctx)));

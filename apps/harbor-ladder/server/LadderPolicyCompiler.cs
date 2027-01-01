@@ -11,6 +11,12 @@ namespace Harbor.Ladder.Server;
 public static class LadderPolicyCompiler
 {
     /// <summary>
+    /// 网卡策略预览和实际接管共用的内建排除范围
+    /// </summary>
+    internal static readonly string[] ProtectedRanges =
+        ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7"];
+
+    /// <summary>
     /// 禁止把用户输入解释为多段内核规则
     /// </summary>
     /// <param name="text">单个条件或名称</param>
@@ -156,8 +162,12 @@ public static class LadderPolicyCompiler
         }
 
         var rules = new JsonArray();
-        var exclusions = new JsonArray("127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-            "169.254.0.0/16", "fe80::/10", "fc00::/7");
+        var exclusions = new JsonArray();
+        foreach (var range in ProtectedRanges)
+        {
+            exclusions.Add((JsonNode?)range);
+        }
+
         if (IPAddress.TryParse(input.Client, out var client))
         {
             if (client.IsIPv4MappedToIPv6)

@@ -1,5 +1,6 @@
 import {
   House,
+  Cable,
   Library,
   Globe,
   Route,
@@ -13,6 +14,7 @@ import {
 export const navigation = [
   { name: "概览", icon: House, iconName: "lucide:house", key: "navOverview" },
   { name: "应用分流", icon: Layers, iconName: "lucide:layers", key: "navApps" },
+  { name: "虚拟网卡", icon: Cable, iconName: "lucide:cable", key: "navInterfaces" },
   { name: "分流策略", icon: Network, iconName: "lucide:network", key: "navPolicies" },
   { name: "规则集", icon: Library, iconName: "lucide:library", key: "navSets" },
   { name: "DNS 管理", icon: Globe, iconName: "lucide:globe", key: "navDns" },

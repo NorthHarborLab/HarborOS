@@ -5,7 +5,7 @@
   "name": "Harbor Ladder",
   "description": "管理 Linux 主机代理节点、订阅、分流策略和系统应用实际网络出口",
   "icon": "harbor:host-ladder",
-  "version": "1.5.6",
+  "version": "1.6.0",
   "entry": "index.html",
   "protocolVersion": 1,
   "permissions": ["host.ladder/read"],

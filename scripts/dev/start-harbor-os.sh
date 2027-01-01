@@ -50,7 +50,9 @@ for _ in {1..50}; do
 done
 sudo -n chown "$(id -u):$(id -g)" "$AGENT_SOCK"
 sudo -n chmod 600 "$AGENT_SOCK"
+scope_cleanup="$(grep '^ExecStopPost=' "$ROOT_DIR/deploy/systemd/harbor-kernel.service")"
 sudo -n systemd-run --unit=harbor-dev-kernel --collect --uid="$(id -u)" --gid="$(id -g)" \
+  -p "$scope_cleanup" -p TimeoutStopSec=45s \
   -p AmbientCapabilities=CAP_NET_BIND_SERVICE -p BindsTo=harbor-dev-agent.service \
   -p LoadCredential=host-agent-token:/run/harbor-dev/host-agent.token \
   "$BIN_DIR/harbor-kernel" \
