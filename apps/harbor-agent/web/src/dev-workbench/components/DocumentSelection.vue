@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tAgent } from "../agentLocale";
 import { computed, ref, watch } from "vue";
 import type { DesktopDevAttachmentIndex, DesktopDevAttachmentTarget } from "@harbor/desktop-sdk";
 import { sheetDocumentTarget } from "../helpers/attachments";
@@ -7,29 +8,54 @@ const props = defineProps<{
   attachmentId: string;
   index: DesktopDevAttachmentIndex;
   limit?: number;
+  initial?: DesktopDevAttachmentTarget;
+  action?: string;
   busy: boolean;
 }>();
 const emit = defineEmits<{ invalidate: []; preview: [target: DesktopDevAttachmentTarget] }>();
-const section = ref(props.index.sections[0] ?? "");
-const cells = ref("");
-const first = ref(props.index.kind === "pdf" ? "1" : "");
-const last = ref(first.value);
+const section = ref(props.initial?.section ?? props.index.sections[0] ?? "");
+const cells = ref(props.initial?.cells ?? "");
+const first = ref(props.initial?.startLine?.toString() ?? (props.index.kind === "pdf" ? "1" : ""));
+const last = ref(props.initial?.endLine?.toString() ?? first.value);
 const kind = props.index.kind;
-const unit = kind === "pdf" ? "页" : kind === "word" ? "段" : "行";
-const rangeHint = kind === "pdf" ? "必填" : "可选";
-const hint = computed(
-  () =>
-    ({
-      sheet:
-        "按原始单元格值预览，跳过隐藏行列。公式显示已有缓存值，日期可能显示为数值。最多 200 行、50 列，共 1000 个单元格。",
-      word: "正文共 " + props.index.count + " 段，包含表格中的段落。留空可预览全文。",
-      pdf:
-        "共 " +
-        props.index.count +
-        " 页。每次选择连续 1 至 10 页，仅提取文本层，扫描件可改用截图。",
-      archive: "共 " + props.index.count + " 个文件。只读取所选的 UTF-8 文本，留空可预览全文。",
-    })[kind],
+const unit = computed(() =>
+  kind === "pdf"
+    ? tAgent("页", "page")
+    : kind === "word"
+      ? tAgent("段", "paragraph")
+      : tAgent("行", "line"),
 );
+const rangeHint = computed(() =>
+  kind === "pdf" ? tAgent("必填", "Required") : tAgent("可选", "Optional"),
+);
+const sectionLabel = computed(() =>
+  kind === "sheet" ? tAgent("工作表", "Sheet") : tAgent("ZIP 内文件", "File in ZIP"),
+);
+const hint = computed(() => {
+  const count = props.index.count;
+  switch (kind) {
+    case "sheet":
+      return tAgent(
+        "使用缓存值，跳过隐藏行列，日期可能为数值。最多 200 行、50 列，共 1000 个单元格。",
+        "Cached values only. Hidden rows and columns are skipped. Dates may appear as numbers. Up to 200 rows, 50 columns and 1,000 cells.",
+      );
+    case "word":
+      return tAgent(
+        "共 " + count + " 段，包含表格。留空选择全文。",
+        count + " paragraphs, including tables. Leave blank for all.",
+      );
+    case "pdf":
+      return tAgent(
+        "共 " + count + " 页。选择连续 1 至 10 页。仅读取文本层，扫描件可改用截图。",
+        count + " pages. Select 1–10 consecutive pages. Text only. For scans, attach a screenshot.",
+      );
+    default:
+      return tAgent(
+        "共 " + count + " 个文件。仅选择一个 UTF-8 文本，行号留空选择全文。",
+        count + " files. Select one UTF-8 file. Leave lines blank for all.",
+      );
+  }
+});
 const target = computed<DesktopDevAttachmentTarget | undefined>(() => {
   const base = { attachmentId: props.attachmentId, kind };
   if (kind === "sheet") return sheetDocumentTarget(props.attachmentId, section.value, cells.value);
@@ -50,26 +76,34 @@ const target = computed<DesktopDevAttachmentTarget | undefined>(() => {
 watch([section, cells, first, last], () => emit("invalidate"), { flush: "sync" });
 </script>
 <template>
-  <p class="dw-modal-lead">{{ hint }} 选区最多 {{ limit ?? 16000 }} 个字符。</p>
+  <p class="dw-modal-lead">
+    {{ hint }}
+    {{
+      tAgent(
+        "选区最多 " + (limit ?? 16000) + " 个字符。",
+        "Limit of " + (limit ?? 16000) + " characters.",
+      )
+    }}
+  </p>
   <div class="dw-source-range">
     <label v-if="index.sections.length" class="dw-field">
-      <span class="dw-field-label">{{ kind === "sheet" ? "工作表" : "ZIP 内文件" }}</span>
-      <select
-        v-model="section"
-        :aria-label="kind === 'sheet' ? '工作表' : 'ZIP 内文件'"
-        :disabled="busy"
-      >
+      <span class="dw-field-label">{{ sectionLabel }}</span>
+      <select v-model="section" :aria-label="sectionLabel" :disabled="busy">
         <option v-for="name in index.sections" :key="name" :value="name">{{ name }}</option>
       </select>
     </label>
     <label v-if="kind === 'sheet'" class="dw-field"
-      ><span class="dw-field-label">单元格范围</span>
-      <input v-model="cells" class="dw-mono" :disabled="busy" placeholder="例如 B2 或 A1:D20"
+      ><span class="dw-field-label">{{ tAgent("单元格范围", "Cell range") }}</span>
+      <input
+        v-model="cells"
+        class="dw-mono"
+        :disabled="busy"
+        :placeholder="tAgent('例如 B2 或 A1:D20', 'e.g. B2 or A1:D20')"
     /></label>
   </div>
   <div v-if="kind !== 'sheet'" class="dw-source-range">
     <label class="dw-field"
-      ><span class="dw-field-label">起始{{ unit }}</span
+      ><span class="dw-field-label">{{ tAgent("起始" + unit, "First " + unit) }}</span
       ><input
         v-model="first"
         inputmode="numeric"
@@ -78,7 +112,7 @@ watch([section, cells, first, last], () => emit("invalidate"), { flush: "sync" }
         :placeholder="rangeHint"
     /></label>
     <label class="dw-field"
-      ><span class="dw-field-label">结束{{ unit }}</span
+      ><span class="dw-field-label">{{ tAgent("结束" + unit, "Last " + unit) }}</span
       ><input
         v-model="last"
         inputmode="numeric"
@@ -94,10 +128,12 @@ watch([section, cells, first, last], () => emit("invalidate"), { flush: "sync" }
       :disabled="!target || busy"
       @click="target && emit('preview', target)"
     >
-      预览选区
+      {{ action ?? tAgent("预览选区", "Preview selection") }}
     </button>
     <span v-if="!target" class="dw-modal-lead" role="status">{{
-      kind === "sheet" ? "请填写有效的单元格范围" : "请核对起止" + unit + "号"
+      kind === "sheet"
+        ? tAgent("请填写有效的单元格范围", "Enter a valid cell range")
+        : tAgent("请核对起止" + unit + "号", "Check the range")
     }}</span>
   </div>
 </template>

@@ -1,10 +1,11 @@
+import { tAgent } from "../agentLocale";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type {
   DesktopDevWorkspaceFile,
+  DesktopDevAttachmentIndex,
   DesktopDevAttachmentPart,
   DesktopDevAttachment,
-  DesktopDevAttachmentReference,
   DesktopDevAttachmentTarget,
   DesktopDevAttachmentPreview,
   DesktopDevEngineKind,
@@ -59,13 +60,22 @@ export type AttachmentApi = Pick<
   | "completeAttachment"
   | "previewAttachment"
 >;
+// Only the verified reference is serialized. File objects and preview text stay in this draft.
 export type DraftAttachment = {
-  reference: DesktopDevAttachmentReference;
+  key: number;
+  name: string;
+  size: number;
   destination: DesktopDevEngineKind;
   model: string;
-  label: string;
-  characters: number;
-  imageBytes: number;
+  phase: "upload" | "prepare" | "select" | "failed" | "ready";
+  progress: number;
+  issue?: string;
+  file?: File;
+  row?: DesktopDevAttachment;
+  index?: DesktopDevAttachmentIndex;
+  preview?: DesktopDevAttachmentPreview;
+  image?: Blob;
+  target?: DesktopDevAttachmentTarget;
 };
 type Transfer = {
   api: AttachmentApi;
@@ -75,7 +85,13 @@ type Transfer = {
 };
 
 export function attachmentSize(files: readonly DraftAttachment[] = []) {
-  return files.reduce((sum, file) => sum + file.characters, 0);
+  return files.reduce((sum, file) => sum + (file.preview?.content.length ?? 0), 0);
+}
+export function attachmentReferences(files: readonly DraftAttachment[]) {
+  return files.map((file) => {
+    if (file.phase !== "ready" || !file.preview) throw new Error("attachment_not_ready");
+    return file.preview.reference;
+  });
 }
 export function checkAttachments(
   files: readonly DraftAttachment[],
@@ -84,16 +100,35 @@ export function checkAttachments(
   inputs: readonly string[] | undefined,
   characters: number,
 ) {
-  if (files.length > 4) return "每轮最多 4 项附件";
-  if (files.some((file) => file.destination !== engine)) return "目标引擎已变化，请重新确认附件";
+  if (!files.length) return "";
+  if (files.length > 4) return tAgent("每轮最多 4 项附件", "Up to 4 attachments per turn");
+  if (files.some((file) => file.phase === "failed"))
+    return tAgent("请重试或移除失败的附件", "Retry or remove failed attachments");
+  if (files.some((file) => file.phase === "select"))
+    return tAgent("请先选择发送范围", "Choose the excerpt to send");
+  if (files.some((file) => file.phase !== "ready" || !file.preview))
+    return tAgent("正在准备附件", "Preparing attachments");
+  if (files.some((file) => file.destination !== engine))
+    return tAgent("目标引擎已变化，请重新添加附件", "The engine changed. Attach the files again.");
   if (files.some((file) => !model || file.model !== model))
-    return "目标模型已变化，请移除并重新确认附件";
-  if (files.some((file) => file.reference.kind === "image") && !inputs?.includes("image"))
-    return "请选择支持图片的模型";
-  if (files.reduce((sum, file) => sum + Math.ceil(file.imageBytes / 3) * 4, 0) > 4194304)
-    return "图片合计不能超过 3 MiB";
+    return tAgent("目标模型已变化，请重新添加附件", "The model changed. Attach the files again.");
+  if (files.some((file) => file.row && Date.parse(file.row.expiresAt) <= Date.now()))
+    return tAgent("附件已过期，请重新添加", "Attachment expired. Attach the file again.");
+  const images = files.filter((file) => file.preview?.reference.kind === "image");
+  if (images.length && !inputs?.includes("image"))
+    return tAgent("请选择支持图片的模型", "Choose a model with image support");
+  if (images.reduce((sum, file) => sum + Math.ceil(file.size / 3) * 4, 0) > 4194304)
+    return tAgent("图片合计不能超过 3 MiB", "Images must total 3 MiB or less");
   if (attachmentSize(files) + characters > 32000)
-    return "附件文本与其他引用合计不能超过 32000 个字符";
+    return tAgent(
+      "附件文本与其他引用合计不能超过 32000 个字符",
+      "Attachments and references must total 32,000 characters or less",
+    );
+  if (new Set(attachmentReferences(files).map((r) => r.revision)).size !== files.length)
+    return tAgent(
+      "请移除重复的附件或选择不同的范围",
+      "Remove duplicates or choose different excerpts",
+    );
   return "";
 }
 export function documentKind(path: string) {
@@ -167,16 +202,25 @@ export async function uploadFile(file: File, { api, workspaceId, signal, progres
   signal.throwIfAborted();
   if (!file.size || file.size > 33554432) throw new Error("单文件需为 1 字节至 32 MiB");
   const relativePath = fileName(file);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = digest(bytes);
+  const hash = sha256.create();
+  for (let offset = 0; offset < file.size; offset += 524288) {
+    const chunk = await file.slice(offset, offset + 524288).arrayBuffer();
+    signal.throwIfAborted();
+    hash.update(new Uint8Array(chunk));
+  }
+  const fingerprint = bytesToHex(hash.digest()).toUpperCase();
   signal.throwIfAborted();
-  const upload = await api.beginAttachment(workspaceId, { relativePath, size: file.size, sha256 });
+  const upload = await api.beginAttachment(workspaceId, {
+    relativePath,
+    size: file.size,
+    sha256: fingerprint,
+  });
   const { attachmentId, partSize } = upload;
   const count = Math.ceil(file.size / partSize);
   function verify(row: DesktopDevAttachment) {
     if (
       row.attachmentId !== attachmentId ||
-      row.sha256 !== sha256 ||
+      row.sha256 !== fingerprint ||
       row.relativePath !== relativePath ||
       row.size !== file.size ||
       row.partSize !== 262144
@@ -191,12 +235,11 @@ export async function uploadFile(file: File, { api, workspaceId, signal, progres
   for (let index = 0; index < count; index++) {
     if (done.has(index)) continue;
     signal.throwIfAborted();
-    const part = await api.uploadAttachmentPart(
-      workspaceId,
-      attachmentId,
-      index,
-      base64(bytes.subarray(index * partSize, (index + 1) * partSize)),
+    const bytes = new Uint8Array(
+      await file.slice(index * partSize, (index + 1) * partSize).arrayBuffer(),
     );
+    signal.throwIfAborted();
+    const part = await api.uploadAttachmentPart(workspaceId, attachmentId, index, base64(bytes));
     signal.throwIfAborted();
     verify(part);
     if (!part.uploaded.includes(index)) throw new Error("分片未确认，请重试");

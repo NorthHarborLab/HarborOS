@@ -295,10 +295,6 @@
   opacity: 0.5;
   cursor: default;
 }
-.dw-chat-actions .dw-attached {
-  max-width: 150px;
-  flex: none;
-}
 .dw-chat-box .dw-composer-cta {
   gap: 4px;
   max-width: 100%;

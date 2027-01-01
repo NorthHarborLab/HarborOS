@@ -192,12 +192,21 @@ describe("私有附件", () => {
   });
   it("绑定引擎并核对模型和合计预算", () => {
     const draft: DraftAttachment = {
-      reference: { attachmentId: "123", kind: "image", revision: "B".repeat(64) },
-      label: "x",
+      key: 1,
+      name: "x",
+      phase: "ready",
+      progress: 100,
+      size: 3145728,
       destination: "codex",
       model: "second",
-      imageBytes: 3145728,
-      characters: 0,
+      preview: {
+        reference: { attachmentId: "123", kind: "image", revision: "B".repeat(64) },
+        content: "",
+        relativePath: "x",
+        lineCount: 0,
+        size: 3145728,
+        mimeType: "image/png",
+      },
     };
     expect(checkAttachments([draft], "codex", "other", ["image"], 0)).toContain("模型已变化");
     expect(checkAttachments([draft], "agy", "second", ["image"], 0)).toContain("引擎");

@@ -19,7 +19,11 @@ import {
   isForbiddenError,
 } from "./helpers/validationAndState";
 import type { DraftSource } from "./helpers/composerSources";
-import { checkAttachments, type DraftAttachment } from "./helpers/attachments";
+import {
+  attachmentReferences,
+  checkAttachments,
+  type DraftAttachment,
+} from "./helpers/attachments";
 import { quoteSize, type DraftQuote } from "./helpers/messageQuotes";
 
 type SideApi = Pick<
@@ -266,7 +270,7 @@ export function useSideChat(
           ? { effort: params.value.effort }
           : {}),
       ...(referenced.length ? { references: referenced.map((item) => item.reference) } : {}),
-      ...(files.length ? { attachments: files.map((item) => item.reference) } : {}),
+      ...(files.length ? { attachments: attachmentReferences(files) } : {}),
       ...(selected.length ? { quotes: selected.map((item) => item.reference) } : {}),
     };
     const first = { ...options, engine: params.value.engine, initialPrompt: text };

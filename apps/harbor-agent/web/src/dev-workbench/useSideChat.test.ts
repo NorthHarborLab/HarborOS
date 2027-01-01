@@ -6,6 +6,7 @@ import type {
 } from "@harbor/desktop-sdk";
 import { effectScope, ref, nextTick } from "vue";
 import { describe, it, expect, vi } from "vitest";
+import { newAttachment } from "./helpers/attachmentDraft";
 import { useSideChat } from "./useSideChat";
 import { originalRange, eventQuotes, quoteSize, type DraftQuote } from "./helpers/messageQuotes";
 const current: DesktopDevSession = {
@@ -110,6 +111,52 @@ async function setup() {
   return { scope, api, workspace, main, allowed, visible, publish, state, customAllowed };
 }
 describe("侧聊与引用", () => {
+  it("待上传和失败状态禁止侧聊发送，完成后仅提交引用并清空卡片", async () => {
+    const { state, api, scope } = await setup();
+    const item = newAttachment(new File(["secret"], "test.txt"), "codex", "model");
+    state.attachments.value = [item];
+    state.prompt.value = "review";
+    await state.refresh();
+    for (const phase of ["upload", "failed", "select", "prepare"] as const) {
+      item.phase = phase;
+      await state.send();
+      expect(state.canSend.value).toBe(false);
+    }
+    expect(api.createSession).not.toHaveBeenCalled();
+    const reference = { attachmentId: "a", kind: "text" as const, revision: "stamp" };
+    item.preview = {
+      reference,
+      mimeType: "text/plain",
+      relativePath: item.name,
+      size: item.size,
+      lineCount: 1,
+      content: "secret",
+    };
+    item.phase = "ready";
+    await state.send();
+    expect(api.createSession).toHaveBeenCalledWith(
+      "ws",
+      expect.objectContaining({ attachments: [reference] }),
+    );
+    expect(JSON.stringify(api.createSession.mock.calls)).not.toContain("secret");
+    expect(state.attachments.value).toEqual([]);
+    scope.stop();
+  });
+  it("切换会话后新草稿和在途附件隔离，撤权清空", async () => {
+    const { state, scope, allowed } = await setup();
+    const item = newAttachment(new File(["draft"], "draft.txt"), "codex", "model");
+    state.attachments.value = [item];
+    state.select("1");
+    await nextTick();
+    expect(state.attachments.value).toEqual([]);
+    item.phase = "failed";
+    state.select(null);
+    expect(state.attachments.value[0]).toBe(item);
+    allowed.value = false;
+    allowed.value = true;
+    expect(state.attachments.value).toEqual([]);
+    scope.stop();
+  });
   it("侧聊只提交已确认的代码范围，成功后清空草稿", async () => {
     const { state, api, scope } = await setup();
     const reference = {

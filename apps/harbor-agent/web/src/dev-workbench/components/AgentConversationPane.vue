@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { agentFeedback, tFeedback } from "../agentFeedback";
+import { tFeedback } from "../agentFeedback";
 import { isCompositionKey } from "../helpers/keyboard";
 import BrowserPlanModal from "./BrowserPlanModal.vue";
 import WorkspaceEditModal from "./WorkspaceEditModal.vue";
@@ -20,6 +20,7 @@ import DocumentApprovalModal from "./DocumentApprovalModal.vue";
 import KnowledgeApprovalModal from "./KnowledgeApprovalModal.vue";
 import KnowledgeModal from "./KnowledgeModal.vue";
 import { knowledgeSize, type KnowledgeDecision, type DraftKnowledge } from "../helpers/knowledge";
+import AttachmentButton from "./AttachmentButton.vue";
 import AttachmentPicker from "./AttachmentPicker.vue";
 import {
   attachmentSize,
@@ -282,6 +283,7 @@ const canQueue = computed(
     !props.mcpTool &&
     !props.browserEnabled &&
     !props.queueIssue &&
+    !picker.value?.issue &&
     !props.catalogIssue &&
     !!props.promptDraft.trim(),
 );
@@ -946,7 +948,12 @@ function onComposerKeydown(event: KeyboardEvent): void {
     event.preventDefault();
     if (queueNext.value) {
       if (canQueue.value) emit("enqueue");
-    } else if (!locked.value && !props.catalogIssue && props.promptDraft.trim()) {
+    } else if (
+      !locked.value &&
+      !picker.value?.issue &&
+      !props.catalogIssue &&
+      props.promptDraft.trim()
+    ) {
       emit("send");
     }
   }
@@ -987,13 +994,6 @@ function handleApprove(
   );
   approvalReason.value = "";
 }
-watch(
-  () => props.catalogIssue,
-  (reason) => {
-    if (reason) void agentFeedback.tip.error(reason);
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
@@ -1612,6 +1612,7 @@ watch(
         @refresh="emit('queue-refresh')"
       />
       <div v-if="workspace && canExecuteSession" class="dw-chat-context">
+        <span v-if="catalogIssue" role="status">{{ catalogIssue }}</span>
         <span v-if="composerParams.projectKey" role="status"
           >兼容模式 · 使用项目密钥，可能计费</span
         >
@@ -1772,6 +1773,26 @@ watch(
         @compact="emit('compact')"
       />
       <div class="dw-chat-box">
+        <AttachmentPicker
+          v-if="
+            !direct && attachmentApi && workspace && canExecuteSession && !composerParams.projectKey
+          "
+          ref="picker"
+          :key="workspace.id + '/' + (session?.id ?? 'new')"
+          :can-media="canMedia"
+          :draft-text="promptDraft"
+          @draft="emit('update:promptDraft', $event)"
+          :api="attachmentApi"
+          :workspace-id="workspace.id"
+          :existing="attachments ?? []"
+          :locked="!!locked"
+          :destination="composerParams.engine"
+          :model="model?.id"
+          :inputs="model?.inputs"
+          :characters="knowledgeCount + sourceCount + quoteSize(quotes)"
+          @change="emit('update:attachments', $event)"
+          @focus="promptInput?.focus()"
+        />
         <textarea
           ref="promptInput"
           class="dw-prompt-textarea"
@@ -1793,22 +1814,18 @@ watch(
         <div class="dw-composer-controls">
           <div class="dw-chat-actions" v-if="workspace && canExecuteSession">
             <template v-if="!direct && !composerParams.projectKey">
-              <AttachmentPicker
-                v-if="!direct && attachmentApi"
-                ref="picker"
-                :key="session?.id ?? 'new'"
-                :can-media="canMedia"
-                :draft-text="promptDraft"
-                @draft="emit('update:promptDraft', $event)"
-                :api="attachmentApi"
-                :workspace-id="workspace.id"
-                :existing="attachments ?? []"
+              <AttachmentButton
+                v-if="
+                  !direct &&
+                  attachmentApi &&
+                  workspace &&
+                  canExecuteSession &&
+                  !composerParams.projectKey
+                "
                 :locked="!!locked"
-                :destination="composerParams.engine"
-                :model="model?.id"
-                :inputs="model?.inputs"
-                :characters="knowledgeCount + sourceCount + quoteSize(quotes)"
-                @change="emit('update:attachments', $event)"
+                :expanded="picker?.library"
+                @choose="picker?.choose()"
+                @manage="picker?.toggleLibrary()"
               />
             </template>
             <PermissionPicker
@@ -2075,7 +2092,9 @@ watch(
               type="button"
               class="button primary dw-chat-send"
               :aria-label="sendingTurn ? '发送中' : '发送'"
-              :disabled="!workspace || locked || !!catalogIssue || !promptDraft.trim()"
+              :disabled="
+                !workspace || locked || !!picker?.issue || !!catalogIssue || !promptDraft.trim()
+              "
               data-testid="send-turn-btn"
               @click="emit('send')"
             >

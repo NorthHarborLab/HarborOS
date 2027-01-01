@@ -9,6 +9,7 @@ import {
 import { tAgent } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";
 import { handleEnter } from "../helpers/keyboard";
+import AttachmentButton from "./AttachmentButton.vue";
 import AttachmentPicker from "./AttachmentPicker.vue";
 import { attachmentSize, eventAttachments, type AttachmentApi } from "../helpers/attachments";
 import { computed, ref, watch, nextTick } from "vue";
@@ -52,7 +53,6 @@ const {
   messages,
   prompt,
   attachments,
-  attachmentIssue,
   sources,
   sourceSize: sideSourceSize,
   quotes,
@@ -89,7 +89,7 @@ watch(
   },
 );
 watch(
-  () => issue.value || attachmentIssue.value || discovery.issue.value || session.value?.lastError,
+  () => issue.value || session.value?.lastError,
   (error) => {
     if (error) void agentFeedback.tip.error(error);
   },
@@ -202,6 +202,7 @@ function submit(event: KeyboardEvent) {
       </select>
     </div>
     <p class="dw-artifact-hint">
+      <span v-if="discovery.issue.value" role="status">{{ discovery.issue.value }}</span>
       <template v-if="params.engine === 'custom'">
         {{ discovery.selected.value?.name || "API" }} ·
         <template v-if="params.apiMode === 'direct'">{{ directNotice() }}</template>
@@ -255,22 +256,12 @@ function submit(event: KeyboardEvent) {
       <p v-if="needsInput">侧聊等待确认，请在主区打开并处理审批或提问。</p>
     </div>
     <div class="dw-side-controls">
-      <AttachmentPicker
+      <AttachmentButton
         v-if="params.apiMode !== 'direct'"
-        ref="picker"
-        :can-media="canMedia"
-        :draft-text="prompt"
-        @draft="prompt = $event"
-        :key="id ?? 'new'"
-        :api="api"
-        :workspace-id="workspaceId"
-        :existing="attachments"
         :locked="busy || loading"
-        :destination="params.engine"
-        :model="discovery.selected.value?.id"
-        :inputs="discovery.selected.value?.inputs"
-        :characters="quoteSize(quotes) + sideSourceSize"
-        @change="attachments = $event"
+        :expanded="picker?.library"
+        @choose="picker?.choose()"
+        @manage="picker?.toggleLibrary()"
       />
       <button
         v-if="params.apiMode !== 'direct' && sessions.length"
@@ -289,6 +280,28 @@ function submit(event: KeyboardEvent) {
         @click="picking = 'main'"
       >
         摘录到主区
+      </button>
+      <button
+        v-if="running"
+        type="button"
+        class="button side-action"
+        :disabled="busy"
+        :aria-label="tAgent('中断侧聊', 'Stop side chat')"
+        :title="tAgent('中断侧聊', 'Stop side chat')"
+        @click="state.interrupt"
+      >
+        <Square :size="14" />
+      </button>
+      <button
+        v-else
+        type="button"
+        class="button primary side-action"
+        :disabled="!canSend"
+        :aria-label="tAgent('发送侧聊', 'Send side chat')"
+        :title="tAgent('发送侧聊', 'Send side chat')"
+        @click="state.send"
+      >
+        <Send :size="14" />
       </button>
     </div>
     <div v-if="quotes.length" class="dw-source-chips">
@@ -334,6 +347,24 @@ function submit(event: KeyboardEvent) {
       @edit="prompt = $event"
       @add="sources = [...sources, $event]"
     />
+    <AttachmentPicker
+      v-if="params.apiMode !== 'direct'"
+      ref="picker"
+      :can-media="canMedia"
+      :draft-text="prompt"
+      @draft="prompt = $event"
+      :key="workspaceId + '/' + (id ?? 'new')"
+      :api="api"
+      :workspace-id="workspaceId"
+      :existing="attachments"
+      :locked="busy || loading"
+      :destination="params.engine"
+      :model="discovery.selected.value?.id"
+      :inputs="discovery.selected.value?.inputs"
+      :characters="quoteSize(quotes) + sideSourceSize"
+      @change="attachments = $event"
+      @focus="input?.focus()"
+    />
     <textarea
       ref="input"
       v-model="prompt"
@@ -354,12 +385,6 @@ function submit(event: KeyboardEvent) {
       "
       @keydown="submit"
     />
-    <button v-if="running" type="button" class="button" :disabled="busy" @click="state.interrupt">
-      <Square :size="14" />中断侧聊
-    </button>
-    <button v-else type="button" class="button primary" :disabled="!canSend" @click="state.send">
-      <Send :size="14" />发送侧聊
-    </button>
     <MessageQuoteModal
       v-if="picking"
       :api="api"
@@ -374,3 +399,15 @@ function submit(event: KeyboardEvent) {
     />
   </section>
 </template>
+
+<style scoped>
+.dw-side-chat .button.side-action {
+  flex: none;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  margin-left: auto;
+  border-radius: 50%;
+}
+</style>

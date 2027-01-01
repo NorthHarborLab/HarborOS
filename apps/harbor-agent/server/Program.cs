@@ -8,11 +8,25 @@ namespace Harbor.Agent.Server;
 internal static class Program
 {
     /// <summary>
+    /// 从编译时嵌入的应用清单读取状态接口所用的版本号
+    /// </summary>
+    /// <returns>当前软件包的发布版本</returns>
+    private static string ReadPackageVersion()
+    {
+        using var stream = typeof(Program).Assembly.GetManifestResourceStream("manifest.json")
+            ?? throw new InvalidDataException("Missing embedded manifest");
+        using var manifest = JsonDocument.Parse(stream);
+        return manifest.RootElement.GetProperty("version").GetString()
+            ?? throw new InvalidDataException("Missing package version");
+    }
+
+    /// <summary>
     /// 注册受调用者身份保护的工作台与流式接口
     /// </summary>
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
+        var version = ReadPackageVersion();
         var builder = HarborAppHost.CreateAppBuilder(args);
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppSocket)))
         {
@@ -75,7 +89,7 @@ internal static class Program
                 }));
                 app.MapGet("/status", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = "1.9.0", ["accountId"] = Service(ctx).Owner });
+                    await Reply(ctx, new JsonObject { ["id"] = "harbor-agent", ["version"] = version, ["accountId"] = Service(ctx).Owner });
                 }));
                 app.MapPost("/dispatch/tasks", (RequestDelegate)(async ctx =>
                 {

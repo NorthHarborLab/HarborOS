@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { tAgent } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";
 import {
   captionExcerpt,
@@ -15,13 +16,12 @@ import {
 } from "../helpers/media";
 import { useLocalVoice } from "../useLocalVoice";
 
-const props = defineProps<{ initial?: File; draft: string; canStage: boolean; pending: number }>();
+const props = defineProps<{ initial?: File; draft: string; canStage: boolean }>();
 const emit = defineEmits<{ cancel: []; stage: [file: File]; append: [text: string] }>();
 const issue = ref("");
 watch(issue, (val) => {
   if (val) void agentFeedback.tip.error(val);
 });
-const staged = ref("");
 const note = ref("");
 const selected = shallowRef<File>();
 const url = ref("");
@@ -169,11 +169,10 @@ async function playSegment() {
 }
 function add(file: File) {
   if (!props.canStage) {
-    issue.value = "待上传列表已满，请先移除文件";
+    issue.value = tAgent("请移除附件后重试", "Remove an attachment and try again");
     return;
   }
   emit("stage", file);
-  staged.value = file.name;
 }
 async function frame() {
   if (busy.value || !(player.value instanceof HTMLVideoElement)) return;
@@ -259,7 +258,12 @@ onBeforeUnmount(() => {
   >
     <div class="dw-single-form-stack">
       <p class="dw-modal-lead">
-        播放和听写在本机进行。插入草稿只会追加下方文字。文件加入待上传后，仍需手动上传、预览和发送。
+        {{
+          tAgent(
+            "播放和听写在本机进行。画面会自动添加到草稿，音视频原件仅保存到私有存储。",
+            "Playback and dictation stay on this device. Frames attach to the draft. Original media is saved privately.",
+          )
+        }}
       </p>
       <div class="dw-source-range">
         <input
@@ -309,7 +313,7 @@ onBeforeUnmount(() => {
             :disabled="busy || !ready || !canStage"
             @click="frame"
           >
-            当前帧加入待上传
+            {{ tAgent("将当前帧添加到草稿", "Attach frame") }}
           </button>
           <button
             type="button"
@@ -318,7 +322,7 @@ onBeforeUnmount(() => {
             :disabled="busy || !ready || !canStage"
             @click="add(selected)"
           >
-            原件加入待上传
+            {{ tAgent("保存原件", "Save original") }}
           </button>
         </div>
         <template v-if="duration">
@@ -422,9 +426,6 @@ onBeforeUnmount(() => {
         />
       </label>
       <button type="button" class="button" @click="emit('cancel')">返回附件</button>
-      <p v-if="staged" class="dw-media-name" role="status">
-        已加入 {{ staged }}，待上传 {{ pending }} 项。返回附件后可检查和上传。
-      </p>
     </div>
   </FormModal>
 </template>

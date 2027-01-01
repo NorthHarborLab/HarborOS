@@ -10,6 +10,7 @@ import {
 import { agentClient, preview } from "../agentBackendClient";
 import { provideExtensions } from "@harbor/dev-editor/extension-center";
 import {
+  attachmentReferences,
   checkAttachments,
   type DraftAttachment,
   type DocumentDecision,
@@ -1883,7 +1884,7 @@ export function useDevWorkbench() {
         ? { mcpTool: { name: selectedTool.name, revision: selectedTool.revision } }
         : {}),
       ...(browserEnabled.value ? { browserPreview: true as const } : {}),
-      ...(files.length ? { attachments: files.map((item) => item.reference) } : {}),
+      ...(files.length ? { attachments: attachmentReferences(files) } : {}),
       ...(excerpts.length ? { quotes: excerpts.map((item) => item.reference) } : {}),
       ...(attached.length ? { references: attached.map((item) => item.reference) } : {}),
       model: normalizedModel,
