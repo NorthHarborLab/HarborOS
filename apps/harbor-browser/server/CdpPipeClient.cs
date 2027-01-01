@@ -1390,6 +1390,11 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
             return;
         }
 
+        if (_verification is { } verification && evtSessionId == verification.Session)
+        {
+            verification.Observe(method, evtParams);
+        }
+
         if (string.Equals(method, "Page.screencastFrame", StringComparison.Ordinal))
         {
             var ackId = evtParams["sessionId"]?.GetValue<int>();

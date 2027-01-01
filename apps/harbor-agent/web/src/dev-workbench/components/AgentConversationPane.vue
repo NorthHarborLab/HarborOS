@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { tFeedback } from "../agentFeedback";
 import { isCompositionKey } from "../helpers/keyboard";
-import BrowserPlanModal from "./BrowserPlanModal.vue";
+
 import WorkspaceEditModal from "./WorkspaceEditModal.vue";
 import WorkspaceTaskModal from "./WorkspaceTaskModal.vue";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type {
-  DesktopDevMcpTool,
-  DesktopDevWorkbench,
-  DesktopDevBrowserPlan,
-} from "@harbor/desktop-sdk";
+import type { DesktopDevMcpTool, DesktopDevWorkbench } from "@harbor/desktop-sdk";
 import MemberApprovalModal from "./MemberApprovalModal.vue";
 import { isMemberRequest, memberIdentity } from "../helpers/nativeTeam";
 import NativeTeam from "./NativeTeam.vue";
@@ -180,7 +176,7 @@ const emit = defineEmits<{
   "update:promptDraft": [value: string];
   "update:mcpTool": [tool: DesktopDevMcpTool | undefined];
   "update:browserEnabled": [enabled: boolean];
-  "approve-browser": [id: string, plan: DesktopDevBrowserPlan, live: boolean];
+  "review-page": [content: string];
   "update:composerParams": [value: ComposerParameters];
   "refresh-catalog": [];
   send: [];
@@ -584,7 +580,7 @@ const canReviewRequest = computed(
 const canReviewKnowledge = computed(() => canReviewRequest.value && !!props.knowledgeApi);
 const canReviewDocument = computed(() => canReviewRequest.value && !!props.documentApi);
 const mcpApproval = computed(() => pendingApproval.value?.kind === "project-mcp");
-const browserApproval = computed(() => pendingApproval.value?.kind === "browser-preview");
+
 const planApproval = computed(() => pendingApproval.value?.kind === "workspace-plan");
 const workspaceApproval = computed(() => pendingApproval.value?.kind === "workspace-read");
 const editApproval = computed(() => pendingApproval.value?.kind === "workspace-edit");
@@ -631,11 +627,18 @@ const taskEnabled = computed(
 );
 const canOfferBrowser = computed(
   () =>
-    !custom.value &&
+    !direct.value &&
     props.canUseBrowser &&
     !queueNext.value &&
-    props.composerParams.mode !== "auto",
+    !props.composerParams.projectKey &&
+    !props.composerParams.workspaceTools &&
+    props.composerParams.mode === "plan",
 );
+defineExpose({
+  attachEvidence(file: File) {
+    if (!direct.value) picker.value?.add([file]);
+  },
+});
 const customNotice = computed(() => {
   if (taskEnabled.value)
     return "可申请检索知识、只读工具和 1 次离线运行。运行和回传分别确认，最多 3 次操作和 4 次推理。";
@@ -676,7 +679,6 @@ const approvalDisabled = computed(
     (documentApproval.value && !canReviewDocument.value) ||
     (knowledgeApproval.value && !canReviewKnowledge.value) ||
     (mcpApproval.value && (!props.mcpApi || !pendingApproval.value?.command)) ||
-    (browserApproval.value && !props.canUseBrowser) ||
     (taskApproval.value && !props.taskApi) ||
     (editApproval.value && !props.editApi),
 );
@@ -691,19 +693,17 @@ const approvalAction = computed(() =>
           ? "核对工具参数"
           : memberApproval.value
             ? "核对成员申请"
-            : browserApproval.value
-              ? "选择页面与操作"
-              : taskApproval.value
-                ? resultApproval.value
-                  ? "核对输出"
-                  : "核对任务"
-                : planApproval.value
-                  ? "确认计划"
-                  : editApproval.value
-                    ? "查看差异"
-                    : workspaceApproval.value
-                      ? "读取并发送"
-                      : "批准执行",
+            : taskApproval.value
+              ? resultApproval.value
+                ? "核对输出"
+                : "核对任务"
+              : planApproval.value
+                ? "确认计划"
+                : editApproval.value
+                  ? "查看差异"
+                  : workspaceApproval.value
+                    ? "读取并发送"
+                    : "批准执行",
 );
 const approvalHeading = computed(() =>
   documentApproval.value
@@ -714,19 +714,17 @@ const approvalHeading = computed(() =>
         ? "项目 MCP 工具申请"
         : memberApproval.value
           ? "Codex 成员审批"
-          : browserApproval.value
-            ? "浏览器预览申请"
-            : taskApproval.value
-              ? resultApproval.value
-                ? "选择发给模型的内容"
-                : "请审阅隔离任务"
-              : planApproval.value
-                ? "请审阅执行计划"
-                : editApproval.value
-                  ? "请审阅文件修改"
-                  : workspaceApproval.value
-                    ? "确认读取并发送给模型"
-                    : "等待高危操作审批 (WaitingApproval)",
+          : taskApproval.value
+            ? resultApproval.value
+              ? "选择发给模型的内容"
+              : "请审阅隔离任务"
+            : planApproval.value
+              ? "请审阅执行计划"
+              : editApproval.value
+                ? "请审阅文件修改"
+                : workspaceApproval.value
+                  ? "确认读取并发送给模型"
+                  : "等待高危操作审批 (WaitingApproval)",
 );
 function toggleTools(mode: "sandbox" | "plan" | "accept-edits") {
   emit("update:browserEnabled", false);
@@ -974,7 +972,6 @@ function handleApprove(
       knowledgeApproval.value ||
       mcpApproval.value ||
       memberApproval.value ||
-      browserApproval.value ||
       (taskApproval.value && !task))
   ) {
     reviewing.value = true;
@@ -1187,6 +1184,21 @@ function handleApprove(
                         : "Agent 回复"
                     }}</strong>
                   </span>
+                  <button
+                    v-if="
+                      !direct &&
+                      canUseBrowser &&
+                      !running &&
+                      !locked &&
+                      block.content.includes('```harbor-browser')
+                    "
+                    type="button"
+                    class="button"
+                    data-testid="review-page"
+                    @click="emit('review-page', block.content)"
+                  >
+                    <Globe :size="14" />{{ tAgent("审阅验证计划", "Review page check") }}
+                  </button>
                   <button
                     v-if="
                       !direct &&
@@ -1430,7 +1442,6 @@ function handleApprove(
           v-if="
             canApproveCurrent &&
             pendingApproval.kind !== 'codex' &&
-            !browserApproval &&
             !mcpApproval &&
             !knowledgeApproval &&
             !documentApproval
@@ -1453,9 +1464,6 @@ function handleApprove(
         >
         <span v-if="mcpApproval && (!mcpApi || !pendingApproval.command)" role="status"
           >缺少项目工具权限或完整参数，只能拒绝。</span
-        >
-        <span v-if="browserApproval && !canUseBrowser" role="status"
-          >缺少会话浏览器或端口预览权限</span
         >
         <div class="dw-approval-btns">
           <button
@@ -1563,16 +1571,6 @@ function handleApprove(
       @cancel="reviewing = false"
       @confirm="emit('approve', true, approvalReason, undefined, undefined, $event)"
     />
-    <BrowserPlanModal
-      v-if="reviewing && browserApproval && pendingApproval && canUseBrowser && canApproveCurrent"
-      :key="pendingApproval.approvalId"
-      :busy="approving"
-      @cancel="reviewing = false"
-      @confirm="
-        (plan, _draft, live) =>
-          pendingApproval && emit('approve-browser', pendingApproval.approvalId, plan, live)
-      "
-    />
     <WorkspaceTaskModal
       v-if="reviewing && taskApproval && pendingApproval && taskApi && session && canApproveCurrent"
       :api="taskApi"
@@ -1631,9 +1629,9 @@ function handleApprove(
             }}</template
           >
         </span>
-        <span v-if="browserEnabled" class="dw-catalog-note"
-          >仅本轮 · 可提示模型调用 run_approved_preview，执行前需确认</span
-        >
+        <span v-if="browserEnabled" class="dw-catalog-note">{{
+          tAgent("本轮仅请求验证计划，审阅后才运行", "Request a plan only. Review before running.")
+        }}</span>
       </div>
       <MessageQuoteModal
         v-if="handoffSource && quoteApi && workspace"
@@ -1928,7 +1926,11 @@ function handleApprove(
                   aria-description="仅本轮允许请求一次预览。执行前选择本机端口并确认操作。"
                   @click="emit('update:browserEnabled', !browserEnabled)"
                 >
-                  <Globe :size="14" />{{ browserEnabled ? "浏览器已开启" : "允许浏览器" }}
+                  <Globe :size="14" />{{
+                    browserEnabled
+                      ? tAgent("已请求页面验证计划", "Page plan requested")
+                      : tAgent("请求页面验证计划", "Suggest a page check")
+                  }}
                 </button>
                 <button
                   v-if="workflowApi && session"

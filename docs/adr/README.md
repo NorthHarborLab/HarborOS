@@ -65,6 +65,8 @@
 - [0058 在 Agent 中分开模型直连和编程助手](0058-agent-api-modes.md)
 - [0059 统一轮次与显式上下文](0059-ai-input-and-turns.md)
 
+- [0061 在独立浏览器沙箱验证工作区页面](0061-agent-browser-verification.md)
+
 ## 新建记录
 
 按下一个可用四位编号创建 `NNNN-short-name.md`，在本页加链接。提案不自动改变根规范。已采纳决策发生变化时新增替代记录，双向链接并保留原背景。

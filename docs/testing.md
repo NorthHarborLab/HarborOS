@@ -658,6 +658,7 @@ bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --
 | 原生 CLI | 使用测试进程经真实内核和 Runtime 交换 ACP 与 App Server 帧。核对目录过滤、历史重放、分叉、单次审批、重复响应、断线清理和升级互斥。 |
 | 跨平台同步 | 运行 Runtime 和 AI 配置的测试，核对写入、撤回、过期、账号不符、外部修改阻断和复核后无差异。 |
 | 上下文 | 运行 Agent 套接字测试，覆盖多片续传、哈希、图片、文档、代码、摘录、工作区隔离、重新打开、撤销和队首版本失效。主区和侧聊分别核对草稿、删除和发送。 |
+| 页面验证 | 检查无授权、重放、篡改、跨账号及跨会话拒绝。验证建议不能自动执行，修改需重审。检查步骤结果、截图、取消、清除摘要和切换工作区时的隔离。 |
 | 项目和会话 | 两个窗口用相同版本提交，仅第一次成功。归档前处理队列，恢复后可继续发送。模拟进程重启，仅补一个中断终态。 |
 
 在根目录完成锁定还原与 SDK 导出后，运行以下命令。测试使用隔离目录，避免改动真实 Codex 历史及账号配置。打包器也会检查源码目录。如果本地 `.local/` 含证书或私钥，请在不含这些文件的干净源码副本中验收，保留原文件和打包检查。
@@ -669,6 +670,14 @@ dotnet test apps/system/ai-settings/tests -c Release
 export HARBOR_STAGE_PARENT="$(mktemp -d)"
 bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
 node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server/linux-x64/harbor-agent-server"
+```
+
+- 在安装 Chromium 或 Chrome、Xvfb 和 Node.js 24 的隔离 Linux 环境中，运行下方的[浏览器测试](../apps/harbor-browser/tests/development-page.mjs)。该测试使用临时目录、模拟 SDK 和宿主调度、真实 Chrome 管道及本地页面。检查填写、点击、文本断言、拦截外站与 POST、密码框拒绝、悬停后元素替换及截图差异。生产现场另查真实隔离单元网络、资源上限和取消后目录回收。
+
+```bash
+pnpm --dir apps/harbor-browser/web install --frozen-lockfile --ignore-scripts
+bash scripts/verify/verify-app.sh apps/harbor-browser/manifest.json
+node apps/harbor-browser/tests/development-page.mjs "$HARBOR_STAGE_PARENT/harbor-browser/server/linux-x64/harbor-browser-server"
 ```
 
 - [内核联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)运行模拟 CLI 和真实 SDK 套接字，检查工作区边界、过期轮次、重复回答、原生中断、只读拒绝、可写审批、历史分叉和目录过滤。

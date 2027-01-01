@@ -23,6 +23,8 @@
     "audit.write",
     "notifications.send",
     "companion.manage",
+    "workspaces.read",
+    "preview.ticket",
     "file-grants.read",
     "file-grants.write"
   ],
@@ -33,6 +35,16 @@
     { "package": "fonts-noto-cjk" }
   ],
   "services": [
+    {
+      "id": "dev-verify",
+      "name": "开发页面验证",
+      "pathPrefix": "/dev-verify",
+      "requiredCapability": "service.harbor-browser.dev-verify",
+      "locales": {
+        "zh-CN": { "name": "开发页面验证", "description": "在临时沙箱中验证已确认的开发页面和步骤" },
+        "en-US": { "name": "Page verification", "description": "Check approved development pages and steps in a disposable sandbox" }
+      }
+    },
     {
       "id": "browser-mcp",
       "name": "浏览器受控自动化",

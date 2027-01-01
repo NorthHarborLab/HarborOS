@@ -267,6 +267,15 @@ internal static class Program
                 {
                     await Service(ctx).Connect(ctx, Id(ctx));
                 }));
+                app.MapPost("/verification/{action}", (RequestDelegate)(async ctx =>
+                {
+                    RequireForeground(ctx, false);
+                    if (ctx.Request.ContentLength is not (> 0 and <= 32768))
+                    {
+                        throw new ArgumentException();
+                    }
+                    await Reply(ctx, await Service(ctx).VerificationAsync(Id(ctx, "action"), await Body(ctx)));
+                }));
                 app.MapPost("/preview", (RequestDelegate)(async ctx =>
                 {
                     var input = await Body(ctx);

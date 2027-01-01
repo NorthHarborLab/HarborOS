@@ -1,5 +1,5 @@
 // Run after build-hpkg.sh. Keep the kernel, account data and Git fixture isolated.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createServer, request } from "node:http";
@@ -53,6 +53,25 @@ const server = createServer(async (req, res) => {
   };
   actions.push(path);
   switch (path) {
+    case "/services/harbor-browser/dev-verify/review": {
+      assert.equal(req.headers["x-harbor-trace-id"], "page-test");
+      assert.equal(body.runId, undefined);
+      assert.equal(body.workspaceId, "w");
+      return json({runId:randomUUID().replaceAll("-",""),expires:Date.now()+60000});
+    }
+    case "/services/harbor-browser/dev-verify/run": {
+      assert.equal(req.headers["x-harbor-trace-id"], "page-test");
+      assert.equal(body.workspaceId, "w");
+      assert.equal(body.port, 5173);
+      assert.match(body.runId, /^[a-f0-9]{32}$/);
+      assert.equal(body.sessionId, undefined);
+      if (body.path === "/slow") {
+        await delay(750);
+      }
+      return json({runId:body.runId,workspaceId:"w", code:"ok",elapsedMs:100,network:{errors:0,blocked:1,bytes:512,requests:3},
+        console:{errors:0,warnings:1}, before:"only-ephemeral",after:"only-ephemeral",
+        results:body.steps.map(()=>({code:"ok",elapsedMs:10})),secret:"not-stored"});
+    }
     case "/tickets/issue":
       if (req.headers["x-harbor-trace-id"] === "check-test") {
         assert.equal(body.allowedTools.length, 1);
@@ -375,6 +394,7 @@ function transport(path, body, status = 200, account = "1", trace = true) {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
     if ((path === "/photos/search" || path.startsWith("/receipts/")) && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
     if (path.endsWith("/run") && trace) headers["X-Harbor-Trace-Id"] = "model-test";
+    if (path.startsWith("/verification/") && trace) headers["X-Harbor-Trace-Id"] = "page-test";
     if (path.startsWith("/checks/") && trace) headers["X-Harbor-Trace-Id"] = "check-test";
     if (path === "/tasks/workspace-check" && trace) headers["X-Harbor-Trace-Id"] = "workspace-check";
     if (path.startsWith("/libraries/")) headers["X-Harbor-Trace-Id"] = "library-test";
@@ -639,6 +659,41 @@ try {
   await call(path + "/interrupt", {});
   await call(path + "/stream");
   const raw = { engine: "custom", model: "model", apiMode: "direct", native: true, mode: "plan" };
+  {
+  await call("/sessions",{...ws,...raw,initialPrompt:"no browser",browserPreview:true},400);
+  const checkSession=await call("/sessions",{...ws,engine:"custom",model:"model",initialPrompt:"check the app",browserPreview:true,apiMode:"assistant",mode:"plan"});
+  const path="/sessions/"+checkSession.id;
+  await call(path+"/stream");
+  assert.match(chats.at(-1).messages.at(-1).content,/harbor-browser/);
+  assert.doesNotMatch(JSON.stringify((await call(path)).events),/Propose a Harbor Browser/);
+  const access={workspaceId:"w"};
+  const inspect={...access,plan:{port:5173,path:"/local-only",screenshot:true,steps:[{kind:"expect",target:"#status",value:"private-value"}]}};
+  const verify=(what,data,status=200,who="1",trace=true)=>call("/verification/"+what,data,status,who,trace);
+  await verify("review",inspect,401,"1",false);
+  await verify("review",{...inspect,workspaceId:"missing"},404);
+  await verify("run", {...inspect,runId:"invented"},409);
+  await verify("review",{...inspect,plan:{...inspect.plan,port:"5173"}},400);
+  await verify("review",{...inspect,plan:{...inspect.plan,path:123}},400);
+  const grant=await verify("review",inspect);
+  const input={...inspect,runId:grant.runId};
+  assert.equal((await verify("run",input)).after,"only-ephemeral");
+  assert.deepEqual(await verify("history",access,200,"2"),[]);
+  const log=await verify("history",access);
+  assert.equal(log.length,1);
+  assert.equal(log[0].results[0].kind,"expect");
+  assert.doesNotMatch(JSON.stringify(log),/private-value|local-only|#status|only-ephemeral|not-stored/);
+  const slow={...inspect,plan:{...inspect.plan,path:"/slow"}};
+  const approved=await verify("review",slow);
+  const cancel={...access,runId:approved.runId};
+  const waiting=verify("run",{...slow,...cancel});
+  await delay(120);
+  assert.equal((await verify("cancel",cancel,200,"2")).cancelled,false);
+  assert.equal((await verify("cancel",cancel)).cancelled,true);
+  assert.equal((await waiting).code,"cancelled");
+  assert.equal((await verify("history",access)).length,1);
+  await verify("clear",access);
+  assert.deepEqual(await verify("history",access),[]);
+  }
   const firstText = "  only my message\n  ";
   const directStart = actions.length;
   const startCount = chats.length;
@@ -1000,7 +1055,7 @@ try {
   assert.doesNotMatch(JSON.stringify(changedTask), /cli:codex|unplanned.md/);
   assert.equal(readOnlyRequests, 3);
   console.log(
-    "Native UDS smoke passed: multimodal context, code ranges, quotes, PNG, ZIP, XLSX, DOCX, PDF, event lifecycle, Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, dispatch, reporting and restart",
+    "Native UDS smoke passed: multimodal context, code ranges, quotes, PNG, ZIP, XLSX, DOCX, PDF, event lifecycle, Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, page checks, dispatch, reporting and restart",
   );
 } finally {
   await stop();

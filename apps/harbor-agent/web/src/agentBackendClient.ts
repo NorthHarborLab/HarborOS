@@ -346,3 +346,16 @@ export function archiveHistory(
     body: { args: [workspace, { externalId, revision, archived }] },
   });
 }
+
+/** Backend keeps each approval bound to the exact plan. Never replay a run on transport failure. */
+export function verifyPage<T>(
+  action: "history" | "clear" | "review" | "run" | "cancel",
+  body: unknown,
+) {
+  return request<T>(agentClient, {
+    path: "/verification/" + action,
+    method: "POST",
+    body,
+    timeoutMs: 35000,
+  });
+}

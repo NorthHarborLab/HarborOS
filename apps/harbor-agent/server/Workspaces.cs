@@ -212,6 +212,7 @@ internal sealed partial class Agent
             Check(db.Find(owner, "worktree", id) is null && !db.List(owner, "worktree").Any(t => t.Str("projectId") == id));
         }
         await sdk.DeleteSharedWorkspaceAsync(id, ct);
+        db.Delete(owner, "verification", id);
         db.Delete(owner, primary ? "project" : "worktree", id);
         return new JsonObject { ["deleted"] = true, ["id"] = id };
     }

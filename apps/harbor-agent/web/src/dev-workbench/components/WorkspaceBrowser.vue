@@ -1,84 +1,215 @@
 <script setup lang="ts">
-import { agentClient, preview } from "../../agentBackendClient";
-import type {
-  DesktopDevBrowserPlan,
-  DesktopDevLiveResult,
-  DesktopDevBrowserReport,
-  DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
-import { MonitorPlay } from "lucide-vue-next";
-import { onBeforeUnmount, ref, shallowRef } from "vue";
-import BrowserLiveModal from "./BrowserLiveModal.vue";
-import BrowserPlanModal from "./BrowserPlanModal.vue";
-import BrowserReportModal from "./BrowserReportModal.vue";
-import type { PreviewDraft } from "../helpers/browserPreview";
-import { formatErrorMessage } from "../helpers/validationAndState";
+import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
+import { MonitorPlay, History, Square, ArrowLeft, Trash2, Globe } from "lucide-vue-next";
+import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { agentClient, preview, verifyPage } from "../../agentBackendClient";
+import { tAgent as t } from "../agentLocale";
+import { agentFeedback } from "../agentFeedback";
+import {
+  type Plan,
+  type Report,
+  type Grant,
+  readPlan,
+  validatePlan,
+  resultLabel,
+} from "../helpers/pageVerification";
+import VerificationSteps from "./VerificationSteps.vue";
+import VerificationResult from "./VerificationResult.vue";
 
 const props = defineProps<{
-  api: Pick<DesktopDevWorkbench, "runBrowser" | "liveBrowser">;
   workspaceId: string;
+  workspaceName: string;
+  sessionId?: string;
+  canShare: boolean;
 }>();
-const opened = ref(false);
+const emit = defineEmits<{ summary: [text: string]; attach: [file: File] }>();
+const view = ref<"edit" | "review" | "history" | "report" | "running">();
+const draft = ref<Plan>(initial());
+const report = shallowRef<Report>();
+const history = shallowRef<Report[]>([]);
 const busy = ref(false);
-const issue = ref("");
-const last = shallowRef<PreviewDraft>();
-const report = shallowRef<DesktopDevBrowserReport>();
-const live = shallowRef<{ id: string; first: DesktopDevLiveResult; plan: DesktopDevBrowserPlan }>();
-function endLive(result?: DesktopDevBrowserReport, message?: string) {
-  live.value = undefined;
-  report.value = result;
-  issue.value = message ?? "";
-  if (!message && !result) close();
-}
-let disposed = false;
-
-function close() {
-  live.value = undefined;
-  opened.value = false;
-  report.value = undefined;
-  issue.value = "";
-  last.value = undefined;
-}
-onBeforeUnmount(() => {
-  disposed = true;
-  close();
+const stopping = ref(false);
+const clearing = ref(false);
+const fromHistory = ref(false);
+const issue = computed(() => validatePlan(draft.value));
+const actionLabel = computed(() => {
+  switch (view.value) {
+    case "review":
+      return t("确认并运行", "Confirm and run");
+    case "report":
+      return fromHistory.value ? t("返回记录", "Back to history") : t("编辑并重试", "Edit plan");
+    case "history":
+      return t("新建验证", "New check");
+    default:
+      return t("核对计划", "Review plan");
+  }
 });
+let epoch = 0;
+let grant: Grant | undefined;
+let approved: Plan | undefined;
 
-async function run(plan: DesktopDevBrowserPlan, draft: PreviewDraft, interactive: boolean) {
-  if (busy.value || disposed || !opened.value || report.value) return;
-  busy.value = true;
-  last.value = draft;
-  issue.value = "";
+function initial(): Plan {
+  return { port: 5173, path: "/", steps: [], screenshot: true };
+}
+function open(plan = initial()) {
+  if (busy.value) return;
+  draft.value = plan;
+  view.value = "edit";
+  report.value = undefined;
+  clearing.value = false;
+}
+function suggest(text: string) {
   try {
-    if (!plan.steps.length) {
-      await preview(agentClient, plan.port, plan.path);
-      close();
-      return;
-    }
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("");
-    if (interactive) {
-      const first = await props.api.liveBrowser(props.workspaceId, id, { kind: "start", plan });
-      if (!disposed) live.value = { id, first, plan };
-      else
-        void props.api
-          .liveBrowser(props.workspaceId, id, {
-            kind: "stop",
-            controlId: first.controlId,
-            sequence: first.sequence,
-          })
-          .catch(() => undefined);
-      return;
-    }
-    const result = await props.api.runBrowser(props.workspaceId, id, plan);
-    if (!disposed) report.value = result;
+    open(readPlan(text, "message"));
   } catch (error) {
-    if (!disposed)
-      issue.value =
-        formatErrorMessage(error, "未收到完整报告") + "。请核对页面的实际操作结果，避免重复提交。";
+    void agentFeedback.notifyError(error, t("计划格式有误", "Invalid plan"));
+  }
+}
+defineExpose({ suggest });
+function stop() {
+  if (!grant || view.value !== "running" || stopping.value) return;
+  stopping.value = true;
+  const current = epoch;
+  void verifyPage<{ cancelled: boolean }>("cancel", {
+    workspaceId: props.workspaceId,
+    runId: grant.runId,
+  })
+    .then((response) => {
+      if (current === epoch && view.value === "running" && !response.cancelled)
+        stopping.value = false;
+    })
+    .catch((error) => {
+      if (current !== epoch) return;
+      stopping.value = false;
+      void agentFeedback.notifyError(
+        error,
+        t("取消未确认，请核对记录", "Cancellation not confirmed. Check history."),
+      );
+    });
+}
+function close() {
+  stop();
+  ++epoch;
+  view.value = undefined;
+  busy.value = false;
+  stopping.value = false;
+  grant = undefined;
+  approved = undefined;
+  report.value = undefined;
+  history.value = [];
+  draft.value = initial();
+}
+onBeforeUnmount(close);
+function edit() {
+  grant = undefined;
+  approved = undefined;
+  view.value = "edit";
+  report.value = undefined;
+}
+async function perform(task: (current: number) => Promise<void>) {
+  if (busy.value) return;
+  const current = ++epoch;
+  busy.value = true;
+  try {
+    await task(current);
+  } catch (error) {
+    if (current !== epoch) return;
+    const status = (error as { status?: number })?.status;
+    if (view.value === "running") edit();
+    const text =
+      status === 404
+        ? t(
+            "请确认工作区仍可用，且已安装支持页面验证的 Harbor Browser",
+            "Check the workspace and install Harbor Browser with page verification",
+          )
+        : status === 403
+          ? t(
+              "请检查应用访问权限、预览和跨应用服务授权",
+              "Check app access, preview and service permissions",
+            )
+          : status === 409
+            ? t(
+                "确认已失效或有验证正在运行，请重新核对",
+                "Expired review or check in progress. Review again.",
+              )
+            : status === 400
+              ? t("请检查目标端口、路径和操作", "Check the port, path and actions")
+              : t(
+                  "未取得完整结果，请核对开发服务、系统沙箱和验证记录",
+                  "No complete result. Check the development server, sandbox and history.",
+                );
+    void agentFeedback.tip.error(text);
   } finally {
-    busy.value = false;
+    if (current === epoch) {
+      busy.value = false;
+      stopping.value = false;
+    }
+  }
+}
+function records(clear = false) {
+  void perform(async (current) => {
+    const list = await verifyPage<Report[]>(clear ? "clear" : "history", {
+      workspaceId: props.workspaceId,
+    });
+    if (current !== epoch) return;
+    history.value = list;
+    clearing.value = false;
+    view.value = "history";
+  });
+}
+function show(row: Report, old: boolean) {
+  fromHistory.value = old;
+  report.value = row;
+  view.value = "report";
+}
+function submit() {
+  if (view.value === "report" && fromHistory.value) {
+    view.value = "history";
+    return;
+  }
+  if (view.value === "history") {
+    open();
+    return;
+  }
+  if (view.value === "report") {
+    edit();
+    return;
+  }
+  if (issue.value || busy.value) return;
+  const scope = { workspaceId: props.workspaceId, sessionId: props.sessionId };
+  if (view.value === "edit") {
+    const plan = JSON.parse(JSON.stringify(draft.value)) as Plan;
+    void perform(async (current) => {
+      const ticket = await verifyPage<Grant>("review", { ...scope, plan });
+      if (current !== epoch) return;
+      grant = ticket;
+      approved = plan;
+      draft.value = plan;
+      view.value = "review";
+    });
+  } else if (view.value === "review" && grant && approved) {
+    const ticket = grant,
+      plan = approved;
+    if (ticket.expires <= Date.now()) {
+      edit();
+      void agentFeedback.tip.error(t("确认已过期，请重新核对", "Review expired. Review again."));
+      return;
+    }
+    view.value = "running";
+    void perform(async (current) => {
+      const result = await verifyPage<Report>("run", { ...scope, plan, runId: ticket.runId });
+      if (current !== epoch) return;
+      grant = undefined;
+      approved = undefined;
+      if (result.runId !== ticket.runId) throw Error();
+      if (result.code === "cancelled") {
+        edit();
+        return;
+      }
+      if (result.workspaceId !== props.workspaceId) throw Error();
+      show(result, false);
+    });
   }
 }
 </script>
@@ -86,33 +217,185 @@ async function run(plan: DesktopDevBrowserPlan, draft: PreviewDraft, interactive
   <button
     type="button"
     class="button dw-toolbar-btn"
-    aria-label="独立浏览器"
     data-testid="workspace-browser"
-    @click="opened = true"
+    @click="open()"
   >
-    <MonitorPlay :size="14" /><span>独立浏览器</span>
+    <MonitorPlay :size="14" /><span>{{ t("页面验证", "Page check") }}</span>
   </button>
-  <BrowserLiveModal
-    v-if="live"
-    :api="api"
-    :workspace-id="workspaceId"
-    :session="live"
-    @end="endLive"
-  />
-  <BrowserReportModal
-    v-else-if="report"
-    :report="report"
-    replayable
-    @close="close"
-    @replay="report = undefined"
-  />
-  <BrowserPlanModal
-    v-else-if="opened"
+  <FormModal
+    v-if="view"
+    :open="true"
+    class="page-check"
+    :title="t('页面验证', 'Page verification')"
+    :show-reset="false"
+    :confirm-text="actionLabel"
     :busy="busy"
-    standalone
-    :preset="last"
-    :failure="issue"
+    :busy-text="view === 'running' ? t('验证中…', 'Checking…') : t('处理中…', 'Working…')"
+    :confirm-disabled="view === 'edit' && !!issue"
     @cancel="close"
-    @confirm="run"
-  />
+    @confirm="submit"
+  >
+    <div class="body">
+      <div class="context">
+        <span class="dw-truncate" :title="workspaceName">{{ workspaceName }}</span>
+        <button
+          v-if="view === 'edit'"
+          class="button"
+          type="button"
+          data-testid="check-history"
+          :disabled="busy"
+          @click="records()"
+        >
+          <History :size="14" />{{ t("验证记录", "History") }}
+        </button>
+      </div>
+      <template v-if="view === 'edit' || view === 'review' || view === 'running'">
+        <strong v-if="view === 'review'">{{
+          t("请在 60 秒内核对以下单次操作", "Review this one-time check within 60 seconds")
+        }}</strong>
+        <div v-else-if="view === 'running'" class="running" role="status">
+          <progress :aria-label="t('验证中', 'Checking')" />
+          <span>{{
+            t("正在临时沙箱中验证页面…", "Checking the page in a temporary sandbox…")
+          }}</span>
+          <button
+            class="button"
+            data-testid="stop-check"
+            :disabled="stopping"
+            type="button"
+            @click="stop"
+          >
+            <Square :size="13" />{{ stopping ? t("正在停止", "Stopping") : t("停止", "Stop") }}
+          </button>
+        </div>
+        <VerificationSteps
+          v-model="draft"
+          :inert="busy"
+          :reviewing="view !== 'edit'"
+          :valid="!issue"
+        />
+        <small v-if="issue" class="issue">{{ issue }}</small>
+      </template>
+      <VerificationResult
+        v-else-if="view === 'report' && report"
+        :report="report"
+        :can-share="canShare"
+        @summary="
+          emit('summary', $event);
+          close();
+        "
+        @attach="
+          emit('attach', $event);
+          close();
+        "
+      />
+      <template v-else-if="view === 'history'">
+        <span>{{
+          t(
+            "最近 24 次验证。记录不含路径、填写值或截图。",
+            "Last 24 checks. Paths, input values and images are not saved.",
+          )
+        }}</span>
+        <p v-if="!history.length" class="dw-muted">{{ t("还没有验证记录", "No checks yet") }}</p>
+        <button
+          v-for="row of history"
+          :key="row.runId"
+          type="button"
+          class="entry"
+          :disabled="busy"
+          @click="show(row, true)"
+        >
+          <span>{{ formatDesktopDateTime(row.createdAt, { includeZoneLabel: false }) }}</span>
+          <span>{{ row.port }} · {{ row.results.length }} / {{ row.total }}</span>
+          <strong :class="{ issue: row.code !== 'ok' }">{{ resultLabel(row.code) }}</strong>
+        </button>
+        <div v-if="history.length" class="context">
+          <button v-if="clearing" type="button" class="button" @click="clearing = false">
+            {{ t("保留", "Keep") }}
+          </button>
+          <button
+            type="button"
+            class="button"
+            :disabled="busy"
+            @click="clearing ? records(true) : (clearing = true)"
+          >
+            <Trash2 :size="14" />
+            {{
+              clearing
+                ? t("确认清除全部记录", "Confirm clear history")
+                : t("清除记录", "Clear history")
+            }}
+          </button>
+        </div>
+      </template>
+    </div>
+    <template #footer-actions>
+      <button v-if="view === 'review'" type="button" class="button" @click="edit">
+        <ArrowLeft :size="14" />{{ t("修改", "Edit") }}
+      </button>
+      <button
+        v-if="view === 'edit' && !draft.steps.length"
+        type="button"
+        class="button"
+        :disabled="busy || !!issue"
+        @click="perform(() => preview(agentClient, draft.port, draft.path))"
+      >
+        <Globe :size="14" />{{ t("仅预览", "Preview only") }}
+      </button>
+    </template>
+  </FormModal>
 </template>
+<style scoped>
+.page-check:not(.expanded) {
+  width: min(720px, 94vw);
+}
+.body {
+  font-size: 13px;
+  line-height: 20px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.context,
+.entry,
+.button,
+.running {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.context,
+.entry {
+  justify-content: space-between;
+}
+.context,
+.running {
+  color: var(--text-secondary);
+}
+.context .button,
+.running .button {
+  flex: none;
+}
+.entry {
+  padding: 9px 12px;
+  flex-wrap: wrap;
+  color: var(--text);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.entry:hover {
+  border-color: var(--accent);
+}
+.issue {
+  color: var(--danger);
+}
+.running {
+  flex-wrap: wrap;
+}
+progress {
+  accent-color: var(--accent);
+  width: 90px;
+}
+</style>

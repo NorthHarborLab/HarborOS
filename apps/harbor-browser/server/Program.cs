@@ -58,6 +58,7 @@ internal static class Program
             var sessions = app.Services.GetRequiredService<BrowserSessionManager>();
             BrowserEndpoints.Map(app, sessions, app.Services.GetRequiredService<BrowserStore>());
             McpServiceEndpoints.Map(app, sessions);
+            sessions.MapVerification(app);
             app.MapHarborLifecycleHooks(onShutdown: (_, ct) => sessions.ShutdownAllAsync(ct));
             return app;
         }

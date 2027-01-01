@@ -4,6 +4,12 @@
 
 ## 未发布
 
+### Harbor Agent 1.11.0 和 Harbor Browser 开发页面验证
+
+- 在工作区[验证开发页面](apps/harbor-agent/README.md#验证开发页面)。手工编排步骤，或让编程助手建议步骤。用户核对并确认后，临时浏览器执行检查，展示操作前后的截图、分步结果和错误计数。
+- 按账号与工作区保留最近 24 条摘要。手动添加的截图沿用输入区附件流程。API 直连保持纯文本。
+- Browser 新增 `workspaces.read` 和 `preview.ticket`，Agent 新增 `service.harbor-browser.dev-verify`。先更新带该服务的 Browser，再更新 Agent。已有第四阶段基础环境无需升级内核或迁移数据库。
+
 ### Harbor Agent 1.10.0
 
 - 主区和侧聊支持[输入区自动上传](apps/harbor-agent/README.md#发送附件)。选取文件、拖放、粘贴截图后可继续输入。缩略图、传输进度、重试和移除均在草稿内完成。

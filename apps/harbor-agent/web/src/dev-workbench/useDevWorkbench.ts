@@ -29,12 +29,9 @@ import {
   useAppFeedback,
   useAppLoading,
   type createDesktopClient,
-  type DesktopDevBrowserPlan,
-  type DesktopDevLiveResult,
   type DesktopDevMcpTool,
   type DesktopDevWorkbench,
   type DesktopDevTask,
-  type DesktopDevBrowserReport,
 } from "@harbor/desktop-sdk";
 import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
@@ -516,14 +513,6 @@ export function useDevWorkbench() {
     },
     { flush: "sync" },
   );
-  const sessionBrowser = shallowRef<{
-    api: Pick<DesktopDevWorkbench, "liveBrowser">;
-    workspaceId: string;
-    id: string;
-    first: DesktopDevLiveResult;
-    plan: DesktopDevBrowserPlan;
-  }>();
-  const browserReport = shallowRef<DesktopDevBrowserReport>();
   const canUseBrowser = computed(
     () =>
       browserGranted.value &&
@@ -531,14 +520,16 @@ export function useDevWorkbench() {
       canApproveSession.value &&
       (composerParams.value.engine !== "custom" || canCustom.value),
   );
-  let browserContext = 0;
   watch(
-    [canUseBrowser, activeWorkspaceId, activeSessionId, canCustom],
+    [
+      canUseBrowser,
+      activeWorkspaceId,
+      activeSessionId,
+      canCustom,
+      () => composerParams.value.apiMode,
+    ],
     () => {
-      browserContext++;
-      sessionBrowser.value = undefined;
       browserEnabled.value = false;
-      browserReport.value = undefined;
     },
     { flush: "sync" },
   );
@@ -1768,15 +1759,16 @@ export function useDevWorkbench() {
       (!canUseBrowser.value ||
         enqueue ||
         params.projectKey ||
-        (params.engine === "custom" &&
-          (!discovery.selected.value?.workspaceTools ||
-            params.workspaceTools ||
-            params.mode !== "plan")) ||
-        params.mode === "auto" ||
+        params.mode !== "plan" ||
+        params.workspaceTools ||
+        params.apiMode === "direct" ||
         prompt === "/compact")
     ) {
       notifyError(
-        "请直接发送预览请求。自定义 AI 需选择支持工具的模型，使用计划模式并关闭工作区工具",
+        tAgent(
+          "请在计划模式直接请求验证步骤，并关闭工作区工具",
+          "Use Plan mode with workspace tools off to request a browser check",
+        ),
       );
       return;
     }
@@ -2070,63 +2062,6 @@ export function useDevWorkbench() {
     }
   }
 
-  function endSessionBrowser(report?: DesktopDevBrowserReport, message?: string) {
-    if (!sessionBrowser.value) return;
-    sessionBrowser.value = undefined;
-    if (!canUseBrowser.value) return;
-    browserReport.value = report;
-    if (message) notifyError(message);
-  }
-
-  async function approveBrowser(approvalId: string, plan: DesktopDevBrowserPlan, live = false) {
-    const session = activeSession.value;
-    const workspaceId = activeWorkspaceId.value;
-    if (
-      !workspaceId ||
-      sessionBrowser.value ||
-      !canUseBrowser.value ||
-      approving.value ||
-      !isSessionWaitingApproval(session) ||
-      session.pendingApproval.approvalId !== approvalId ||
-      session.pendingApproval.kind !== "browser-preview"
-    )
-      return;
-    const context = browserContext;
-    approving.value = true;
-    try {
-      if (live) {
-        const api: Pick<DesktopDevWorkbench, "liveBrowser"> = {
-          liveBrowser: (workspace, id, command) =>
-            client.devWorkbench.liveSessionBrowser(session.id, workspace, id, command),
-        };
-        const first = await api.liveBrowser(workspaceId, approvalId, { kind: "start", plan });
-        if (context !== browserContext || !canUseBrowser.value) {
-          void api
-            .liveBrowser(workspaceId, approvalId, {
-              kind: "stop",
-              controlId: first.controlId,
-              sequence: first.sequence,
-            })
-            .catch(() => undefined);
-          return;
-        }
-        sessionBrowser.value = { api, workspaceId, id: approvalId, first, plan };
-        return;
-      }
-      const result = await client.devWorkbench.approveBrowser(session.id, approvalId, plan);
-      if (context !== browserContext || !canUseBrowser.value) return;
-      browserReport.value = result.report;
-      if (result.session.latestSequence >= latestSequence.value)
-        upsertSessionInList(result.session);
-    } catch (error) {
-      if (context === browserContext)
-        notifyError(formatErrorMessage(error, "未取得完整报告，请核对实际操作结果，避免重复提交"));
-    } finally {
-      approving.value = false;
-      if (context === browserContext && canUseBrowser.value) await sync.pull(session.id);
-    }
-  }
-
   async function submitApproval(
     approved: boolean,
     reason?: string,
@@ -2172,7 +2107,6 @@ export function useDevWorkbench() {
       return;
     const mcp = approved && current.pendingApproval.kind === "project-mcp";
     if (mcp && (!expectedApprovalId || !canMcp.value || !current.pendingApproval.command)) return;
-    if (approved && current.pendingApproval.kind === "browser-preview") return;
     if (approved && current.engine === "custom" && !canWorkspaceTools.value) return;
     const output = current.pendingApproval.kind === "workspace-output";
     const isTask = current.pendingApproval.kind === "workspace-run" || output;
@@ -3037,9 +2971,6 @@ export function useDevWorkbench() {
   }
 
   onBeforeUnmount(() => {
-    browserContext++;
-    sessionBrowser.value = undefined;
-    browserReport.value = undefined;
     stopIntent();
     stopCommand();
     stopWindowVisibility?.();
@@ -3234,13 +3165,9 @@ export function useDevWorkbench() {
     interruptCurrentTurn,
     submitApproval,
     canUseBrowser,
-    browserReport,
-    sessionBrowser,
-    endSessionBrowser,
     canMcp,
     mcpTool,
     browserEnabled,
-    approveBrowser,
     preferredRemoteName,
     applyGitStatusSnapshot,
     refreshGitStatus,

@@ -58,8 +58,7 @@ import FileNavigator from "./components/FileNavigator.vue";
 import EditorDock from "./components/EditorDock.vue";
 import WorkspaceBrowser from "./components/WorkspaceBrowser.vue";
 import PhotosSearch from "./components/PhotosSearch.vue";
-import BrowserLiveModal from "./components/BrowserLiveModal.vue";
-import BrowserReportModal from "./components/BrowserReportModal.vue";
+
 import AgentConversationPane from "./components/AgentConversationPane.vue";
 import BranchCreateModal from "@harbor/dev-editor/git-branch";
 import CommitDetailModal from "./components/CommitDetailModal.vue";
@@ -91,6 +90,11 @@ import type { DesktopDevProject } from "./definitions/types";
 import { useDevWorkbench } from "./useDevWorkbench";
 
 const wb = useDevWorkbench();
+const browserPanel = ref<InstanceType<typeof WorkspaceBrowser>>();
+const conversation = ref<InstanceType<typeof AgentConversationPane>>();
+const verificationScope = computed(() =>
+  [wb.activeWorkspaceId.value, wb.activeSessionId.value, wb.composerParams.value.apiMode].join("/"),
+);
 const maintenanceOpen = ref(false);
 function restoreDefaultDockLayout() {
   const current = dock.settings.value;
@@ -877,9 +881,25 @@ onBeforeUnmount(() => {
             <PhotosSearch />
             <WorkspaceBrowser
               v-if="wb.workspaceBrowserAllowed.value && wb.activeWorkspace.value"
-              :key="wb.activeWorkspace.value.id"
+              ref="browserPanel"
+              :key="verificationScope"
               :workspace-id="wb.activeWorkspace.value.id"
-              :api="wb.cliWorkbenchApi"
+              :workspace-name="wb.activeWorkspace.value.name"
+              :session-id="
+                wb.composerParams.value.apiMode === 'direct'
+                  ? undefined
+                  : wb.activeSession.value?.id
+              "
+              :can-share="
+                wb.canExecuteSession.value &&
+                wb.composerParams.value.apiMode !== 'direct' &&
+                !wb.composerParams.value.projectKey &&
+                !wb.activeSession.value?.archived
+              "
+              @summary="
+                wb.promptDraft.value = [wb.promptDraft.value, $event].filter(Boolean).join('\n\n')
+              "
+              @attach="conversation?.attachEvidence($event)"
             />
           </div>
 
@@ -1007,6 +1027,7 @@ onBeforeUnmount(() => {
         ><template #default
           ><AppPageTransition :page-key="wb.activeWorkspaceId.value ?? 'none'" direction="fade"
             ><AgentConversationPane
+              ref="conversation"
               @locate-native="locateArtifact"
               :project="wb.activeProject.value"
               :workspace="wb.activeWorkspace.value"
@@ -1059,7 +1080,7 @@ onBeforeUnmount(() => {
               v-model:mcp-tool="wb.mcpTool.value"
               :can-use-browser="wb.canUseBrowser.value"
               v-model:browser-enabled="wb.browserEnabled.value"
-              @approve-browser="wb.approveBrowser"
+              @review-page="browserPanel?.suggest($event)"
               :can-workspace-tools="wb.canWorkspaceTools.value"
               :task-api="wb.canWorkspaceTools.value ? wb.client.devWorkbench : undefined"
               :edit-api="wb.canWorkspaceEdit.value ? wb.client.devWorkbench : undefined"
@@ -1482,18 +1503,6 @@ onBeforeUnmount(() => {
     />
 
     <!-- 新增 / 修改 Git 远程仓库 FormModal -->
-    <BrowserLiveModal
-      v-if="wb.canUseBrowser.value && wb.sessionBrowser.value"
-      :api="wb.sessionBrowser.value.api"
-      :workspace-id="wb.sessionBrowser.value.workspaceId"
-      :session="wb.sessionBrowser.value"
-      @end="wb.endSessionBrowser"
-    />
-    <BrowserReportModal
-      v-if="wb.canUseBrowser.value && wb.browserReport.value"
-      :report="wb.browserReport.value"
-      @close="wb.browserReport.value = undefined"
-    />
     <RemoteFormModal
       :open="wb.remoteModalOpen.value"
       :busy="wb.remoteSaving.value"

@@ -127,6 +127,7 @@ internal sealed partial class Agent
                     turn.Need("prompt");
                     Check(!session.Flag("archived"));
                     ValidateTurn(session, turn);
+                    Check(turn["browserPreview"] is null);
                     Check(items.Count < 100 && !items.Any(i => i!.Str("clientRequestId") == key));
                     items.Add(turn.DeepClone());
                     break;
@@ -237,7 +238,7 @@ internal sealed partial class Agent
                 queue["revision"] = queue.Num("revision") + 1;
                 db.Save(owner, "queue", id, queue);
             }
-            if (input["browserPreview"] is not null || (input["mcpTool"] is not null && selectedTool is null) || input["knowledge"] is not null)
+            if ((input["mcpTool"] is not null && selectedTool is null) || input["knowledge"] is not null)
             {
                 throw new NotSupportedException();
             }
@@ -268,6 +269,13 @@ internal sealed partial class Agent
             {
                 prompt = prompt.Trim();
             }
+            if (input["browserPreview"] is not null &&
+                (input["browserPreview"]!.GetValueKind() != JsonValueKind.True || dispatch || selectedTool is not null ||
+                 session.Str("apiMode") == "direct" || session.Str("mode") != "plan" || input.Flag("workspaceTools") ||
+                 prompt is "" or "/compact" || prompt.Length + context.Text.Length + PlanInstruction.Length > ContextChars))
+            {
+                throw new ArgumentException();
+            }
             if (context.Text.Length != 0 && (prompt.Length == 0 || prompt == "/compact" || prompt.Length + context.Text.Length > ContextChars ||
                 session.Str("model") != recipient))
             {
@@ -290,6 +298,10 @@ internal sealed partial class Agent
             var payload = context.Sources;
             payload["turnId"] = session.Str("turnKey");
             payload["mcpTool"] = selectedTool;
+            if (input.Flag("browserPreview"))
+            {
+                payload["browserPreview"] = true;
+            }
             if (session.Str("apiMode") == "assistant")
             {
                 payload["policyVersion"] = PolicyVersion;
@@ -303,6 +315,10 @@ internal sealed partial class Agent
         });
         if (launch)
         {
+            if (input.Flag("browserPreview"))
+            {
+                prompt += PlanInstruction;
+            }
             prompt += context.Text;
             var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             Running[id] = cancellation;

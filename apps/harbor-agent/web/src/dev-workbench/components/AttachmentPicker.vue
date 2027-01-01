@@ -148,7 +148,7 @@ function choose() {
 function toggleLibrary() {
   if (!props.locked) library.value = !library.value;
 }
-defineExpose({ receive, choose, toggleLibrary, library, issue });
+defineExpose({ add, receive, choose, toggleLibrary, library, issue });
 </script>
 
 <template>
