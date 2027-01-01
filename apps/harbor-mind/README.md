@@ -7,6 +7,22 @@
 
 桌面 Shell 在主脑窗口展开时自动隐藏底部工作条。最小化或关闭所有主脑窗口后，工作条恢复原来的展开或折叠状态，未发送的草稿仍保留。工作条和桌面侧栏都隐藏时，桌面会停止收音，不会自动发送未完成的录音。
 
+## 0.1.12 浏览器指令
+
+升级时批准 `service.harbor-browser.browser-mcp`，同一账号需能使用两款应用。在 [Harbor Browser 0.2.0](../harbor-browser/README.md#selkies) 中设置新会话的引擎。选择 Docker + Selkies 时在浏览器内授权一次。主脑无需 Docker 权限。
+
+在主脑文字输入框逐条发送以下指令。第二、三条中的会话编号换成第一条回执里的实际值。
+
+```text
+/browser open https://example.com/
+/browser scroll ses_0123456789abcdef down
+/browser takeover ses_0123456789abcdef
+```
+
+第一条通过 `browser.observe` 打开网址，复用本人最近的匿名会话，没有会话时直接新建。发起导航后请在浏览器中检查页面是否加载成功。第二条通过 `browser.interact` 滚动，方向可选 `up` 或 `down`。第三条通过 `browser.takeover` 交还人工控制，需在浏览器内解除接管后才能继续。操作前主脑会复核匿名仓和会话编号。
+
+仅支持单条、无附件的前台文字指令。命令不交给模型，不把网址和网页快照写入聊天记录。浏览器自身的访问策略、审计与历史记录仍然适用。
+
 ## 0.1.11 成长与资料
 
 从 0.1.7 直接升级时，建议先更新内核与桌面 Shell，再通过软件中心依次更新 Agent 1.6.5、Browser 0.1.10 和主脑。核对新增的 `tasks.write`、Bubblewrap 与 Python 3 依赖。该权限不会自动开启后台判断。参见[本机升级记录](../../docs/testing.md#2026-12-31-主脑配套升级复核)。

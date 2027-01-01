@@ -94,6 +94,17 @@ bash switch-kernel.sh --check
 
 将验签后的归档放在[本地源顶层](software-repositories.md#内置源和自定义源)，由内核生成索引。核对文件名、哈希和大小后，在软件中心按表中顺序升级需要更新的应用。分别检查「已安装」中的版本、启用状态和授权。用测试工作区[验证页面](../apps/harbor-agent/README.md#验证开发页面)，按[验收矩阵](testing.md#harbor-agent-工作区交互验收)检查取消、隔离和记录。回退时先恢复 Agent，再按依赖逆序恢复相应应用及其授权，涉及数据变更时使用同一恢复点。
 
+## 浏览器双引擎与主脑升级
+
+从 Browser 0.1.12 和 Mind 0.1.11 升级前，关闭浏览器会话，备份应用私库、旧包和授权记录。确认内核、HostAgent 与 Docker 正常，内核支持 Docker 代理、隔离单元和浏览器 MCP。已具备这些能力的主机可单独升级应用。Browser 私库迁移 `0003` 和 `0004` 保存账号的引擎偏好与授权摘要，未配置的账号继续使用系统沙箱。
+
+1. 按[镜像准备步骤](../apps/harbor-browser/README.md#准备镜像和授权)在目标 Docker 主机预置 `harbor-browser-selkies:0.2.0`。保留宿主 Chrome 和 Xvfb，供探索舱及 Agent 的开发页面验证使用。
+2. 将验签后的两个包放入[本地源](software-repositories.md#内置源和自定义源)，核对索引中的版本、大小和 SHA-256。入库后仍需在软件中心分别升级。先升级 **Browser 0.2.0**，确认新增的 `host.docker`，保留原有的 `workspaces.read`、`preview.ticket` 和 `dev-verify` 服务。再升级 **Mind 0.1.12**，批准 `service.harbor-browser.browser-mcp`。
+3. 用同一账号打开 Browser，在 **会话仓与代理 → 新会话的浏览器引擎** 选择 **Docker + Selkies**，按提示授权一次。详见[切换浏览器引擎](../apps/harbor-browser/README.md#切换浏览器引擎)。更换镜像或隔离规格后需要重新授权。
+4. 确认测试账号没有可复用的匿名会话，等待提权到期。在主脑发送[浏览器指令](../apps/harbor-mind/README.md#0112-浏览器指令)，打开允许访问的长网页，核对新会话引擎、滚动和人工接管。按[验收步骤](../apps/harbor-browser/README.md#验证和回退)确认容器隔离与回收。
+
+仅停用容器时，先关闭容器会话，再切回系统沙箱以清除该账号的授权。需要回退应用时，先恢复 Mind，再恢复 Browser，核对原有权限与私库，必要时从同一恢复点还原。
+
 ## 候选路由配套升级
 
 适用于 [Harbor.AppSdk 0.4.0](sdk.md#候选路由) 和 AI 库迁移 `0006_candidate_routing`。应用可以分别升级。已配置的对话、向量模型不会自动获得 Decision 或 Rerank 能力。

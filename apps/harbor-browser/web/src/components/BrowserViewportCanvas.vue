@@ -125,6 +125,18 @@ const controller = createViewportSessionController({
       activeDrawableSource = source as unknown as ImageBitmap | HTMLImageElement;
       scheduleDraw();
     },
+    onDesktopVideo: (frame) => {
+      const canvas = canvasRef.value;
+      if (!canvas) return;
+      canvas.getContext("2d")?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      hasRenderedFrame.value = true;
+    },
+    onStripe: (image, y) => {
+      const ctx = canvasRef.value?.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(image as unknown as ImageBitmap | HTMLImageElement, 0, y);
+      hasRenderedFrame.value = true;
+    },
     onFrameCleared: () => {
       if (pendingDraw !== null) {
         cancelAnimationFrame(pendingDraw);

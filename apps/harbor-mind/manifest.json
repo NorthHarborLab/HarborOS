@@ -3,7 +3,7 @@
   "id": "harbor-mind",
   "name": "Harbor Mind",
   "description": "硅基共生主脑中枢：集成 Soma 四层神经门控、文字与语音双模全双工对话、API/CLI 统帅洁净室三档脑核与桌面空间编排",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "icon": "harbor:harbor-mind",
   "webEntry": "index.html",
   "defaultSize": { "width": 1340, "height": 840 },
@@ -29,6 +29,7 @@
     "mcp.invoke",
     "service.harbor-photos.media-search",
     "service.harbor-board.board-mcp",
+    "service.harbor-browser.browser-mcp",
     "service.harbor-agent.tasks",
     "notifications.send",
     "audit.write"

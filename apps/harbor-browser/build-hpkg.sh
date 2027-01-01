@@ -58,5 +58,6 @@ install -m 755 "$root/netbridge/bin/Release/net11.0/linux-x64/publish/harbor-bro
 install -m 755 "$root/netbridge/bin/Release/net11.0/linux-x64/publish/harbor-browser-netbridge" "$stage/server/linux-x64/sandbox-ro/harbor-browser-netbridge"
 install -m 644 "$root/server/SandboxAssets/chromium-managed-policy.json" "$stage/server/linux-x64/sandbox-ro/chromium-managed-policy.json"
 install -m 755 "$root/server/SandboxAssets/harbor-browser-sandbox-init.sh" "$stage/server/linux-x64/sandbox-ro/harbor-browser-sandbox-init.sh"
+install -m 644 "$root/server/SandboxAssets/"{selkies-seccomp.json,moby-LICENSE.txt} "$stage/server/linux-x64/sandbox-ro/"
 cp -R "$web_build/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"

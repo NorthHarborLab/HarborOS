@@ -4,6 +4,12 @@
 
 ## 未发布
 
+### Harbor Browser 0.2.0 和 Harbor Mind 0.1.12
+
+- [浏览器](apps/harbor-browser/README.md#selkies) 保留默认系统沙箱，新增 Docker + Selkies。按账号确认固定镜像和隔离配置，桌面与主脑共用引擎偏好。安装时核对新增的 `host.docker` 能力，切换到容器模式前预置镜像。
+- [主脑文字指令](apps/harbor-mind/README.md#0112-浏览器指令) 支持打开网页、滚动和人工接管。升级时核对新增的 `service.harbor-browser.browser-mcp` 能力。浏览器 MCP 契约不变。
+- [升级与回退](docs/deployment.md#浏览器双引擎与主脑升级)涵盖镜像预置、软件中心授权和首次切换。Browser 0.2.0 保留 0.1.12 的 Agent 页面验证服务。
+
 ### Harbor Agent 1.11.0 和 Harbor Browser 0.1.12
 
 - 在工作区[验证开发页面](apps/harbor-agent/README.md#验证开发页面)。手工编排步骤，或让编程助手建议步骤。用户核对并确认后，临时浏览器执行检查，展示操作前后的截图、分步结果和错误计数。

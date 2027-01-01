@@ -2,6 +2,50 @@
 
 `harbor-browser` 是 HarborOS 的独立全栈零信任沙箱浏览器软件包（`.hpkg`），提供人机同屏协同浏览、主脑受控自动化（`browser-mcp`）、物理断网出站代理守卫、隐私幕布硬锁与加密会话仓。
 
+## Selkies
+
+### 切换浏览器引擎
+
+1. 打开 Harbor Browser，点击左栏第三项 **会话仓与代理**（盾牌图标）。也可以从空白浏览视口点击 **管理会话仓与代理**。
+2. 在页面顶部的 **新会话的浏览器引擎** 下拉框中，将 **系统沙箱（默认）** 改为 **Docker + Selkies**。按提示确认一次短时 Sudo 授权。找不到下拉框时，在软件中心检查已安装版本是否为 0.2.0 或更高，关闭旧窗口并重新打开。
+3. 关闭要切换的旧会话，再从桌面或主脑新建。容器会话会在浏览视口的工具栏显示 **Docker + Selkies**。已有会话保持原引擎，主脑也可能复用已有的匿名会话。
+
+设置按账号保存。提权到期后，新建普通会话无需逐次确认。容器启动失败时会提示错误，可手动切回系统沙箱。首次部署请先按[升级说明](../../docs/deployment.md#浏览器双引擎与主脑升级)准备镜像和应用权限。
+
+容器中的 Chrome 以最大化窗口运行。现有同屏画布直接显示原生地址栏、标签页和菜单，原有接管与隐私幕布继续生效。屏幕按启动时可用空间确定，宽高为偶数，范围为 640×480 到 2560×1440，窗口变化时等比缩放。画面支持 JPEG 分条，在支持 WebCodecs 的安全上下文可使用 H.264，解码失败回退到 JPEG。生产环境使用 HTTPS 和 WSS。本版本不传输桌面音频、摄像头或系统剪贴板。
+
+`browser.observe`、`browser.interact`、`browser.takeover` 的参数与返回值保持不变。主脑仍可指定 `sessionId`，或按仓复用最近的会话。没有可复用会话时，`browser.observe` 按当前账号的配置直接启动，无需先从桌面打开。MCP 不携带短时提权身份，也不能修改授权。探索舱始终使用系统沙箱。主脑只能观察和操作网页，切换原生标签后需要重新观察，多个可见窗口导致目标不明确时先关闭多余窗口。
+
+### 准备镜像和授权
+
+1. 使用 Linux amd64、支持 API v1.45 的本机 Docker Engine、默认 UID 映射、支持 POSIX ACL 的桥接目录和 `setfacl`。宿主策略须允许 Chrome 的用户命名空间沙箱。若 AppArmor 等策略禁止嵌套用户命名空间，Chrome 可能在创建 CDP 通道前退出。请检查宿主审计记录并切回系统沙箱，保留 Chrome 自身的安全限制。保留现有宿主浏览器和 Xvfb 供系统沙箱使用。
+2. 准备已验证来源的 Google Chrome Stable amd64 Debian 安装包和 [Selkies 2.3.2 的 x86_64 wheel](https://pypi.org/project/selkies/2.3.2/#files)。镜像构建时校验 wheel 的 SHA-256。先在仓库根目录构建应用及其配套的 netbridge，再在运行 HarborOS 的 Docker 主机上预置固定标签的镜像。以下命令假设构建与运行在同一台机器，替换两个本地输入文件路径。
+
+```bash
+bash apps/harbor-browser/build-hpkg.sh
+bash apps/harbor-browser/selkies/build.sh \
+  /path/to/google-chrome-stable_current_amd64.deb \
+  /path/to/selkies-2.3.2-py3-none-manylinux_2_17_x86_64.whl
+docker image inspect harbor-browser-selkies:0.2.0
+```
+
+3. 按常规流程打包、签名和安装应用。容器模式需要额外批准 `host.docker`，再由有权限的账号在配置时授权固定的启动规格。应用通过内核代理创建和回收容器，不在线拉取镜像。容器使用 UID/GID 65534、只读根文件系统和独立无网环境，只挂载会话桥接目录，不发布端口。串流和 CDP 走私有 Unix 套接字，出站流量沿用 Harbor 代理。配套 [seccomp 策略](server/SandboxAssets/selkies-seccomp.json) 以 [Moby 默认策略](https://github.com/moby/profiles/blob/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json) 为基础，补充 Chrome 内层沙箱所需的 clone、unshare 和 chroot，附带[上游许可证](server/SandboxAssets/moby-LICENSE.txt)。
+
+容器镜像额外写入 Chrome 的 [DeveloperToolsAvailabilityAllowlist](https://chromeenterprise.google/intl/en_au/policies/developer-tools-availability-allowlist/)，允许 `about://*`、`http://*` 和 `https://*`。Chrome 需要先附加到空白页，再通过私有 CDP 管道操作网页。匹配的页面也允许本地开发者工具。其他页面沿用默认禁止策略，系统沙箱策略不变。旧测试镜像若缺少该配置，请重新构建并在浏览器设置中重新授权。
+
+### 授权范围
+
+前台选择容器引擎时，服务端检查本机预置镜像，将账号、镜像 ID、启动配置和 seccomp 策略的摘要随偏好一起保存。应用不保留登录凭据或 Sudo 令牌。每个新会话都会复核规格，按不可变镜像 ID 创建独立的无特权临时容器。主脑的隐私幕布、个人仓访问和敏感操作审批规则不变。
+
+- 旧配置只有引擎选择，或者镜像 ID、隔离规格发生变化时，启动会返回 `selkies_approval_required`。在设置中点击「重新授权 Docker + Selkies」确认新规格。
+- 缺少镜像或应用的 Docker 能力时会拒绝启动，不自动回退。切回「系统沙箱」不需要提权，会清除账号的启动授权。需要立即停止已运行的容器时请同时关闭对应会话。
+
+### 验证和回退
+
+- 本机已安装 Chrome、Xvfb 和 xauth 时，可在上述构建后执行 `bash apps/harbor-browser/tests/selkies-desktop.sh /path/to/selkies`，参数为 wheel 内的 `selkies-2.3.2.data/scripts/selkies` 可执行文件。此检查使用独立临时屏幕、真实图像与键鼠、CDP 和模拟 Docker 接口。回环开发模式不启动容器。
+- 安装 [Harbor Mind 0.1.12](../harbor-mind/README.md#0112-浏览器指令) 并批准浏览器 MCP 服务能力。在已授权的真实主机上等待提权到期，关闭测试账号已有的匿名会话。在主脑文字输入框发送 `/browser open https://example.com/`，再用回执中的会话编号测试滚动与人工接管。会话运行时在仓库根目录运行 `bash apps/harbor-browser/tests/selkies-docker.sh` 核对镜像、进程、挂载与网络隔离。多个会话时追加容器 ID。关闭后用 `sudo docker ps -a --filter label=harbor.browser.unit` 核对该容器已回收。确认它直接启动 Selkies，无需前台再确认。分别验证匿名仓和测试个人仓。确认容器未发布端口，浏览、切换标签和断线重连正常，人工接管期间观察与交互均返回 423，交还后可重新观察。关闭后检查容器及桥接目录已回收，重新打开个人仓确认登录状态。跨引擎复用个人仓前请核对两个 Chrome 版本的配置目录兼容性。
+- 回退时先关闭容器会话，再切回系统沙箱，最后可撤销 `host.docker`。详见[双运行引擎决策](../../docs/adr/0060-browser-selkies.md)。
+
 ## 核心架构
 
 1. **双层原生沙箱**：通过宿主机 `host.sandbox.isolated` 瞬态 `systemd` 隔离单元建立独立无特权身份、`PrivateNetwork=yes` 空网络命名空间、只读/黑洞文件系统与 `cgroup v2` 硬限，同时完整保留 Chromium / Chrome 内置的 UserNS + Seccomp-BPF + Site Isolation 原生渲染器沙箱。
@@ -17,6 +61,8 @@
 - 可选上游代理也经过地址和端口检查。回环、链路本地及元数据地址始终拒绝，内网目标按账号、仓、主机或网段、端口和到期时间核验。文件传输要求显式单文件授权，每次最多 128 MiB。列举和导出下载时检查 256 MiB 检疫区用量。
 
 ## 开发页面验证
+
+0.2.0 保留 0.1.12 的开发页面验证服务和 `workspaces.read`、`preview.ticket` 授权。Harbor Agent 经 `service.harbor-browser.dev-verify` 调用 `/dev-verify/review` 和 `/dev-verify/run`。验证仍使用独立的临时系统沙箱和只读预览通道，不复用个人会话，也不受普通会话的引擎设置影响。
 
 在[工作台](../harbor-agent/README.md#验证开发页面)发起。Browser 需要 `workspaces.read`、`preview.ticket` 及原有系统隔离、审计权限。调用方需要 `service.harbor-browser.dev-verify`。服务仅接受带前台用户的请求，未向 MCP 注册工具。
 

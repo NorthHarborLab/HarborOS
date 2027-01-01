@@ -35,12 +35,26 @@ internal sealed partial class BrowserSessionManager
         public VideoRelay Video { get; }
 
         /// <summary>
+        /// 绑定当前观看者的容器通道, 由请求生命周期释放
+        /// </summary>
+        public SelkiesStream? Desktop { get; }
+
+        /// <summary>
+        /// 保序转发桌面增量画面, 在下游拥塞时等待队列腾出空间
+        /// </summary>
+        /// <param name="ct">同屏取消信号</param>
+        /// <returns>桌面连接的完成任务, 原生会话不需要额外转发</returns>
+        public Task ForwardAsync(CancellationToken ct) => Desktop?.PumpAsync(_output.WriteStripeAsync, ct) ?? Task.CompletedTask;
+
+        /// <summary>
         /// 创建观看者并启动唯一写入循环
         /// </summary>
         /// <param name="socket">已完成升级的连接</param>
         /// <param name="ct">请求终止信号</param>
-        public Viewer(WebSocket socket, CancellationToken ct)
+        /// <param name="desktop">容器桌面的私有输入输出连接</param>
+        public Viewer(WebSocket socket, CancellationToken ct, SelkiesStream? desktop)
         {
+            Desktop = desktop;
             _socket = socket;
             Video = new VideoRelay(Post);
             Completion = SendAsync(ct);
@@ -137,6 +151,11 @@ internal sealed partial class BrowserSessionManager
         public string UnitId { get; }
 
         /// <summary>
+        /// 仅容器引擎持有的会话资源, 停止时不重新读取用户配置
+        /// </summary>
+        public SelkiesContainer? Container { get; }
+
+        /// <summary>
         /// 会话始终绑定的账号与会话仓
         /// </summary>
         public StoredBrowserProfile Profile { get; }
@@ -217,11 +236,13 @@ internal sealed partial class BrowserSessionManager
         /// <param name="width">初始像素宽度</param>
         /// <param name="height">初始像素高度</param>
         /// <param name="clock">活动时钟</param>
+        /// <param name="container">启动时绑定的可选桌面容器</param>
         public Session(string id, string unitId, StoredBrowserProfile profile, string bridge, ICdpSessionController cdp,
-            EgressProxyServer proxy, int width, int height, Func<DateTimeOffset> clock)
+            EgressProxyServer proxy, int width, int height, Func<DateTimeOffset> clock, SelkiesContainer? container)
         {
             Id = id;
             UnitId = unitId;
+            Container = container;
             Profile = profile;
             Bridge = bridge;
             Cdp = cdp;
@@ -230,7 +251,7 @@ internal sealed partial class BrowserSessionManager
             LastActivity = clock();
             var created = BrowserStore.FormatIso(LastActivity.ToUnixTimeMilliseconds());
             _state = new BrowserSessionDto(id, profile.Id, profile.Name, profile.Kind, "running", "", "about:blank",
-                "", false, false, [], false, null, false, null, width, height, created, created);
+                "", false, false, [], false, null, false, null, width, height, created, created, container is null ? "native" : "selkies");
         }
 
         /// <summary>
@@ -386,31 +407,50 @@ internal sealed partial class BrowserSessionManager
         }
         var session = Find(ctx.GetHarborCaller(), id);
         var ct = ctx.RequestAborted;
+        using var desktop = session.Container is null ? null : new SelkiesStream();
         var connection = await RunAsync(session, async s =>
         {
+            if (desktop is not null)
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await desktop.ConnectAsync(s.Bridge, s.State.ViewportWidth, s.State.ViewportHeight, deadline.Token);
+                }
+                catch (Exception ex) when (ex is WebSocketException or HttpRequestException or OperationCanceledException)
+                {
+                    throw SelkiesContainer.Unavailable();
+                }
+            }
             var socket = await ctx.WebSockets.AcceptWebSocketAsync();
-            var viewer = new Viewer(socket, ct);
+            var viewer = new Viewer(socket, ct, desktop);
             s.Attach(viewer);
             return (socket, viewer);
         }, ct);
 
         using var socket = connection.socket;
         var viewer = connection.viewer;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            var receive = ReceiveAsync(session, socket, viewer, ct);
-            if (await Task.WhenAny(receive, viewer.Completion) == viewer.Completion && !receive.IsCompleted)
+            var receive = ReceiveAsync(session, socket, viewer, lifetime.Token);
+            var forward = viewer.ForwardAsync(lifetime.Token);
+            if (desktop is null)
             {
-                if (await Task.WhenAny(receive, Task.Delay(TimeSpan.FromSeconds(2), ct)) != receive)
-                {
-                    socket.Abort();
-                }
+                await Task.WhenAny(receive, viewer.Completion);
             }
-            await receive;
+            else
+            {
+                await Task.WhenAny(receive, forward, viewer.Completion);
+            }
+            await lifetime.CancelAsync();
+            await Task.WhenAll(receive, forward);
         }
-        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException
+            or ObjectDisposedException or System.Threading.Channels.ChannelClosedException or InvalidDataException)
         {
-            // 客户端已断开或宿主正在关闭, 仍须解除观看者登记
+            // 两个方向共同结束, 断开时不再向另一端转发输入或图像
         }
         finally
         {
@@ -429,7 +469,7 @@ internal sealed partial class BrowserSessionManager
     /// <returns>输入循环结束任务</returns>
     private static async Task ReceiveAsync(Session session, WebSocket socket, Viewer viewer, CancellationToken ct)
     {
-        var input = new ViewportInput(msg => RunAsync(session, s => HandleInputAsync(s, msg, ct), ct));
+        var input = new ViewportInput(msg => RunAsync(session, s => HandleInputAsync(s, msg, viewer.Desktop, ct), ct));
         try
         {
             await ReadMessagesAsync(input, socket, viewer, ct);
@@ -476,12 +516,18 @@ internal sealed partial class BrowserSessionManager
                     ?? throw new JsonException();
                 if (msg.Type is "rtc-start" or "rtc-answer" or "rtc-ready" or "rtc-stop")
                 {
-                    viewer.Video.Signal(msg);
+                    if (viewer.Desktop is null)
+                    {
+                        viewer.Video.Signal(msg);
+                    }
                     continue;
                 }
                 if (msg.Type == "viewport")
                 {
-                    viewer.Video.Signal(msg);
+                    if (viewer.Desktop is null)
+                    {
+                        viewer.Video.Signal(msg);
+                    }
                 }
                 await input.SubmitAsync(msg);
             }
@@ -503,15 +549,22 @@ internal sealed partial class BrowserSessionManager
     /// </summary>
     /// <param name="session">持有控制锁的当前会话</param>
     /// <param name="msg">已反序列化的前端消息</param>
+    /// <param name="desktop">仅当前连接可用的桌面输入通道</param>
     /// <param name="ct">当前连接取消令牌</param>
     /// <returns>分派完成时的会话状态</returns>
-    private static async Task<BrowserSessionDto> HandleInputAsync(Session session, BrowserWsClientMessageDto msg, CancellationToken ct)
+    private static async Task<BrowserSessionDto> HandleInputAsync(Session session, BrowserWsClientMessageDto msg, SelkiesStream? desktop, CancellationToken ct)
     {
         var cdp = session.Cdp;
         if (session.State.MindActive && msg is { Type: "mouse", EventType: "mousePressed" }
             or { Type: "key", EventType: "keyDown" } or { Type: "ime" })
         {
             ChangeTakeover(session, true, "人工输入接管");
+        }
+        if (desktop is not null)
+        {
+            await desktop.InputAsync(msg, ct);
+            session.Touch();
+            return session.State;
         }
         switch (msg.Type)
         {

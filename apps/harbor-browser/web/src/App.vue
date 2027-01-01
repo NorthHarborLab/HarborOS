@@ -9,7 +9,6 @@ import {
   SearchBox,
   SquareSwitch,
   copyTextToClipboard,
-  createAppClient,
   createFallbackUuid,
   useAppFeedback,
   useAppLoading,
@@ -36,6 +35,7 @@ import {
 } from "./security";
 import type {
   BrowserBookmark,
+  BrowserEngine,
   BrowserDownload,
   BrowserDownloadsSnapshot,
   BrowserIntranetGrant,
@@ -47,11 +47,7 @@ import type {
   BrowserTab,
 } from "./types";
 
-const appClient = createAppClient();
-const { client, isWidget, isReady, params } = useHarborDesktop({
-  client: appClient,
-  destroyOnDispose: true,
-});
+const { client, isWidget, isReady, params } = useHarborDesktop();
 const feedback = useAppFeedback(client);
 // 首次状态请求与后续刷新共用 withLoading, 避免留下无人释放的初始计数。
 const appLoading = useAppLoading({ delayMs: 100 });
@@ -68,6 +64,34 @@ const sessions = ref<BrowserSession[]>([]);
 const bookmarks = ref<BrowserBookmark[]>([]);
 const intranetGrants = ref<BrowserIntranetGrant[]>([]);
 const runtimeAvailable = ref(true);
+const engine = ref<BrowserEngine>("native");
+const savingEngine = ref(false);
+const isDesktop = computed(() => activeSession.value?.engine === "selkies");
+
+async function selectEngine(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  await saveEngine(select.value === "selkies" ? "selkies" : "native");
+  select.value = engine.value;
+}
+
+async function saveEngine(value: BrowserEngine): Promise<void> {
+  if (savingEngine.value) return;
+  savingEngine.value = true;
+  try {
+    if (value === "selkies") {
+      const status = await client.sudo.requestElevation(t("engineElevation"));
+      if (!status.elevated) return;
+    }
+    await api.setEngine(value);
+    engine.value = value;
+    await feedback.tip.success(t("engineSaved"));
+  } catch (error) {
+    await feedback.notifyError(error, t("engineFailed"));
+  } finally {
+    savingEngine.value = false;
+  }
+}
+
 const browserBinary = ref<string | null>(null);
 const xvfbAvailable = ref(true);
 
@@ -323,6 +347,7 @@ async function refreshState(notifySuccess = false): Promise<void> {
       sessions.value = snapshot.sessions;
       bookmarks.value = snapshot.bookmarks;
       intranetGrants.value = snapshot.intranetGrants;
+      engine.value = snapshot.engine ?? "native";
       runtimeAvailable.value = snapshot.runtimeAvailable;
       browserBinary.value = snapshot.browserBinary;
       xvfbAvailable.value = snapshot.xvfbAvailable;
@@ -1030,7 +1055,7 @@ onBeforeUnmount(() => {
           </select>
 
           <div
-            v-if="activeSession"
+            v-if="activeSession && !isDesktop"
             ref="tabStrip"
             class="tab-strip"
             @wheel="scrollTabs"
@@ -1067,8 +1092,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
+          <span v-if="isDesktop" class="security-card__status">{{ t("selkiesEngine") }}</span>
           <button
-            v-if="activeSession && !scoutActive"
+            v-if="activeSession && !scoutActive && !isDesktop"
             type="button"
             class="icon-btn"
             :aria-label="t('newTab')"
@@ -1080,7 +1106,7 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-if="activeSession">
-          <div class="omnibox-nav-group">
+          <div v-if="!isDesktop" class="omnibox-nav-group">
             <button
               type="button"
               class="icon-btn"
@@ -1112,7 +1138,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <form class="omnibox-form" @submit.prevent="submitOmnibox">
+          <form v-if="!isDesktop" class="omnibox-form" @submit.prevent="submitOmnibox">
             <span
               class="compact-security"
               role="img"
@@ -1466,6 +1492,29 @@ onBeforeUnmount(() => {
       />
       <!-- SECTION 2: Profiles & Proxy -->
       <div v-else-if="activeSection === 'profiles'" ref="workspace" class="section-page">
+        <div class="security-card">
+          <label for="browser-engine" class="security-card__title">{{ t("engineLabel") }}</label>
+          <select
+            class="fluent-select"
+            id="browser-engine"
+            :disabled="savingEngine"
+            :value="engine"
+            @change="selectEngine"
+          >
+            <option value="native">{{ t("nativeEngine") }}</option>
+            <option value="selkies">{{ t("selkiesEngine") }}</option>
+          </select>
+          <small>{{ t("engineHint") }}</small>
+          <button
+            v-if="engine === 'selkies'"
+            type="button"
+            class="button"
+            :disabled="savingEngine"
+            @click="saveEngine('selkies')"
+          >
+            {{ t("engineReauthorize") }}
+          </button>
+        </div>
         <div class="security-cards-grid">
           <article class="security-card">
             <div class="security-card__top">

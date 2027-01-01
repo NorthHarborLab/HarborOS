@@ -74,7 +74,7 @@ internal static class BrowserEndpoints
         .FirstOrDefault(lang => lang is "zh" or "en") == "en";
 
     /// <summary>
-    /// 绑定桌面客户端声明的 REST 与同屏端点, 仅签发内网授权需要短时提权
+    /// 绑定桌面客户端声明的 REST 与同屏端点, 签发内网授权与配置容器引擎需要短时提权
     /// </summary>
     /// <param name="app">启用 SDK 网关与源生成路由的宿主</param>
     /// <param name="sessions">按账号和会话编号查找活动单元的管理器</param>
@@ -107,6 +107,14 @@ internal static class BrowserEndpoints
 
         app.MapGet("/state", (HttpContext ctx, CancellationToken ct) =>
             sessions.GetStateAsync(ctx.GetHarborCaller(), English(ctx), ct));
+        app.MapPost("/engine", (HttpContext ctx, EnginePreference body, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
+            {
+                throw new BrowserApiException(403, "access_denied", "仅允许前台用户操作", "Foreground users only");
+            }
+            return sessions.ConfigureEngineAsync(ctx.GetHarborCaller(), body, ct);
+        });
         app.MapPost("/profiles", (HttpContext ctx, BrowserCreateProfileRequest body, CancellationToken ct) =>
             store.CreateProfileAsync(ctx.GetHarborCaller().AccountId, body, ct));
         app.MapDelete("/profiles/{id}", (HttpContext ctx, string id, CancellationToken ct) =>

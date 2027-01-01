@@ -518,3 +518,25 @@ it("sends the latest settled size once and cancels a resize on session switch", 
     vi.useRealTimers();
   }
 });
+
+it("draws Selkies desktop stripes at their own rows and never sends CDP viewport overrides", async () => {
+  const socket = new FakeWebSocket("ws://test");
+  const draw = vi.fn();
+  const controller = createViewportSessionController({
+    createStreamTicket: async () => ({ wsUrl: socket.url, directUrl: "" }),
+    getSession: () => ({ ...makeSession(), engine: "selkies" }),
+    getStageBounds: () => ({ left: 0, top: 0, width: 960, height: 640 }),
+    webSocketFactory: () => socket,
+    createImageBitmapFn: async () => ({ width: 960, height: 64, close: vi.fn() }),
+    callbacks: { onStripe: draw },
+  });
+  await controller.connect("sess-1");
+  socket.open();
+  socket.receiveBinary(new Uint8Array([3, 0, 0, 1, 0, 0, 255, 216]));
+  socket.receiveBinary(new Uint8Array([3, 0, 0, 1, 1, 64, 255, 216]));
+  socket.receiveBinary(new Uint8Array([3, 0, 0, 1, 255, 64, 255, 216]));
+  await vi.waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+  expect(draw.mock.calls.map((call) => call[1])).toEqual([0, 320]);
+  expect(socket.sent).toEqual([]);
+  controller.dispose();
+});

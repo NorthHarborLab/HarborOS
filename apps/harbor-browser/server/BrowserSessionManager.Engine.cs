@@ -1,0 +1,73 @@
+using Harbor.AppSdk;
+
+namespace Harbor.Browser.Server;
+
+/// <summary>
+/// 对同一账号的配置与普通会话启动执行同一套授权规则
+/// </summary>
+internal sealed partial class BrowserSessionManager
+{
+    /// <summary>
+    /// 仅接受前台配置请求, 授权与撤销和启动互斥, 不持久化提权凭据
+    /// </summary>
+    /// <param name="caller">内核校验的前台身份</param>
+    /// <param name="preference">仅含引擎选择的配置</param>
+    /// <param name="ct">配置取消信号</param>
+    /// <returns>已保存的引擎选择</returns>
+    public async Task<EnginePreference> ConfigureEngineAsync(
+        HarborCallerIdentity caller, EnginePreference preference, CancellationToken ct)
+    {
+        if (preference.Engine is not ("native" or "selkies"))
+        {
+            throw new BrowserApiException(400, "invalid_engine", "不支持的浏览器引擎", "Unsupported browser engine");
+        }
+        var enable = preference.Engine == "selkies";
+        if (enable && !caller.SudoActive)
+        {
+            throw new BrowserApiException(403, "sudo_elevation_required",
+                "授权当前账号使用容器桌面需要短时提权", "Temporary elevation is required to authorize container desktops");
+        }
+
+        await _lifecycle.WaitAsync(ct);
+        try
+        {
+            var scoped = _sdk.WithCallerTrace(caller.TraceId);
+            var spec = enable ? (await _selkies.ResolveAsync(scoped, ct)).Fingerprint(caller.AccountId) : null;
+            var action = enable ? "browser.authorize" : "browser.revoke";
+            await scoped.WriteAuditAsync(new("host.docker", action, $"account:{caller.AccountId}",
+                Detail: spec ?? "native"), ct);
+            await _store.SetEngineAsync(caller.AccountId, spec, ct);
+            return preference;
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    /// <summary>
+    /// 在生命周期锁内为桌面或主脑新会话复核配置, 拒绝无授权或规格已改变的容器
+    /// </summary>
+    /// <param name="account">已验证的会话仓所有者</param>
+    /// <param name="scoped">绑定本次请求的内核客户端</param>
+    /// <param name="ct">查询取消信号</param>
+    /// <returns>当前获批的规格, 选择系统沙箱时为空</returns>
+    private async Task<SelkiesContainer.Template?> ApprovedTemplateAsync(
+        long account, IHarborKernelSdkClient scoped, CancellationToken ct)
+    {
+        var setting = await _store.GetEngineAsync(account, ct);
+        if (setting.Engine == "native")
+        {
+            return null;
+        }
+        var template = await _selkies.ResolveAsync(scoped, ct);
+        if (setting.ApprovedSpec != template.Fingerprint(account))
+        {
+            await scoped.WriteAuditAsync(new("host.docker", "browser.start", $"account:{account}", "denied"), ct);
+            throw new BrowserApiException(409, "selkies_approval_required",
+                "请在会话仓与代理中重新授权 Docker + Selkies",
+                "Reauthorize Docker + Selkies in Profiles & Proxy");
+        }
+        return template;
+    }
+}

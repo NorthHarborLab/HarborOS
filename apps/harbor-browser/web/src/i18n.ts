@@ -512,9 +512,30 @@ export const BROWSER_MESSAGES = {
     "en-US":
       "Strictly bound to your Harbor account, blocked from background delegation, and sealed with AES-256-GCM at rest.",
   },
+  nativeEngine: { "zh-CN": "系统沙箱（默认）", "en-US": "System sandbox (default)" },
+  selkiesEngine: { "zh-CN": "Docker + Selkies", "en-US": "Docker + Selkies" },
+  engineLabel: { "zh-CN": "新会话的浏览器引擎", "en-US": "Browser engine for new sessions" },
+  engineElevation: {
+    "zh-CN":
+      "允许本账号的桌面和主脑使用当前 Docker 镜像与固定规格新建 Chrome 会话，切回系统沙箱可撤销。",
+    "en-US":
+      "Allow this account and Mind to start Chrome sessions with the current Docker image and fixed settings. Switch to the system sandbox to revoke.",
+  },
+  engineReauthorize: {
+    "zh-CN": "重新授权 Docker + Selkies",
+    "en-US": "Reauthorize Docker + Selkies",
+  },
+  engineHint: {
+    "zh-CN":
+      "桌面和主脑新建会话时使用此引擎。Docker + Selkies 在配置时授权一次，镜像或隔离规格变更后需重新授权。切回系统沙箱可撤销授权。已有会话不受影响，探索舱始终使用系统沙箱。",
+    "en-US":
+      "New desktop and Mind sessions use this engine. Authorize Docker + Selkies once, then reauthorize if the image or isolation settings change. Switch back to revoke access. Existing sessions stay open. Scout always uses the system sandbox.",
+  },
+  engineSaved: { "zh-CN": "已保存新会话的引擎设置", "en-US": "Engine saved for new sessions" },
+  engineFailed: { "zh-CN": "无法保存浏览器引擎设置", "en-US": "Could not save browser engine" },
   runtimeStatusTitle: {
-    "zh-CN": "隔离执行环境状态",
-    "en-US": "Sandbox Runtime Status",
+    "zh-CN": "系统沙箱状态",
+    "en-US": "System sandbox status",
   },
   runtimeReadyBadge: {
     "zh-CN": "原生沙箱可用",

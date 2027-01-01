@@ -68,6 +68,10 @@ internal sealed partial class BrowserSessionManager
             {
                 throw ScoutReader.Invalid();
             }
+            if (session.Cdp is CdpPipeClient pipe && await pipe.SyncDesktopTargetAsync(ct))
+            {
+                session.Snapshot = null;
+            }
             await session.Cdp.NavigateAsync(ValidateUrl(request.Url, request.Url?.Trim() == "about:blank"), ct);
             return session.Update();
         }, ct);
@@ -85,6 +89,10 @@ internal sealed partial class BrowserSessionManager
         RunAsync(Find(caller, id), async session =>
         {
             var cdp = session.Cdp;
+            if (cdp is CdpPipeClient pipe && await pipe.SyncDesktopTargetAsync(ct))
+            {
+                session.Snapshot = null;
+            }
             switch (request.Action)
             {
                 case "back":

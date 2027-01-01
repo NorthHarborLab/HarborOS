@@ -44,7 +44,10 @@ export interface BrowserTab {
   active: boolean;
 }
 
+export type BrowserEngine = "native" | "selkies";
+
 export interface BrowserSession {
+  engine?: BrowserEngine;
   id: string;
   profileId: string;
   profileName: string;
@@ -103,6 +106,7 @@ export interface BrowserDownloadsSnapshot {
 }
 
 export interface BrowserStateSnapshot {
+  engine?: BrowserEngine;
   profiles: BrowserProfile[];
   sessions: BrowserSession[];
   bookmarks: BrowserBookmark[];
@@ -240,6 +244,7 @@ export interface BrowserViewportStreamMessage {
 }
 
 export type BrowserStreamClientMessage =
+  | { type: "desktop-video"; text: "jpeg" | "h264" }
   | BrowserMouseStreamMessage
   | BrowserKeyStreamMessage
   | BrowserImeStreamMessage

@@ -2,6 +2,7 @@ import type { ScoutCommand, ScoutState } from "./scout";
 import type { DesktopAppBackend } from "@harbor/desktop-sdk";
 import type {
   BrowserBookmark,
+  BrowserEngine,
   BrowserDownload,
   BrowserDownloadStatus,
   BrowserDownloadsSnapshot,
@@ -111,6 +112,7 @@ export function normalizeSession(raw: unknown): BrowserSession | null {
 
   return {
     id,
+    engine: record.engine === "selkies" ? "selkies" : "native",
     profileId: asString(record.profileId),
     profileName: asString(record.profileName),
     profileKind,
@@ -274,6 +276,7 @@ export function normalizeBrowserState(raw: unknown): BrowserStateSnapshot {
     sessions,
     bookmarks,
     intranetGrants,
+    engine: record?.engine === "selkies" ? "selkies" : "native",
     runtimeAvailable: asBoolean(record?.runtimeAvailable, true),
     browserBinary: asNullableString(record?.browserBinary),
     xvfbAvailable: asBoolean(record?.xvfbAvailable, true),
@@ -286,6 +289,7 @@ export type BrowserBackendTransport = Pick<
 >;
 
 export interface BrowserApiClient {
+  setEngine(engine: BrowserEngine): Promise<void>;
   getState(): Promise<BrowserStateSnapshot>;
   scout(command?: ScoutCommand): Promise<ScoutState>;
   shareToScout(command: Extract<ScoutCommand, { action: "share" }>): Promise<void>;
@@ -322,6 +326,9 @@ export function createBrowserApi(backend: BrowserBackendTransport): BrowserApiCl
         ? await backend.postJson<ScoutState>("/scout", command)
         : await backend.getJson<ScoutState>("/scout");
       return { journal: result.journal, session: normalizeSession(result.session) };
+    },
+    async setEngine(engine) {
+      await backend.postJson("/engine", { engine });
     },
     async getState() {
       const raw = await backend.getJson<unknown>("/state");

@@ -54,6 +54,7 @@ public sealed class BrowserApiException : Exception
 /// <param name="RuntimeAvailable">宿主机是否同时具备可用浏览器与虚拟屏幕环境</param>
 /// <param name="BrowserBinary">探测到的宿主机 Chromium 或 Chrome 可执行路径</param>
 /// <param name="XvfbAvailable">宿主机是否安装可用 Xvfb 虚拟显示服务</param>
+/// <param name="Engine">账号为后续普通会话选择的引擎</param>
 public sealed record BrowserStateDto(
     IReadOnlyList<BrowserProfileDto> Profiles,
     IReadOnlyList<BrowserSessionDto> Sessions,
@@ -61,7 +62,14 @@ public sealed record BrowserStateDto(
     IReadOnlyList<BrowserIntranetGrantDto> IntranetGrants,
     bool RuntimeAvailable,
     string? BrowserBinary,
-    bool XvfbAvailable);
+    bool XvfbAvailable,
+    string Engine = "native");
+
+/// <summary>
+/// 仅用于桌面配置的账号引擎偏好
+/// </summary>
+/// <param name="Engine">系统沙箱 native 或容器桌面 selkies</param>
+public sealed record EnginePreference(string Engine);
 
 /// <summary>
 /// 描述单个浏览器会话仓的元数据与加密封存状态
@@ -126,6 +134,7 @@ public sealed record BrowserTabDto(
 /// <param name="ViewportHeight">虚拟视口像素高度</param>
 /// <param name="CreatedAt">会话启动 UTC ISO-8601 时间文本</param>
 /// <param name="LastActiveAt">最后活跃 UTC ISO-8601 时间文本</param>
+/// <param name="Engine">启动时固定的实际引擎, 不随账号偏好变动</param>
 public sealed record BrowserSessionDto(
     string Id,
     string ProfileId,
@@ -145,7 +154,8 @@ public sealed record BrowserSessionDto(
     int ViewportWidth,
     int ViewportHeight,
     string CreatedAt,
-    string LastActiveAt);
+    string LastActiveAt,
+    string Engine = "native");
 
 /// <summary>
 /// 描述启动新浏览器隔离会话的请求载荷
@@ -612,6 +622,7 @@ public sealed record IsolatedUnitStatusResponse(
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
+[JsonSerializable(typeof(EnginePreference))]
 [JsonSerializable(typeof(BrowserStateDto))]
 [JsonSerializable(typeof(BrowserProfileDto))]
 [JsonSerializable(typeof(IReadOnlyList<BrowserProfileDto>))]

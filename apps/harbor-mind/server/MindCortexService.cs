@@ -374,11 +374,14 @@ internal sealed partial class MindCortexService
         }
 
         // 记忆指令先走本地路径, 不把指令交给跨应用工具或对话引擎。
-        var policy = ClassifyMemory(userText);
-        var explicitMemoryReply = resume ? null : await HandleMemoryAsync(
+        var browserCommand = userText.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0] == "/browser";
+        var policy = browserCommand ? "private" : ClassifyMemory(userText);
+        var localReply = browserCommand
+            ? await RunBrowserCommandAsync(userText, traceId, !resume && modality == "text" && refs.Length == 0, prefersEnglish, ct)
+            : resume ? null : await HandleMemoryAsync(
             caller.AccountId, sourceTurn, traceId, project, userText, policy, prefersEnglish, ct).ConfigureAwait(false);
 
-        var cards = resume || explicitMemoryReply is not null ? Array.Empty<MindScreenCardDto>() : await BuildContextualScreenCardsAsync(
+        var cards = resume || localReply is not null ? Array.Empty<MindScreenCardDto>() : await BuildContextualScreenCardsAsync(
             traceId,
             userText,
             refs,
@@ -398,9 +401,9 @@ internal sealed partial class MindCortexService
         int tokenCount = 0;
         string costDecimal = "0";
 
-        if (explicitMemoryReply is not null)
+        if (localReply is not null)
         {
-            replyText = explicitMemoryReply;
+            replyText = localReply;
             actualCoreUsed = "offline";
             if (onFrame is not null)
             {
@@ -477,9 +480,9 @@ internal sealed partial class MindCortexService
             tokenCount,
             costDecimal,
             watch.ElapsedMilliseconds,
-            ct, explicitMemoryReply is not null || refs.Length != 0 ? null :
+            ct, localReply is not null || refs.Length != 0 ? null :
                 (resume ? "resume/" : "turn/") + selectedMode + (actualCoreUsed == "offline" && selectedMode != "offline" ? "/paused" : ""), generation,
-            project, memories.Length == 0 && explicitMemoryReply is null && refs.Length == 0 && policy != "once",
+            project, memories.Length == 0 && localReply is null && refs.Length == 0 && policy != "once",
             sourceTurn, onFrame is null && actualCoreUsed.StartsWith("api:", StringComparison.Ordinal),
             pulse.CliVersions?.FirstOrDefault(v => actualCoreUsed.StartsWith("cli-cleanroom:", StringComparison.Ordinal) &&
                 v.StartsWith(actualCoreUsed[14..] + " ", StringComparison.Ordinal))).ConfigureAwait(false);

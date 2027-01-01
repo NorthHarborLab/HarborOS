@@ -1,3 +1,4 @@
+import { SelkiesVideo } from "./selkiesVideo";
 import { VideoReceiver, type VideoCommand } from "./videoReceiver";
 import type {
   BrowserMouseButton,
@@ -74,6 +75,8 @@ export interface ViewportControllerCallbacks {
   onStreamError?: (payload: { code: string; message: string }) => void;
   onAutoTakeover?: () => void;
   onFrameReady?: (source: ImageBitmapCloseable | FallbackImageLike) => void;
+  onDesktopVideo?: (frame: VideoFrame) => void;
+  onStripe?: (source: ImageBitmapCloseable | FallbackImageLike, y: number) => void;
   onFrameCleared?: () => void;
 }
 
@@ -161,6 +164,31 @@ export function createViewportSessionController(
   let connectionState: "connecting" | "connected" | "disconnected" = "disconnected";
   type FrameSource = Uint8Array<ArrayBuffer> | Blob;
   let decoding = 0;
+  // An update replaces only an older pending stripe at the same row.
+  const stripes = new Map<number, Uint8Array<ArrayBuffer>>();
+  let painting = false;
+  let desktopVideo: SelkiesVideo | undefined;
+  async function paintDesktop(data: Uint8Array<ArrayBuffer>, generation: number): Promise<void> {
+    if (data[0] === 4) {
+      desktopVideo?.receive(data);
+      return;
+    }
+    if (data.length < 8 || data[0] !== 3 || desktopVideo?.playing) return;
+    const y = new DataView(data.buffer, data.byteOffset).getUint16(4);
+    if (y >= deps.getSession().viewportHeight) return;
+    stripes.set(y, data.subarray(6));
+    if (painting) return;
+    painting = true;
+    try {
+      while (stripes.size && generation === connectGeneration) {
+        const [row, stripe] = stripes.entries().next().value!;
+        stripes.delete(row);
+        await renderBinaryFrame(stripe, generation, ++nextFrameId, row);
+      }
+    } finally {
+      if (generation === connectGeneration) painting = false;
+    }
+  }
   let waitingFrame: FrameSource | null = null;
   let nextFrameId = 0;
   let renderedFrameId = 0;
@@ -253,8 +281,13 @@ export function createViewportSessionController(
     source: FrameSource,
     expectedGen: number,
     frameId: number,
+    row?: number,
   ): Promise<void> {
-    const stale = () => disposed || expectedGen !== connectGeneration || frameId <= renderedFrameId;
+    const stale = () =>
+      (row !== undefined && desktopVideo?.playing) ||
+      disposed ||
+      expectedGen !== connectGeneration ||
+      frameId <= renderedFrameId;
     const blob =
       source instanceof Blob ? source : new Blob([source], { type: detectImageMimeType(source) });
     if (bitmapFn) {
@@ -267,7 +300,8 @@ export function createViewportSessionController(
         currentBitmap?.close();
         renderedFrameId = frameId;
         currentBitmap = nextBitmap;
-        callbacks.onFrameReady?.(nextBitmap);
+        if (row !== undefined) callbacks.onStripe?.(nextBitmap, row);
+        else callbacks.onFrameReady?.(nextBitmap);
         return;
       } catch {
         // Fall back to ObjectURL + Image below.
@@ -288,7 +322,8 @@ export function createViewportSessionController(
           renderedFrameId = frameId;
           currentBitmap?.close();
           currentBitmap = null;
-          callbacks.onFrameReady?.(img);
+          if (row !== undefined) callbacks.onStripe?.(img, row);
+          else callbacks.onFrameReady?.(img);
         }
       } finally {
         if (activeObjectUrls.delete(objectUrl)) {
@@ -303,6 +338,7 @@ export function createViewportSessionController(
 
   function syncViewport(width: number, height: number): void {
     if (!activeSocket || activeSocket.readyState !== 1 || width <= 0 || height <= 0) return;
+    if (deps.getSession().engine === "selkies") return;
     const viewport = buildViewportStreamMessage(width, height);
     if (sentViewport?.width === viewport.width && sentViewport.height === viewport.height) return;
     send(viewport);
@@ -321,6 +357,10 @@ export function createViewportSessionController(
     clearTimeout(resizeTimer);
     sentViewport = undefined;
     connectGeneration += 1;
+    desktopVideo?.close();
+    desktopVideo = undefined;
+    stripes.clear();
+    painting = false;
     decoding = 0;
     waitingFrame = null;
     callbacks.onLoadingReset?.();
@@ -381,6 +421,13 @@ export function createViewportSessionController(
         }
         releaseLoading();
         setConnectionState("connected");
+        if (deps.getSession().engine === "selkies" && callbacks.onDesktopVideo) {
+          desktopVideo = new SelkiesVideo(
+            (text) => send({ type: "desktop-video", text }),
+            callbacks.onDesktopVideo,
+          );
+          desktopVideo.start();
+        }
         const bounds = deps.getStageBounds();
         if (bounds) syncViewport(bounds.width, bounds.height);
       };
@@ -419,7 +466,11 @@ export function createViewportSessionController(
         }
         const data: unknown = event.data;
         if (data instanceof ArrayBuffer && data.byteLength) {
-          enqueueFrame(new Uint8Array(data));
+          if (deps.getSession().engine === "selkies") {
+            void paintDesktop(new Uint8Array(data), expectedGen);
+          } else {
+            enqueueFrame(new Uint8Array(data));
+          }
         } else if (
           ArrayBuffer.isView(data) &&
           data.byteLength &&
@@ -443,6 +494,7 @@ export function createViewportSessionController(
         }
         releaseLoading();
         video?.stop();
+        desktopVideo?.close();
         activeSocket = null;
         setConnectionState("disconnected");
       };

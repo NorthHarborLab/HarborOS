@@ -31,6 +31,11 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     private readonly ISandboxUnitClient _sandboxClient;
 
     /// <summary>
+    /// 仅负责固定容器规格的读取与实例化
+    /// </summary>
+    private readonly ISelkiesRuntime _selkies;
+
+    /// <summary>
     /// 可选的管道控制器构造器, 输入为单元桥接目录
     /// </summary>
     private readonly Func<string, ICdpSessionController>? _cdpFactory;
@@ -77,6 +82,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <param name="idleTimeout">无观看者时的空闲期限, 默认五分钟</param>
     /// <param name="clock">可选的统一时间源</param>
     /// <param name="scoutHandler">仅由离线测试宿主注入的传输工厂</param>
+    /// <param name="selkies">可选容器运行环境, 默认根据真实宿主类型创建</param>
     public BrowserSessionManager(
         HarborAppRuntime runtime,
         BrowserStore store,
@@ -86,13 +92,14 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         IEgressUpstreamConnector? egressConnector = null,
         TimeSpan? idleTimeout = null,
         Func<DateTimeOffset>? clock = null,
-        Func<HttpMessageHandler>? scoutHandler = null)
+        Func<HttpMessageHandler>? scoutHandler = null, ISelkiesRuntime? selkies = null)
     {
         _scoutHandler = scoutHandler;
         _runtime = runtime;
         _store = store;
         _sdk = sdk;
         _sandboxClient = sandboxClient;
+        _selkies = selkies ?? new SelkiesRuntime(sandboxClient);
         _cdpFactory = cdpFactory;
         _egressConnector = egressConnector;
         _idleTimeout = idleTimeout ?? TimeSpan.FromSeconds(300);
@@ -116,7 +123,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         return new BrowserStateDto(profiles, sessions,
             await _store.ListBookmarksAsync(account, ct), await _store.ListActiveIntranetGrantsAsync(account, ct),
             !_sandboxClient.IsRealKernelSandbox || probe.RuntimeAvailable, probe.BrowserBinary,
-            !_sandboxClient.IsRealKernelSandbox || probe.XvfbAvailable);
+            !_sandboxClient.IsRealKernelSandbox || probe.XvfbAvailable, (await _store.GetEngineAsync(account, ct)).Engine);
     }
 
     /// <summary>
@@ -211,12 +218,20 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
         var scoped = _sdk.WithCallerTrace(caller.TraceId);
         ICdpSessionController? cdp = null;
         EgressProxyServer? proxy = null;
+        var template = scout is null ? await ApprovedTemplateAsync(caller.AccountId, scoped, ct) : null;
+        var desktop = template is not null;
+        var container = desktop ? new SelkiesContainer(_sdk.ProxyDockerAsync, unitId) : null;
+        if (desktop)
+        {
+            width = Math.Clamp(width & ~1, 640, 2560);
+            height = Math.Clamp(height & ~1, 480, 1440);
+        }
         var starting = false;
         try
         {
             var bridge = (await _sandboxClient.PrepareBridgeAsync(unitId, ct)).BridgeHostPath;
             var probe = BrowserRuntimeProbe.Probe();
-            if (_sandboxClient.IsRealKernelSandbox && !probe.RuntimeAvailable)
+            if (!desktop && _sandboxClient.IsRealKernelSandbox && !probe.RuntimeAvailable)
             {
                 throw new BrowserApiException(503, "browser_runtime_unavailable",
                     "宿主机缺少浏览器或 Xvfb 运行环境", "Browser or Xvfb runtime is unavailable");
@@ -257,25 +272,46 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             proxy = new EgressProxyServer(Path.Combine(bridge, "egress-proxy.sock"), caller.AccountId,
                 profile.Id, profile.UpstreamProxyUrl, _store, scoped, _egressConnector, scout);
             proxy.Start();
-            starting = true;
-            await _sandboxClient.StartUnitAsync(new IsolatedUnitStartRequest(
-                unitId, "/bin/bash",
-                ["/sandbox-ro/harbor-browser-sandbox-init.sh", probe.BrowserBinary ?? "/usr/bin/chromium",
-                    width.ToString(CultureInfo.InvariantCulture), height.ToString(CultureInfo.InvariantCulture), url],
-                BridgeSubdir: null, ReadOnlyBindSource: BrowserRuntimeProbe.ResolveReadOnlySandboxAssetsDirectory(),
-                Environment: new Dictionary<string, string>
+            if (template is not null && container is not null)
+            {
+                try
                 {
-                    ["DISPLAY"] = ":99", ["HOME"] = "/tmp/browser-home", ["LANG"] = "C.UTF-8",
-                    ["XDG_RUNTIME_DIR"] = "/tmp/xdg-runtime",
-                },
-                PrivateNetwork: true, AllowInnerUserNamespaceSandbox: true, PrivateShmSizeMb: 256,
-                MemoryHighMb: 640, MemoryMaxMb: 896, CpuQuotaPercent: 250, TasksMax: 256), ct);
+                    await _selkies.StartAsync(container, template, bridge, width, height, ct);
+                }
+                catch
+                {
+                    await scoped.WriteAuditAsync(new("host.docker", "browser.start", unitId, "failed"), CancellationToken.None);
+                    throw;
+                }
+                await scoped.WriteAuditAsync(new("host.docker", "browser.start", unitId), ct);
+            }
+            else
+            {
+                starting = true;
+                await _sandboxClient.StartUnitAsync(new IsolatedUnitStartRequest(
+                    unitId, "/bin/bash",
+                    ["/sandbox-ro/harbor-browser-sandbox-init.sh", probe.BrowserBinary ?? "/usr/bin/chromium",
+                        width.ToString(CultureInfo.InvariantCulture), height.ToString(CultureInfo.InvariantCulture), url],
+                    BridgeSubdir: null, ReadOnlyBindSource: BrowserRuntimeProbe.ResolveReadOnlySandboxAssetsDirectory(),
+                    Environment: new Dictionary<string, string>
+                    {
+                        ["DISPLAY"] = ":99", ["HOME"] = "/tmp/browser-home", ["LANG"] = "C.UTF-8",
+                        ["XDG_RUNTIME_DIR"] = "/tmp/xdg-runtime",
+                    },
+                    PrivateNetwork: true, AllowInnerUserNamespaceSandbox: true, PrivateShmSizeMb: 256,
+                    MemoryHighMb: 640, MemoryMaxMb: 896, CpuQuotaPercent: 250, TasksMax: 256), ct);
+            }
 
             cdp = _cdpFactory?.Invoke(bridge) ?? (_sandboxClient.IsRealKernelSandbox
-                ? new CdpPipeClient(Path.Combine(bridge, "cdp.sock"))
+                ? new CdpPipeClient(Path.Combine(bridge, "cdp.sock"), desktop)
                 : new SimulatedCdpSessionController());
-            var session = new Session(id, unitId, profile, bridge, cdp, proxy, width, height, _clock);
-            await cdp.InitializeAsync(width, height, url, session.PublishFrame, session.PublishTabs, ct);
+            var session = new Session(id, unitId, profile, bridge, cdp, proxy, width, height, _clock, container);
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (desktop)
+            {
+                startup.CancelAfter(TimeSpan.FromSeconds(45));
+            }
+            await cdp.InitializeAsync(width, height, url, session.PublishFrame, session.PublishTabs, startup.Token);
             if (scout is not null)
             {
                 ChangeTakeover(session, true, "Harbor Scout Pod");
@@ -290,15 +326,19 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             return session;
         }
-        catch
+        catch (Exception failure)
         {
             try
             {
-                await StopResourcesAsync(cdp, proxy, starting ? unitId : null);
+                await StopResourcesAsync(cdp, proxy, starting ? unitId : null, container);
             }
             finally
             {
                 await _sandboxClient.DeleteUnitAsync(unitId, CancellationToken.None);
+            }
+            if (desktop && !ct.IsCancellationRequested && failure is not BrowserApiException)
+            {
+                throw SelkiesContainer.Unavailable();
             }
             throw;
         }
@@ -310,8 +350,9 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     /// <param name="cdp">已创建的管道控制器, 可能为空</param>
     /// <param name="proxy">已创建的出站代理, 可能为空</param>
     /// <param name="unitId">已尝试启动的单元编号, 未启动时为空</param>
+    /// <param name="container">可选的会话专属容器, 与系统单元互斥</param>
     /// <returns>保留桥接文件供安全封存的停止任务</returns>
-    private async Task StopResourcesAsync(ICdpSessionController? cdp, EgressProxyServer? proxy, string? unitId)
+    private async Task StopResourcesAsync(ICdpSessionController? cdp, EgressProxyServer? proxy, string? unitId, SelkiesContainer? container)
     {
         try
         {
@@ -331,6 +372,11 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             finally
             {
+                if (container is not null)
+                {
+                    await container.StopAsync();
+                }
+                // 回收 Chrome 以 0600 创建的文件后再封存, 容器模式也使用内核准备的桥接目录
                 if (unitId is not null)
                 {
                     await _sandboxClient.StopUnitAsync(unitId, cleanupBridge: false, CancellationToken.None);
@@ -392,7 +438,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             {
                 await session.Proxy.DisconnectScoutAsync();
                 await session.CloseViewersAsync();
-                await StopResourcesAsync(session.Cdp, session.Proxy, session.UnitId);
+                await StopResourcesAsync(session.Cdp, session.Proxy, session.UnitId, session.Container);
                 if (profile.Kind == "authenticated")
                 {
                     var vault = VaultPath(profile);

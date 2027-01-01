@@ -64,6 +64,7 @@
 - [0057 在 AI 配置中管理本机引擎](0057-ai-settings-management.md)
 - [0058 在 Agent 中分开模型直连和编程助手](0058-agent-api-modes.md)
 - [0059 统一轮次与显式上下文](0059-ai-input-and-turns.md)
+- [0060 Harbor Browser 双运行引擎](0060-browser-selkies.md)
 
 - [0061 在独立浏览器沙箱验证工作区页面](0061-agent-browser-verification.md)
 

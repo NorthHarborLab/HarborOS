@@ -69,6 +69,15 @@ internal sealed class ViewportOutput
     }
 
     /// <summary>
+    /// 保序传递增量桌面分条, 队列满时等待发送端, 避免覆盖尚未绘制的其他区域
+    /// </summary>
+    /// <param name="data">带有纵向偏移的图像条</param>
+    /// <param name="ct">下游断开信号</param>
+    /// <returns>数据入队完成任务</returns>
+    public Task WriteStripeAsync(byte[] data, CancellationToken ct) =>
+        _messages.Writer.WriteAsync(new Packet(WebSocketMessageType.Binary, data), ct).AsTask();
+
+    /// <summary>
     /// 按顺序取出发送时的最新内容, 网络写入期间允许接收下一帧
     /// </summary>
     /// <param name="ct">连接取消信号</param>

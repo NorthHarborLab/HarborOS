@@ -78,6 +78,17 @@ internal sealed partial class BrowserSessionManager
         new(400, "invalid_action", "不支持的主脑浏览器动作", "Unsupported browser automation action");
 
     /// <summary>
+    /// 主脑使用页面坐标, 只有容器中的原生 Chrome 需要额外查询网页区域
+    /// </summary>
+    /// <param name="session">持有操作锁的当前会话</param>
+    /// <param name="ct">度量查询取消令牌</param>
+    /// <returns>当前网页的可见宽高和缩放倍率</returns>
+    private static Task<(int Width, int Height, double Zoom)> PageViewportAsync(Session session, CancellationToken ct) =>
+        session.Container is not null && session.Cdp is CdpPipeClient pipe
+            ? pipe.DesktopViewportAsync(ct)
+            : Task.FromResult((session.State.ViewportWidth, session.State.ViewportHeight, 1d));
+
+    /// <summary>
     /// 按当前标签页的地址与视口清洗新获取的语义树
     /// </summary>
     /// <param name="session">持有控制锁的活动会话</param>
@@ -87,7 +98,8 @@ internal sealed partial class BrowserSessionManager
     {
         var nodes = await session.Cdp.GetRawAxNodesAsync(ct);
         var tabs = session.Cdp.GetTabState();
-        return AxTreeSanitizer.Sanitize(tabs.CurrentUrl, tabs.Title, session.State.ViewportWidth, session.State.ViewportHeight, nodes);
+        var page = await PageViewportAsync(session, ct);
+        return AxTreeSanitizer.Sanitize(tabs.CurrentUrl, tabs.Title, page.Width, page.Height, nodes);
     }
 
     /// <summary>
@@ -104,6 +116,10 @@ internal sealed partial class BrowserSessionManager
         return await RunAsync(target, async session =>
         {
             RequireMindAccess(session);
+            if (session.Cdp is CdpPipeClient pipe && await pipe.SyncDesktopTargetAsync(ct))
+            {
+                session.Snapshot = null;
+            }
             string? image = null;
             string? mime = null;
             SanitizedAxSnapshot? snapshot = null;
@@ -221,8 +237,10 @@ internal sealed partial class BrowserSessionManager
         var x = node.CenterX;
         var y = node.CenterY;
         var cdp = session.Cdp;
+        var page = await PageViewportAsync(session, ct);
+        var top = Math.Max(0, session.State.ViewportHeight - page.Height * page.Zoom);
         session.Broadcast(JsonSerializer.SerializeToUtf8Bytes(
-            new BrowserWsMindCursorEnvelopeDto("mind_cursor", x, y, request.Action),
+            new BrowserWsMindCursorEnvelopeDto("mind_cursor", x * page.Zoom, top + y * page.Zoom, request.Action),
             BrowserJsonContext.Default.BrowserWsMindCursorEnvelopeDto));
         await cdp.DispatchMouseAsync("mouseMoved", x, y, "none", 0, 0, 0, 0, ct);
         if (!await cdp.VerifyHitTargetAsync(x, y, node.BackendNodeId, ct) || cdp.GetTabState().CurrentUrl != url)
@@ -252,6 +270,10 @@ internal sealed partial class BrowserSessionManager
         return RunAsync(target, async session =>
         {
             RequireMindAccess(session);
+            if (session.Cdp is CdpPipeClient pipe && await pipe.SyncDesktopTargetAsync(ct))
+            {
+                session.Snapshot = null;
+            }
             var sdk = _sdk.WithCallerTrace(caller.TraceId);
             var cdp = session.Cdp;
             var url = cdp.GetTabState().CurrentUrl;
@@ -259,8 +281,9 @@ internal sealed partial class BrowserSessionManager
             {
                 case "scroll":
                     var delta = string.Equals(request.Text, "up", StringComparison.OrdinalIgnoreCase) ? -360 : 360;
-                    await cdp.DispatchMouseAsync("mouseWheel", session.State.ViewportWidth / 2.0,
-                        session.State.ViewportHeight / 2.0, "none", 0, 0, delta, 0, ct);
+                    var page = await PageViewportAsync(session, ct);
+                    await cdp.DispatchMouseAsync("mouseWheel", page.Width / 2.0,
+                        page.Height / 2.0, "none", 0, 0, delta, 0, ct);
                     break;
                 case "click":
                 case "type":

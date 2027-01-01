@@ -71,3 +71,33 @@ it("does not negotiate in background or after teardown", async () => {
   vi.advanceTimersByTime(10000);
   expect(sent.map((msg) => msg.type)).toEqual(["rtc-start"]);
 });
+
+it("falls back to JPEG if Selkies H.264 does not present its first frame", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("isSecureContext", true);
+  const close = vi.fn();
+  vi.stubGlobal(
+    "VideoDecoder",
+    class {
+      configure = vi.fn();
+      close = close;
+    },
+  );
+  const { SelkiesVideo } = await import("../selkiesVideo");
+  const request = vi.fn();
+  const stream = new SelkiesVideo(request, vi.fn());
+  stream.start();
+  expect(request).toHaveBeenCalledWith("h264");
+  vi.advanceTimersByTime(5001);
+  expect(close).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenLastCalledWith("jpeg");
+  expect(stream.playing).toBe(false);
+});
+
+it("never requests WebCodecs on a plain HTTP desktop", async () => {
+  vi.stubGlobal("isSecureContext", false);
+  const { SelkiesVideo } = await import("../selkiesVideo");
+  const request = vi.fn();
+  new SelkiesVideo(request, vi.fn()).start();
+  expect(request).not.toHaveBeenCalled();
+});

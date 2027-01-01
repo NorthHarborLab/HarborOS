@@ -50,9 +50,17 @@ try {
   page.setDefaultTimeout(8000);
   const errors = [];
   const calls = [];
+  const launches = [];
+  let elevations = 0;
+  let elevated = false;
+  await page.exposeFunction("elevate", () => {
+    elevations++;
+    elevated = elevations > 1;
+    return { elevated };
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.exposeFunction("bridge", async ({ path, body, method = "GET" }) => {
-    assert.ok(path === "/state" || path === "/scout" || /^\/sessions\/ses_[a-f0-9]+$/.test(path));
+    assert.ok(path === "/state" || path === "/engine" || path === "/sessions" || path === "/scout" || /^\/sessions\/ses_[a-f0-9]+$/.test(path));
     if (path === "/scout" && body) {
       assert.ok(["share", "allow", "open", "collect", "revoke", "forget"].includes(body.action));
       if (body.action === "allow") assert.equal(body.kind, "page");
@@ -66,14 +74,17 @@ try {
         "X-Harbor-Account-Id": "17",
         "X-Harbor-Username": "alice",
         "X-Harbor-Trace-Id": "scout-ui",
+        "X-Harbor-Sudo-Active": elevated ? "1" : "0",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const bodyText = await response.text();
+    if (path === "/engine") elevated = false;
     if (path === "/scout" && body) {
       console.log("scout", body.action, body.kind ?? "-", response.status, Math.round(performance.now() - started), "ms");
     }
-    if (!response.ok) errors.push([path, response.status]);
+    if (path === "/sessions") launches.push([response.status, JSON.parse(bodyText).code]);
+    else if (!response.ok) errors.push([path, response.status]);
     return {
       status: response.status,
       headers: { "content-type": "application/json" },
@@ -115,6 +126,7 @@ try {
       )
         return;
       let result = [];
+      if (m.method === "sudo.requestElevation") result = await window.elevate();
       if (m.method === "ready") result = context;
       if (m.method === "appBackend.request") result = await window.bridge(m.params);
       if (m.method === "appBackend.createStreamTicket")
@@ -135,6 +147,29 @@ try {
       throw error;
     }
   };
+  const settings = f.getByRole("tab", { name: "会话仓与代理" });
+  const engine = f.getByRole("combobox", { name: "新会话的浏览器引擎" });
+  await settings.click();
+  await expect(engine).toHaveValue("native");
+  await engine.selectOption("selkies");
+  await expect(engine).toBeEnabled();
+  await expect(engine).toHaveValue("native");
+  await engine.selectOption("selkies");
+  await expect(engine).toBeEnabled();
+  assert.equal(elevations, 2);
+  await Promise.all([
+    page.waitForEvent("framenavigated", (frame) => frame.url().startsWith("http://browser.test/")),
+    page.locator("iframe").evaluate((frame) => { frame.src = frame.src; }),
+  ]);
+  await settings.click();
+  await expect(engine).toHaveValue("selkies");
+  await click("启动会话");
+  await expect.poll(() => launches).toEqual([[503, "selkies_unavailable"]]);
+  assert.equal(elevated, false);
+  assert.equal(elevations, 2);
+  await click("重新授权 Docker + Selkies");
+  await expect(engine).toBeEnabled();
+  assert.equal(elevations, 3);
   await f.getByRole("tab", { name: "探索舱" }).click();
   await click("主动分享");
   const text = f.locator(".scout textarea");
@@ -178,6 +213,11 @@ try {
   assert.ok(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth));
   await f.getByRole("button", { name: "删除资料" }).first().click();
   await expect(f.locator(".scout article")).toHaveCount(2);
+  await settings.click();
+  await engine.selectOption("native");
+  await expect(engine).toBeEnabled();
+  await expect(engine).toHaveValue("native");
+  assert.equal(elevations, 3);
   assert.deepEqual(calls, [
     "share",
     "share",

@@ -82,6 +82,7 @@ public sealed partial class BrowserEndpointTests : IAsyncLifetime
         builder.AddHarborApp(BrowserJsonContext.Default);
         builder.Services.AddSingleton(new HarborAppRuntime(_root, false, 384, "test"));
         builder.Services.AddSingleton<IHarborKernelSdkClient>(_sdk);
+        builder.Services.AddSingleton<ISelkiesRuntime>(_desktop);
         builder.Services.AddSingleton<Func<DateTimeOffset>>(() => _now);
         builder.Services.AddSingleton<Func<HttpMessageHandler>>(() => new ScoutHandler(this));
         builder.Services.AddSingleton<Func<string, ICdpSessionController>>(_ => _cdp = new SimulatedCdpSessionController());

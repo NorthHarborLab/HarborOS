@@ -12,9 +12,8 @@ vi.mock("@harbor/desktop-sdk", async (original) => {
   const sdk = await original<typeof DesktopSdk>();
   return {
     ...sdk,
-    createAppClient: () => ({ appBackend: { getJson }, on: () => () => undefined }),
-    useHarborDesktop: ({ client }: { client: unknown }) => ({
-      client,
+    useHarborDesktop: () => ({
+      client: { appBackend: { getJson }, on: () => () => undefined },
       isWidget: ref(false),
       isReady: ref(true),
     }),

@@ -298,12 +298,19 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
     private Action? _onStateChanged;
 
     /// <summary>
+    /// 由桌面采集画面时保留浏览器原生布局, 管道仅负责受控页面操作
+    /// </summary>
+    private readonly bool _desktop;
+
+    /// <summary>
     /// 创建绑定指定桥接套接字路径的 CDP 管道控制器
     /// </summary>
     /// <param name="cdpSocketPath">宿主机侧 桥接目录/cdp.sock 绝对路径</param>
-    public CdpPipeClient(string cdpSocketPath)
+    /// <param name="desktop">是否使用外部桌面采集和原生窗口尺寸</param>
+    public CdpPipeClient(string cdpSocketPath, bool desktop = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cdpSocketPath);
+        _desktop = desktop;
         _cdpSocketPath = Path.GetFullPath(cdpSocketPath);
     }
 
@@ -386,7 +393,10 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
         }
 
         await AttachAndActivateTargetAsync(pageTargetId, initialUrl, cancellationToken).ConfigureAwait(false);
-        _sampling = AdaptCaptureAsync(_shutdown.Token);
+        if (!_desktop)
+        {
+            _sampling = AdaptCaptureAsync(_shutdown.Token);
+        }
     }
 
     /// <summary>
@@ -942,7 +952,7 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
             }
 
             // 新建和切换标签页都要结束原有画面流, 避免再次激活时重复启动。
-            if (!string.IsNullOrEmpty(previousSession))
+            if (!_desktop && !string.IsNullOrEmpty(previousSession))
             {
                 try
                 {
@@ -965,18 +975,21 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
                 }
             }
 
-            await SendCommandAsync(
-                    "Emulation.setDeviceMetricsOverride",
-                    new JsonObject
-                    {
-                        ["width"] = _viewportWidth,
-                        ["height"] = _viewportHeight,
-                        ["deviceScaleFactor"] = 1,
-                        ["mobile"] = false,
-                    },
-                    cdpSessionId,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            if (!_desktop)
+            {
+                await SendCommandAsync(
+                        "Emulation.setDeviceMetricsOverride",
+                        new JsonObject
+                        {
+                            ["width"] = _viewportWidth,
+                            ["height"] = _viewportHeight,
+                            ["deviceScaleFactor"] = 1,
+                            ["mobile"] = false,
+                        },
+                        cdpSessionId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             if (!string.IsNullOrWhiteSpace(optionalNavigateUrl) &&
                 !string.Equals(optionalNavigateUrl, "about:blank", StringComparison.OrdinalIgnoreCase))
@@ -990,7 +1003,10 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
             }
 
             await RefreshNavigationHistoryAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
-            await StartScreencastOnSessionAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
+            if (!_desktop)
+            {
+                await StartScreencastOnSessionAsync(cdpSessionId, cancellationToken).ConfigureAwait(false);
+            }
             _onStateChanged?.Invoke();
         }
         finally
@@ -1048,6 +1064,10 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
 
             lock (_stateLock)
             {
+                if (_activeCdpSessionId != cdpSessionId)
+                {
+                    return;
+                }
                 _canGoBack = idx > 0;
                 _canGoForward = idx >= 0 && idx + 1 < count;
                 if (!string.IsNullOrEmpty(_activeTargetId) && _tabs.TryGetValue(_activeTargetId, out var prev))
@@ -1256,7 +1276,8 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        // 容器里的 CDP 套接字会先于 Chrome 就绪, 首个命令需等待浏览器冷启动。
+        timeout.CancelAfter(TimeSpan.FromSeconds(_desktop && method == "Browser.setDownloadBehavior" ? 40 : 15));
         await using var reg = timeout.Token.Register(() =>
         {
             if (_pending.TryRemove(id, out var pendingTcs))
@@ -1457,10 +1478,10 @@ internal sealed partial class CdpPipeClient : ICdpSessionController
     /// <param name="socketPath">cdp.sock 绝对路径</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>已连接的 Unix 域套接字</returns>
-    private static async Task<Socket> ConnectWithRetryAsync(string socketPath, CancellationToken cancellationToken)
+    private async Task<Socket> ConnectWithRetryAsync(string socketPath, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        deadline.CancelAfter(TimeSpan.FromSeconds(_desktop ? 24 : 12));
 
         while (true)
         {
