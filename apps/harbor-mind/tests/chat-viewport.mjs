@@ -50,12 +50,12 @@ async function checkChat(theme, width, reducedMotion) {
   await targets.selectOption({index:1});
   assert.equal(await browserControl.locator(".browser-targets button").count(),4);
   await browserControl.getByRole("button", {name:/读取此页|Read page/}).click();
-  await browserControl.getByText("Harbor · Connect").waitFor({timeout:5000});
+  await browserControl.getByText("MistyBerry · Connect").waitFor({timeout:5000});
   await targets.selectOption({index:2});
   assert.equal(await browserControl.locator("p").count(),0);
   await browserControl.getByRole("button",{name:/向下滚动|Scroll down/}).click();
   await browserControl.getByRole("button",{name:/读取此页|Read page/}).click();
-  await browserControl.getByText("Harbor · Connect").waitFor({timeout:5000});
+  await browserControl.getByText("MistyBerry · Connect").waitFor({timeout:5000});
   const rect = await browserControl.locator(".browser-targets").boundingBox();
   assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= width);
   if (process.env.HARBOR_BROWSER_QA_DIR)

@@ -30,7 +30,7 @@ export function createMindPreviewBackend() {
 
   const overview: MindOverviewResponse = {
     accountId: 1,
-    username: "harbor",
+    username: "demo",
     persona: {
       brainCoreMode: "hybrid",
       apiModelName: null,
@@ -190,7 +190,7 @@ export function createMindPreviewBackend() {
       }
       if (method === "POST" && path === "/browser/action") {
         const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
-        return {status:200, headers:{}, bodyText:JSON.stringify({...body, text:"Harbor · Connect"})};
+        return {status:200, headers:{}, bodyText:JSON.stringify({...body, text:"MistyBerry · Connect"})};
       }
       if (method === "GET" && path === "/operations") {
         return {

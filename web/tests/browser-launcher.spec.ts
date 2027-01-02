@@ -196,7 +196,7 @@ for (const engine of ["selkies", "native"]) {
           }
           return json(route, session);
         case "/engine/image":
-          return json(route, { image: "harbor-browser-selkies:0.2.3", ready: true });
+          return json(route, { image: "mistyberry-browser-selkies:0.2.5", ready: true });
         case "/_stream-ticket":
           return json(route, { ticket: "test", expiresAtMs: Date.now() + 60000 });
         default:

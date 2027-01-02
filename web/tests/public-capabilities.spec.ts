@@ -81,5 +81,5 @@ test("about desktop layout displays the existing desktop logo", async ({ page })
   const logo = about.getByRole("img", { name: "MistyBerry Desktop Logo", exact: true });
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("src", "/login-assets/mistyberry-mark.png");
-  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(512);
+  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(640);
 });

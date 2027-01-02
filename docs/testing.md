@@ -838,8 +838,8 @@ export HARBOR_TEST_WEB_SERVER_COMMAND="pnpm run dev"
 | 授权与冲突 | 撤销编辑授权后保存被拒绝。过期版本、重复提交或预览后修改文件均不得覆盖原内容。 |
 | 回退 | 恢复纯前端包后入口仍能打开，已同步的主目录文件保持不变。 |
 
-以下为无网测试账号的界面对照。旧入口中的引擎详情仍可通过「引擎管理 → 配置引擎」访问。新版本可在确认前同时查看两个平台的文件变化。
+以下为当前 AI 配置 1.4.1 的模拟账号界面。引擎详情可通过「引擎管理 → 配置引擎」访问，跨平台同步可在确认前同时查看两个平台的文件变化。旧版本截图保留在 Git 历史中。
 
-| 1.1.4 本机 CLI 引擎 | 1.2.0 跨平台同步 |
+| 本机 CLI 引擎 | 跨平台同步 |
 | --- | --- |
-| ![升级前的引擎列表和账号级扩展](screenshots/ai-settings-legacy.png) | ![升级后的跨平台同步预览](screenshots/ai-settings-sync.png) |
+| ![引擎列表和账号级扩展](screenshots/ai-settings-engines.png) | ![跨平台同步预览](screenshots/ai-settings-sync.png) |

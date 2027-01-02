@@ -134,3 +134,16 @@ test("AI 配置最小窗口在预览过期后保留清单并可重新审核", as
   await expect(frame.getByTestId("selected-cli-pane")).toBeVisible();
   expect(await page.pageErrors()).toEqual([]);
 });
+
+test("capture MistyBerry AI configuration screenshots", async ({ page }, info) => {
+  test.skip(!process.env.MISTYBERRY_BRAND_SCREENSHOTS);
+  const { frame } = await setup(page);
+  await frame.getByRole("tab", { name: "引擎管理" }).click();
+  await expect(frame.getByTestId("engine-codex")).toBeVisible();
+  await page.screenshot({ animations: "disabled", path: info.outputPath("ai-settings-engines.png") });
+  await frame.getByRole("tab", { name: "跨平台同步" }).click();
+  await expect(frame.getByText(/old-server/).filter({ visible: true })).toBeVisible();
+  await frame.getByRole("button", { name: "应用同步" }).click();
+  await expect(frame.getByRole("dialog")).toBeVisible();
+  await page.screenshot({ animations: "disabled", path: info.outputPath("ai-settings-sync.png") });
+});
