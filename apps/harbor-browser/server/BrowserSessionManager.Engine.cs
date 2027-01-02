@@ -11,7 +11,7 @@ internal sealed partial class BrowserSessionManager
     /// 仅接受前台配置请求, 授权与撤销和启动互斥, 不持久化提权凭据
     /// </summary>
     /// <param name="caller">内核校验的前台身份</param>
-    /// <param name="preference">仅含引擎选择的配置</param>
+    /// <param name="preference">引擎选择及可选的桌面规格</param>
     /// <param name="ct">配置取消信号</param>
     /// <param name="expected">刚通过验收的镜像编号, 直接授权已有镜像时为空</param>
     /// <returns>已保存的引擎选择</returns>
@@ -38,7 +38,10 @@ internal sealed partial class BrowserSessionManager
                 throw new BrowserApiException(409, "selkies_preference_changed",
                     "构建期间已更改引擎设置，保留最新选择", "Engine settings changed during the build. Your latest choice was kept");
             }
-            var template = enable ? await _selkies.ResolveAsync(scoped, ct) : null;
+            var options = enable
+                ? (preference.Desktop ?? (await _store.GetEngineAsync(caller.AccountId, ct)).Desktop ?? new DesktopOptions()).Validate()
+                : null;
+            var template = options is null ? null : (await _selkies.ResolveAsync(scoped, ct)).Configure(options);
             if (expected is not null && template?.Matches(expected) != true)
             {
                 throw new BrowserApiException(409, "selkies_image_changed",
@@ -48,12 +51,12 @@ internal sealed partial class BrowserSessionManager
             var action = enable ? "browser.authorize" : "browser.revoke";
             await scoped.WriteAuditAsync(new("host.docker", action, $"account:{caller.AccountId}",
                 Detail: spec ?? "native"), ct);
-            await _store.SetEngineAsync(caller.AccountId, spec, ct);
+            await _store.SetEngineAsync(caller.AccountId, spec, options, ct);
             if (expected is null)
             {
                 Interlocked.CompareExchange(ref _buildingAccount, -1, caller.AccountId);
             }
-            return preference;
+            return new EnginePreference(preference.Engine, options);
         }
         finally
         {
@@ -76,7 +79,7 @@ internal sealed partial class BrowserSessionManager
         {
             return null;
         }
-        var template = await _selkies.ResolveAsync(scoped, ct);
+        var template = (await _selkies.ResolveAsync(scoped, ct)).Configure(setting.Desktop ?? new DesktopOptions());
         if (setting.ApprovedSpec != template.Fingerprint(account))
         {
             await scoped.WriteAuditAsync(new("host.docker", "browser.start", $"account:{account}", "denied"), ct);

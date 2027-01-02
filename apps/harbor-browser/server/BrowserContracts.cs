@@ -54,6 +54,7 @@ public sealed class BrowserApiException : Exception
 /// <param name="BrowserBinary">探测到的宿主机 Chromium 或 Chrome 可执行路径</param>
 /// <param name="XvfbAvailable">宿主机是否安装可用 Xvfb 虚拟显示服务</param>
 /// <param name="Engine">账号为后续普通会话选择的引擎</param>
+/// <param name="Desktop">当前账号下次启动容器使用的桌面配置</param>
 public sealed record BrowserStateDto(
     IReadOnlyList<BrowserProfileDto> Profiles,
     IReadOnlyList<BrowserSessionDto> Sessions,
@@ -61,13 +62,14 @@ public sealed record BrowserStateDto(
     bool RuntimeAvailable,
     string? BrowserBinary,
     bool XvfbAvailable,
-    string Engine = "native");
+    string Engine = "native", DesktopOptions? Desktop = null);
 
 /// <summary>
 /// 仅用于桌面配置的账号引擎偏好
 /// </summary>
 /// <param name="Engine">系统沙箱 native 或容器桌面 selkies</param>
-public sealed record EnginePreference(string Engine);
+/// <param name="Desktop">可选的受限桌面规格, 省略时沿用已有配置</param>
+public sealed record EnginePreference(string Engine, DesktopOptions? Desktop = null);
 
 /// <summary>
 /// 前台设置页可见的本机镜像状态
@@ -85,13 +87,14 @@ public sealed record DesktopImageState(string Image, bool Ready);
 /// <param name="UpstreamProxyUrl">可选串联上游洁净出口代理地址 (http:// 或 socks5://)</param>
 /// <param name="Sealed">已登录个人仓是否已在磁盘生成 AES-GCM 加密封存归档</param>
 /// <param name="CreatedAt">创建 UTC ISO-8601 时间文本</param>
+/// <param name="PersonalDefault">是否为手动浏览专属默认仓</param>
 public sealed record BrowserProfileDto(
     string Id,
     string Name,
     string Kind,
     string? UpstreamProxyUrl,
     bool Sealed,
-    string CreatedAt);
+    string CreatedAt, bool PersonalDefault = false);
 
 /// <summary>
 /// 描述新建浏览器会话仓的请求载荷
@@ -614,6 +617,9 @@ public sealed record IsolatedUnitStatusResponse(
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
+[JsonSerializable(typeof(SessionDiagnostics))]
+[JsonSerializable(typeof(DesktopProbe))]
+[JsonSerializable(typeof(DesktopOptions))]
 [JsonSerializable(typeof(EnginePreference))]
 [JsonSerializable(typeof(DesktopImageState))]
 [JsonSerializable(typeof(BrowserStateDto))]
@@ -654,6 +660,8 @@ public sealed record IsolatedUnitStatusResponse(
 [JsonSerializable(typeof(McpObserveRequestDto))]
 [JsonSerializable(typeof(McpObserveNodeRefDto))]
 [JsonSerializable(typeof(IReadOnlyList<McpObserveNodeRefDto>))]
+[JsonSerializable(typeof(ConnectTarget[]))]
+[JsonSerializable(typeof(ConnectMessage))]
 [JsonSerializable(typeof(McpObserveResponseDto))]
 [JsonSerializable(typeof(McpInteractRequestDto))]
 [JsonSerializable(typeof(McpInteractResponseDto))]

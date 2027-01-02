@@ -12,6 +12,26 @@ namespace Harbor.Browser.Tests;
 public sealed class SelkiesTests
 {
     /// <summary>
+    /// 额外扩展必须明确授权, 两种模式仅增加固定只读策略挂载且不能沿用旧批准
+    /// </summary>
+    [Fact]
+    public void ChromeWebStoreRequiresNewApprovalAndImmutablePolicy()
+    {
+        var locked = new SelkiesContainer.Template("image", "[]", "/signed/bridge", "hash", "/signed/portal");
+        var allowed = locked.Configure(new DesktopOptions(WebStore: true));
+        Assert.NotEqual(locked.Fingerprint(1), allowed.Fingerprint(1));
+        foreach (var personal in new[] { true, false })
+        {
+            Assert.DoesNotContain("chrome-web-store.json", locked.BuildBody("test", 1280, 800, personal));
+            var spec = JsonNode.Parse(allowed.BuildBody("test", 1280, 800, personal))!;
+            var policy = spec["HostConfig"]!["Mounts"]!.AsArray().Single(x =>
+                x!["Target"]!.ToString() == "/etc/opt/chrome/policies/managed/harbor-extras.json");
+            Assert.True(policy!["ReadOnly"]!.GetValue<bool>());
+            Assert.Equal("/signed/chrome-web-store.json", policy["Source"]!.ToString());
+        }
+    }
+
+    /// <summary>
     /// 仅由本机桌面联测脚本提供真实屏幕, 普通单测明确报告跳过
     /// </summary>
     private sealed class DesktopFactAttribute : FactAttribute
@@ -276,6 +296,93 @@ public sealed class SelkiesTests
     }
 
     /// <summary>
+    /// 检查区域和资源上限进入两种容器的授权摘要, 采样请求只读取本次创建的完整编号
+    /// </summary>
+    /// <returns>验证受限模板和采样容错的任务</returns>
+    [Fact]
+    public async Task DesktopLimitsAndPrivateSamples()
+    {
+        var template = new SelkiesContainer.Template("id", "[]");
+        var configured = template.Configure(new DesktopOptions("en-US", "UTC", 6000, 8192, 2048));
+        Assert.NotEqual(template.Fingerprint(1), configured.Fingerprint(1));
+        foreach (var personal in new[] { true, false })
+        {
+            var body = JsonNode.Parse(configured.BuildBody("test", 900, 600, personal))!;
+            Assert.Contains("LANG=en_US.UTF-8", body["Env"]!.ToString());
+            Assert.Contains("TZ=UTC", body["Env"]!.ToString());
+            var host = body["HostConfig"]!;
+            Assert.Equal(6000000000L, host["NanoCpus"]!.GetValue<long>());
+            Assert.Equal(8589934592L, host["Memory"]!.GetValue<long>());
+            Assert.Equal(2147483648L, host["ShmSize"]!.GetValue<long>());
+            Assert.Null(host["Devices"]);
+        }
+        var unit = new string('a', 24);
+        var id = new string('b', 64);
+        var stats = """{"memory_stats":{"usage":21,"limit":32},"cpu_stats":{"throttling_data":{"throttled_periods":11}}}""";
+        var container = new SelkiesContainer((request, _) =>
+        {
+            if (request.Method == "GET")
+            {
+                Assert.Equal($"/v1.45/containers/{id}/stats?stream=false&one-shot=true", request.Path);
+                return Task.FromResult(new HarborSdkDockerProxyResponse(200, stats));
+            }
+            return Task.FromResult(request.Path.EndsWith("/create", StringComparison.Ordinal)
+                ? new HarborSdkDockerProxyResponse(201, $$"""{"Id":"{{id}}"}""")
+                : new HarborSdkDockerProxyResponse(204, ""));
+        }, unit);
+        Assert.Null(await container.SampleAsync(default));
+        await container.StartAsync(configured, "/run/harbor-iso/harbor-browser/" + unit, 960, 600, default);
+        Assert.Equal(new ContainerSample(21, 32, 11), await container.SampleAsync(default));
+        stats = "invalid";
+        Assert.Null(await container.SampleAsync(default));
+        await container.StopAsync();
+        Assert.Null(await container.SampleAsync(default));
+    }
+
+    /// <summary>
+    /// 自检回执只允许版本与布尔值, 不向前台泄露日志内容
+    /// </summary>
+    [Fact]
+    public void ProbeRejectsUnexpectedOutput()
+    {
+        var probe = SelkiesImageBuilder.ParseProbe("HB_PROBE/159.0.8154.112-1/no/yes/unknown\r\n");
+        Assert.False(probe.WebGl);
+        Assert.True(probe.H264);
+        Assert.Null(probe.Efficient);
+        var error = Assert.Throws<BrowserApiException>(() => SelkiesImageBuilder.ParseProbe("HB_PROBE/private-log/no/yes/no"));
+        Assert.DoesNotContain("private-log", error.Message);
+    }
+
+    /// <summary>
+    /// 诊断容器不挂载用户目录, 禁止单文件日志压缩, 只取一次输出并回收容器
+    /// </summary>
+    /// <returns>自检容器规格和回执的验证任务</returns>
+    [Fact]
+    public async Task DisposableProbeReadsOneLine()
+    {
+        var calls = new List<HarborSdkDockerProxyRequest>();
+        var id = new string('b', 64);
+        var builder = new SelkiesImageBuilder((request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(calls.Count switch
+            {
+                1 => new HarborSdkDockerProxyResponse(201, $$"""{"Id":"{{id}}"}"""),
+                3 => new HarborSdkDockerProxyResponse(200, "HB_PROBE/159.0.8154.112-1/no/yes/no\r\n"),
+                _ => new HarborSdkDockerProxyResponse(204, ""),
+            });
+        }, (_, _) => Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"StatusCode":0}""") }));
+        var probe = await builder.CheckAsync("sha256:" + id, "check", default, report: true);
+        Assert.Equal(new DesktopProbe("159.0.8154.112-1", false, true, false), probe);
+        var host = JsonNode.Parse(calls[0].BodyJson!)!["HostConfig"]!;
+        Assert.Null(host["Mounts"]);
+        Assert.Equal("none", host["NetworkMode"]!.ToString());
+        Assert.Equal("false", host["LogConfig"]!["Config"]!["compress"]!.ToString());
+        Assert.Equal($"/v1.45/containers/{id}/logs?stdout=1&tail=1", calls[2].Path);
+        Assert.Equal("DELETE", calls[3].Method);
+    }
+
+    /// <summary>
     /// 自检无权访问外网和宿主目录, 验收失败也要回收临时容器
     /// </summary>
     /// <returns>验证失败清理和隔离规格的任务</returns>
@@ -367,9 +474,9 @@ public sealed class SelkiesTests
         var host = spec["HostConfig"]!;
         Assert.Equal("none", host["NetworkMode"]!.ToString());
         Assert.Equal(768, host["PidsLimit"]!.GetValue<int>());
-        Assert.Equal(2147483648L, host["Memory"]!.GetValue<long>());
+        Assert.Equal(4294967296L, host["Memory"]!.GetValue<long>());
         Assert.Equal(host["Memory"]!.ToString(), host["MemorySwap"]!.ToString());
-        Assert.Equal(536870912, host["ShmSize"]!.GetValue<int>());
+        Assert.Equal(1073741824, host["ShmSize"]!.GetValue<int>());
         Assert.Null(host["Devices"]);
         Assert.True(host["ReadonlyRootfs"]!.GetValue<bool>());
         Assert.Equal("65534:65534", spec["User"]!.ToString());

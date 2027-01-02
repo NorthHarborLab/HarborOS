@@ -11,7 +11,7 @@ namespace Harbor.Browser.Server;
 /// <param name="send">绑定应用身份的 Docker 请求委托</param>
 /// <param name="unitId">服务端生成的桥接目录名</param>
 /// <param name="personal">是否只启动窗口桥和人工桌面</param>
-internal sealed class SelkiesContainer(
+internal sealed partial class SelkiesContainer(
     Func<HarborSdkDockerProxyRequest, CancellationToken, Task<HarborSdkDockerProxyResponse>> send, string unitId, bool personal = false)
 {
     /// <summary>
@@ -27,7 +27,7 @@ internal sealed class SelkiesContainer(
     /// <summary>
     /// 与应用版本独立的桌面运行环境版本
     /// </summary>
-    internal const string Tag = "0.2.2";
+    internal const string Tag = "0.2.4";
 
     /// <summary>
     /// 仅在创建成功后记录引擎返回的完整容器编号, 禁止按可复用名称删除容器
@@ -100,7 +100,9 @@ internal sealed class SelkiesContainer(
             var portal = Path.Combine(Path.GetDirectoryName(helper)!, "harbor-browser-portal");
             await using var portalInput = File.OpenRead(portal);
             var portalDigest = Convert.ToHexStringLower(await SHA256.HashDataAsync(portalInput, ct));
-            return new Template(image, security, helper, digest + ":" + portalDigest, portal);
+            await using var store = File.OpenRead(Path.Combine(Path.GetDirectoryName(helper)!, "chrome-web-store.json"));
+            var storeDigest = Convert.ToHexStringLower(await SHA256.HashDataAsync(store, ct));
+            return new Template(image, security, helper, digest + ":" + portalDigest + ":" + storeDigest, portal);
         }
         catch (HarborSdkException error)
         {
@@ -152,8 +154,27 @@ internal sealed class SelkiesContainer(
     /// <param name="helper">随包安装的个人桌面桥绝对路径</param>
     /// <param name="digest">只读桌面桥文件摘要</param>
     /// <param name="portal">随包只读挂载的文件选择与书签服务</param>
-    internal sealed class Template(string imageId, string security, string? helper = null, string? digest = null, string? portal = null)
+    /// <param name="options">经用户授权的资源上限与区域配置</param>
+    internal sealed class Template(string imageId, string security, string? helper = null, string? digest = null, string? portal = null,
+        DesktopOptions? options = null)
     {
+        /// <summary>
+        /// 固定在创建与复核摘要时使用同一组参数
+        /// </summary>
+        internal DesktopOptions Desktop { get; } = (options ?? new DesktopOptions()).Validate();
+
+        /// <summary>
+        /// 保持镜像编号与只读策略不变, 绑定账号级桌面设置
+        /// </summary>
+        /// <param name="settings">已验证的桌面配置</param>
+        /// <returns>带配置的不可变容器模板</returns>
+        internal Template Configure(DesktopOptions settings) => new(imageId, security, helper, digest, portal, settings);
+
+        /// <summary>
+        /// 已完成格式校验的本机镜像编号, 仅供临时自检容器使用
+        /// </summary>
+        internal string ImageId => imageId;
+
         /// <summary>
         /// 核对正式标签仍指向刚通过自检的镜像
         /// </summary>
@@ -192,18 +213,31 @@ internal sealed class SelkiesContainer(
             {
                 mount += $$""",{"Type":"bind","Source":{{JsonSerializer.Serialize(portal, BrowserJsonContext.Default.String)}},"Target":"/usr/local/bin/harbor-browser-portal","ReadOnly":true}""";
             }
+            if (Desktop.WebStore)
+            {
+                if (portal is null)
+                {
+                    throw Unavailable();
+                }
+                var source = Path.Combine(Path.GetDirectoryName(portal)!, "chrome-web-store.json");
+                mount += $$""",{"Type":"bind","Source":{{JsonSerializer.Serialize(source, BrowserJsonContext.Default.String)}},"Target":"/etc/opt/chrome/policies/managed/harbor-extras.json","ReadOnly":true}""";
+            }
+            var locale = Desktop.Locale.Replace('-', '_') + ".UTF-8";
+            var env = JsonSerializer.Serialize(new[] { "LANG=" + locale, "LC_ALL=" + locale, "TZ=" + Desktop.TimeZone },
+                BrowserJsonContext.Default.StringArray);
+            var memory = Desktop.MemoryMiB * 1048576L;
             var mode = personal ? "personal" : "collaboration";
             return $$"""
                 {
                   "Image":"{{imageId}}","User":"65534:65534","Entrypoint":{{StartupCommand()}},"Cmd":["{{width}}","{{height}}","{{mode}}"],
-                  "Labels":{"harbor.browser.unit":"{{unitId}}"},
+                  "Env":{{env}},"Labels":{"harbor.browser.unit":"{{unitId}}"},
                   "HostConfig":{
                     "NetworkMode":"none","ReadonlyRootfs":true,"CapDrop":["ALL"],"Init":true,
                     "AutoRemove":true,"SecurityOpt":{{security}},
                     "Mounts":[{"Type":"bind","Source":"/run/harbor-iso/harbor-browser/{{unitId}}","Target":"/sandbox"}{{mount}}],
                     "Tmpfs":{"/tmp":"rw,nosuid,nodev,noexec,size=256m,mode=1777"},
-                    "ShmSize":536870912,"Memory":2147483648,"MemorySwap":2147483648,
-                    "NanoCpus":2500000000,"PidsLimit":768,"LogConfig":{"Type":"none"}
+                    "ShmSize":{{Desktop.ShmMiB * 1048576L}},"Memory":{{memory}},"MemorySwap":{{memory}},
+                    "NanoCpus":{{Desktop.CpuMilli * 1000000L}},"PidsLimit":768,"LogConfig":{"Type":"none"}
                   }
                 }
                 """;
@@ -247,6 +281,7 @@ internal sealed class SelkiesContainer(
             throw Unavailable();
         }
         _id = id;
+        Desktop = template.Desktop;
         ct.ThrowIfCancellationRequested();
         var start = await send(new("POST", $"/v1.45/containers/{id}/start"), CancellationToken.None);
         if (start.StatusCode != 204)

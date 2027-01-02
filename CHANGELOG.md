@@ -110,6 +110,20 @@
 - [Harbor AI Runtime](apps/system/ai-runtime/README.md) 将引擎定义和同步规则提取为版本化管理库，供本机命令和 AI 配置共用。原有模型调用、CLI 清单和会话接口保持兼容。
 - 首次升级先按[部署与回退步骤](docs/deployment.md#ai-配置-120-升级与回退)核对内核目录，再安装带后端的 AI 配置并批准新增的 `audit.write`。保存清单不会写入平台。首次应用前核对所有撤回项，补齐要保留的 CLI 托管资源。
 
+## 2027-01-01 五个应用进入本地软件源
+
+- 已放入 AI Runtime 1.4.0、AI 配置 1.4.0、Harbor Agent 1.13.0、Harbor Browser 0.2.14 与 Harbor Mind 0.1.13。5 个应用沿用原发布者和系统能力清单。请先完成[系统切换并核对升级顺序](docs/deployment.md#内核桌面和五个应用的分批升级)，再从软件中心手动升级。[验收记录](docs/testing.md#五个应用的本地源验收)列出版本、归档摘要和回退演练。
+
+### Harbor Browser 0.2.14 和 Mind 0.1.13
+
+- [Connect 扩展](apps/harbor-browser/README.md#连接扩展)可在本机 Chrome 按页分享。主脑能选择多个独立设备和协作窗口，支持前台预览、滚动和接管。Docker 镜像 0.2.4 内置 Connect，用户可另行授权应用商店扩展。保留个人隔离与原 MCP 接口。参阅[升级和回退](docs/deployment.md#升级到-browser-0214-与-mind-0113)。
+
+### Harbor Browser 0.2.13
+
+- 手动打开默认使用按账号封存的个人仓，可显式选择匿名会话。主脑仍只操作独立协作会话，MCP 接口不变。
+- Docker + Selkies 镜像升级为 0.2.3，补充字体和语言环境。设置页支持调整地区、时区和资源，增加无网镜像自检。性能面板新增当前会话出站与资源快照。
+- 升级前请先关闭会话并备份。Docker 用户需[构建新镜像并重新授权](docs/deployment.md#升级到-browser-0213)。
+
 ## 2026-12-31 内核与 Host Agent 本机更新
 
 - 软件中心按需合并本地源扫描，限制并行解压数量，逐块校验文件。已有索引且启用本地源时，服务启动后后台重新验签。安装时仍独立校验归档。

@@ -1,0 +1,4 @@
+{
+  "ExtensionInstallBlocklist": [],
+  "URLAllowlist": ["chrome://extensions/*"]
+}

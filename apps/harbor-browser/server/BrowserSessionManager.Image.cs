@@ -33,19 +33,63 @@ internal sealed partial class BrowserSessionManager
     }
 
     /// <summary>
+    /// 用独立的临时容器检查本机镜像, 与正式会话及账号配置隔离
+    /// </summary>
+    /// <param name="caller">已验证的桌面请求身份</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>临时镜像的渲染能力摘要</returns>
+    internal async Task<DesktopProbe> ProbeImageAsync(HarborCallerIdentity caller, CancellationToken ct)
+    {
+        if (!caller.SudoActive)
+        {
+            throw new BrowserApiException(403, "sudo_elevation_required",
+                "容器自检需要短时提权", "Temporary elevation is required for the desktop check");
+        }
+        if (Interlocked.CompareExchange(ref _buildingAccount, -1, 0) != 0)
+        {
+            throw new BrowserApiException(409, "selkies_build_busy", "镜像构建或自检进行中", "An image build or check is running");
+        }
+        try
+        {
+            var scoped = _sdk.WithCallerTrace(caller.TraceId);
+            var template = await _selkies.ResolveAsync(scoped, ct);
+            if (!_sandboxClient.IsRealKernelSandbox)
+            {
+                throw SelkiesContainer.Unavailable();
+            }
+            await scoped.WriteAuditAsync(new("host.docker", "browser.check", SelkiesContainer.Image), ct);
+            var script = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "selkies-check.sh"), ct);
+            var builder = new SelkiesImageBuilder(scoped.ProxyDockerAsync, scoped.OpenDockerStreamAsync);
+            return await builder.CheckAsync(template.ImageId, script, ct, report: true) ?? throw SelkiesContainer.Unavailable();
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested && error is
+            IOException or HttpRequestException or HarborSdkException or JsonException or OperationCanceledException)
+        {
+            throw new BrowserApiException(503, "selkies_check_failed", "无法完成镜像自检，请检查 Docker 服务和镜像",
+                "The image check could not finish. Check Docker and the local image");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _buildingAccount, 0);
+        }
+    }
+
+    /// <summary>
     /// 用户确认后检查固定标签, 仅在缺失时构建并校验, 授权时再次比较镜像编号
     /// </summary>
     /// <param name="caller">内核校验的当前前台用户</param>
     /// <param name="begin">启动长请求响应的回调</param>
+    /// <param name="options">构建后拟授权的可选桌面配置</param>
     /// <param name="ct">用户断开信号</param>
     /// <returns>已准备并完成账号授权的引擎设置</returns>
-    internal async Task<EnginePreference> BuildImageAsync(HarborCallerIdentity caller, Func<Task> begin, CancellationToken ct)
+    internal async Task<EnginePreference> BuildImageAsync(HarborCallerIdentity caller, Func<Task> begin, DesktopOptions? options, CancellationToken ct)
     {
         if (!caller.SudoActive)
         {
             throw new BrowserApiException(403, "sudo_elevation_required",
                 "构建容器镜像需要短时提权", "Temporary elevation is required to build a container image");
         }
+        options?.Validate();
         if (Interlocked.CompareExchange(ref _buildingAccount, caller.AccountId, 0) != 0)
         {
             throw new BrowserApiException(409, "selkies_build_busy",
@@ -75,7 +119,7 @@ internal sealed partial class BrowserSessionManager
                 throw;
             }
             await scoped.WriteAuditAsync(new("host.docker", "browser.build", state.Image, Detail: image), ct);
-            return await ConfigureEngineAsync(caller, new("selkies"), ct, image);
+            return await ConfigureEngineAsync(caller, new("selkies", options), ct, image);
         }
         catch (Exception error) when (!ct.IsCancellationRequested && error is
             IOException or HttpRequestException or HarborSdkException or JsonException or OperationCanceledException)

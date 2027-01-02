@@ -637,4 +637,6 @@ public sealed record MindOverviewResponse(
 [JsonSerializable(typeof(MindOverviewResponse))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
 [JsonSerializable(typeof(MindPlanAction))]
+[JsonSerializable(typeof(MindBrowserTarget[]))]
+[JsonSerializable(typeof(MindBrowserAction))]
 internal sealed partial class MindJsonContext : JsonSerializerContext;

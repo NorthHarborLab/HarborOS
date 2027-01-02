@@ -1,12 +1,57 @@
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
-import { installSession, json, modulePort, primary } from "./helpers/session";
+import { installSession, json, primary } from "./helpers/session";
 import { directCall } from "./helpers/sdk";
 
 // Exercise a packaged independent app in the real Shell. Only the kernel and remote stream are mocked.
 const stage = process.env.HARBOR_BROWSER_STAGE;
 test.skip(!stage, "Set HARBOR_BROWSER_STAGE to a built Harbor Browser package directory");
+// Chromium sends downloads outside page.route. Serve the signed package on a separate origin.
+const assets = createServer();
+let origin: string;
+test.beforeAll(async () => {
+  const { id, version } = JSON.parse(readFileSync(join(stage!, "manifest.json"), "utf8"));
+  const prefix = `/packages/${id}/${version}/`;
+  assets.on("request", (request, response) => {
+    const path = new URL(request.url!, origin).pathname;
+    const file = path.slice(prefix.length);
+    if (
+      !path.startsWith(prefix) ||
+      !/^(index\.html|harbor-connect\.zip|assets\/[\w.-]+)$/.test(file)
+    )
+      return response.writeHead(404).end();
+    try {
+      const data = readFileSync(join(stage!, "web", file));
+      const mime = file.endsWith(".html")
+        ? "text/html"
+        : file.endsWith(".js")
+          ? "text/javascript"
+          : file.endsWith(".css")
+            ? "text/css"
+            : "application/octet-stream";
+      response
+        .writeHead(200, {
+          "Content-Type": mime,
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+        })
+        .end(data);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  assets.listen(0, "127.0.0.1");
+  await once(assets, "listening");
+  const address = assets.address();
+  if (!address || typeof address === "string") throw new Error("Missing package port");
+  origin = `http://127.0.0.1:${address.port}`;
+});
+test.afterAll(() => {
+  assets.close();
+});
 for (const engine of ["selkies", "native"]) {
   test(`Browser manager, floating controls and retained ${engine} sessions`, async ({ page }) => {
     const manifest = JSON.parse(readFileSync(join(stage!, "manifest.json"), "utf8"));
@@ -25,7 +70,7 @@ for (const engine of ["selkies", "native"]) {
       icon: "Globe",
       permissions: [],
       hpkgBackend: true,
-      entryUrl: "http://127.0.0.1:5681" + entry + "index.html",
+      entryUrl: origin + entry + "index.html",
     };
     const errors: string[] = [];
     page.setDefaultTimeout(7500);
@@ -49,19 +94,14 @@ for (const engine of ["selkies", "native"]) {
       updatedAt: null,
     });
     await page.route("**/api/auth/me", (route) => json(route, { ...primary, allowedAppIds: [id] }));
+    const config = JSON.parse(
+      readFileSync(new URL("../apps/shell/public/desktop-config.json", import.meta.url), "utf8"),
+    );
+    await page.route("**/desktop-config.json", (route) =>
+      json(route, { ...config, allowedAppOrigins: [...config.allowedAppOrigins, origin] }),
+    );
     for (const url of ["**/api/desktop/catalog**", "**/api/identity/auth/desktop-catalog**"])
-      await page.route(url, (route) => json(route, { apps: [app] }));
-    await page.route(`http://127.0.0.1:${modulePort(5681)}${entry}**`, (route) => {
-      const path = new URL(route.request().url()).pathname.slice(entry.length);
-      if (!/^(index\.html|assets\/[\w.-]+)$/.test(path)) return route.abort();
-      return route.fulfill({
-        path: join(stage!, "web", path),
-        headers: {
-          "Cross-Origin-Resource-Policy": "cross-origin",
-          "Cross-Origin-Embedder-Policy": "require-corp",
-        },
-      });
-    });
+      await page.route(url, (route) => route.fulfill({ json: { apps: [app] } }));
     const session = {
       id: "ses_abc0",
       mode: "personal",
@@ -74,6 +114,7 @@ for (const engine of ["selkies", "native"]) {
     const choices: unknown[] = [];
     const picker = "/sessions/ses_abc0/picker/" + "a".repeat(32);
     const opened: {
+      profileId: string;
       viewportWidth: number;
       viewportHeight: number;
       initialUrl?: string;
@@ -86,9 +127,28 @@ for (const engine of ["selkies", "native"]) {
       const req = route.request();
       const path = new URL(req.url()).pathname.split("/harbor-browser")[1];
       switch (path) {
+        case "/profiles/personal":
+          return json(route, {
+            id: "p_personal",
+            kind: "authenticated",
+            personalDefault: true,
+            name: "个人浏览",
+          });
         case "/state":
           return json(route, {
-            profiles: [{ id: session.profileId, kind: "anonymous", name: "工作会话" }],
+            profiles: [
+              { id: "p_abc0", kind: "anonymous", name: "工作会话" },
+              ...(opened.length
+                ? [
+                    {
+                      id: "p_personal",
+                      kind: "authenticated",
+                      personalDefault: true,
+                      name: "个人浏览",
+                    },
+                  ]
+                : []),
+            ],
             sessions: running ? [session] : [],
             engine,
           });
@@ -97,6 +157,7 @@ for (const engine of ["selkies", "native"]) {
         case "/sessions":
           opened.push(req.postDataJSON());
           session.mode = req.postDataJSON().mode;
+          session.profileId = req.postDataJSON().profileId;
           running = true;
           return json(route, session);
         case "/sessions/ses_abc0/action":
@@ -135,7 +196,7 @@ for (const engine of ["selkies", "native"]) {
           }
           return json(route, session);
         case "/engine/image":
-          return json(route, { image: "harbor-browser-selkies:0.2.2", ready: true });
+          return json(route, { image: "harbor-browser-selkies:0.2.3", ready: true });
         case "/_stream-ticket":
           return json(route, { ticket: "test", expiresAtMs: Date.now() + 60000 });
         default:
@@ -229,7 +290,19 @@ for (const engine of ["selkies", "native"]) {
     await tab("浏览器").press("ArrowDown");
     await expect(tab("探索舱")).toBeFocused();
     await tab("浏览器").click();
-    await launcher.locator("summary").click();
+    const connect = launcher.getByText("连接扩展", { exact: true });
+    await connect.click();
+    await expect(launcher.getByLabel("粘贴扩展配对码")).toHaveAttribute("type", "password");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      launcher.getByRole("link", { name: "下载 Chrome 扩展" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("harbor-connect.zip");
+    expect(readFileSync(await download.path())).toEqual(
+      readFileSync(join(stage!, "web", "harbor-connect.zip")),
+    );
+    await connect.click();
+    await launcher.getByText("会话仓与代理", { exact: true }).click();
     await expect(f.getByRole("combobox", { name: "新会话的浏览器引擎" })).toBeVisible();
     await save("profiles");
     await tab("探索舱").click();
@@ -258,6 +331,7 @@ for (const engine of ["selkies", "native"]) {
     expect(opened).toHaveLength(1);
     await expect(manager).toBeHidden();
     expect(opened[0]!.mode).toBe("personal");
+    expect(opened[0]!.profileId).toBe("p_personal");
     expect(opened[0]!.initialUrl).toBe("https://example.org/hello");
     expect(opened[0]!.viewportWidth).toBeGreaterThan(1000);
     expect(opened[0]!.viewportHeight).toBeGreaterThan(600);
@@ -494,6 +568,7 @@ for (const engine of ["selkies", "native"]) {
       await expect(personal).toHaveAttribute("aria-pressed", "false");
       await button("打开浏览器").click();
       await expect.poll(() => opened.at(-1)?.mode).toBe("collaboration");
+      expect(opened.at(-1)?.profileId).toBe("p_abc0");
       await expect(command("人工接管（开启隐私幕布）")).toBeVisible();
       await expect(bar).toBeVisible();
       await expect.poll(() => !!publish).toBe(true);

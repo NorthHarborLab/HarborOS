@@ -125,13 +125,14 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
     {
         var account = caller.AccountId;
         var probe = BrowserRuntimeProbe.Probe();
+        var setting = await _store.GetEngineAsync(account, ct);
         var profiles = await _store.ListProfilesAsync(account, english, ct);
         var sessions = _sessions.Values.Where(s => s.Profile.AccountId == account)
             .Select(s => s.State).OrderByDescending(s => s.LastActiveAt, StringComparer.Ordinal).ToArray();
         return new BrowserStateDto(profiles, sessions,
             await _store.ListBookmarksAsync(account, ct),
             !_sandboxClient.IsRealKernelSandbox || probe.RuntimeAvailable, probe.BrowserBinary,
-            !_sandboxClient.IsRealKernelSandbox || probe.XvfbAvailable, (await _store.GetEngineAsync(account, ct)).Engine);
+            !_sandboxClient.IsRealKernelSandbox || probe.XvfbAvailable, setting.Engine, setting.Desktop);
     }
 
     /// <summary>
@@ -374,6 +375,10 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             if (desktop)
             {
+                if (collaboration)
+                {
+                    _ = ListenForConnectAsync(session);
+                }
                 _ = CloseOnDesktopExitAsync(session);
             }
             return session;
@@ -543,6 +548,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
 
             session.Closed = true;
+            session.ConnectListener?.Dispose();
             try
             {
                 session.Proxy.SetIntranet(false);
@@ -558,6 +564,12 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
                         await ProfileVaultCrypto.SealDirectoryToFileAsync(Path.Combine(session.Bridge, "profile"),
                             vault, key, profile.AccountId, VaultId(profile, session.Collaboration));
                         await _store.MarkProfileSealedAsync(profile.AccountId, profile.Id, session.Collaboration, Path.GetFileName(vault));
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        throw new BrowserApiException(503, "vault_access_denied",
+                            "本次会话未能封存，请检查 HostAgent 文件回收权限和会话仓目录权限",
+                            "This session was not saved. Check HostAgent file ownership recovery and profile permissions");
                     }
                     finally
                     {

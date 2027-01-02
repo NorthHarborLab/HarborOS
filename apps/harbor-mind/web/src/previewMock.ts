@@ -182,6 +182,16 @@ export function createMindPreviewBackend() {
         const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {}) as Record<string, unknown>;
         return { status: 200, headers: {"content-type":"application/json"}, bodyText: JSON.stringify(handler(method, path, body)) };
       }
+      if (method === "GET" && path === "/browser/targets") {
+        return {status:200, headers:{}, bodyText:JSON.stringify([
+          {id:"ext_0123456789abcdef0123456789abcdef",name:"Laptop",engine:"chrome",mode:"read"},
+          {id:"ses_0123456789abc123",name:"Desktop",engine:"selkies",mode:"scroll"},
+        ])};
+      }
+      if (method === "POST" && path === "/browser/action") {
+        const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+        return {status:200, headers:{}, bodyText:JSON.stringify({...body, text:"Harbor · Connect"})};
+      }
       if (method === "GET" && path === "/operations") {
         return {
           status: 200,

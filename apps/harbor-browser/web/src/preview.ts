@@ -110,6 +110,7 @@ export function createBrowserPreviewHandlers(): Partial<
   ]);
 
   let engine = "native";
+  let desktop: unknown;
   return {
     "appBackend.request": (raw: unknown): DesktopAppBackendResponse => {
       const req = (raw ?? {}) as DesktopAppBackendWireRequest;
@@ -121,6 +122,7 @@ export function createBrowserPreviewHandlers(): Partial<
       if (method === "GET" && path === "/engine/image")
         return jsonResponse(200, { image: "preview", ready: true });
       if (method === "POST" && path === "/engine") {
+        if (body.desktop) desktop = body.desktop;
         engine = body.engine === "selkies" ? "selkies" : "native";
         return jsonResponse(200, { engine });
       }
@@ -130,12 +132,45 @@ export function createBrowserPreviewHandlers(): Partial<
           sessions,
           bookmarks,
           engine,
+          desktop,
           runtimeAvailable: true,
           browserBinary: "/usr/bin/chromium",
           xvfbAvailable: true,
         });
       }
 
+      if (method === "POST" && path === "/profiles/personal") {
+        const current = profiles.find((item) => item.personalDefault);
+        if (current) return jsonResponse(200, current);
+        const created: BrowserProfile = {
+          id: "prof-" + createFallbackUuid().slice(0, 8),
+          kind: "authenticated",
+          personalDefault: true,
+          name: "Personal",
+          upstreamProxyUrl: null,
+          sealed: false,
+          createdAt: new Date().toISOString(),
+        };
+        profiles.push(created);
+        return jsonResponse(200, created);
+      }
+      if (method === "GET" && path.endsWith("/diagnostics")) {
+        return jsonResponse(200, {
+          network: {
+            route: null,
+            rule: null,
+            connected: 0,
+            connectMs: null,
+            systemDns: 0,
+            fallbackDns: 0,
+            literals: 0,
+            dnsErrors: 0,
+            blocked: 0,
+            timeouts: 0,
+            connectErrors: 0,
+          },
+        });
+      }
       if (method === "POST" && path === "/profiles") {
         const created: BrowserProfile = {
           id: `prof-${createFallbackUuid().slice(0, 8)}`,
@@ -170,6 +205,7 @@ export function createBrowserPreviewHandlers(): Partial<
         const tabId = `tab-${createFallbackUuid().slice(0, 8)}`;
         const created: BrowserSession = {
           id: `sess-${createFallbackUuid().slice(0, 8)}`,
+          engine: engine === "selkies" ? "selkies" : "native",
           mode: body.mode === "collaboration" ? "collaboration" : "personal",
           profileId: profile?.id ?? "prof-anon",
           profileName: profile?.name ?? "Ephemeral",

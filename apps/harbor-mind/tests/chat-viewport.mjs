@@ -44,6 +44,24 @@ async function checkChat(theme, width, reducedMotion) {
   const input = page.getByTestId("mind-text-input");
   const wave = page.locator(".mind-wave");
   await chat.locator(".mind-turn-actions").first().waitFor();
+  const browserControl = page.locator(".browser-control");
+  await browserControl.locator("button").first().click();
+  const targets = browserControl.locator("select");
+  await targets.selectOption({index:1});
+  assert.equal(await browserControl.locator(".browser-targets button").count(),4);
+  await browserControl.getByRole("button", {name:/读取此页|Read page/}).click();
+  await browserControl.getByText("Harbor · Connect").waitFor({timeout:5000});
+  await targets.selectOption({index:2});
+  assert.equal(await browserControl.locator("p").count(),0);
+  await browserControl.getByRole("button",{name:/向下滚动|Scroll down/}).click();
+  await browserControl.getByRole("button",{name:/读取此页|Read page/}).click();
+  await browserControl.getByText("Harbor · Connect").waitFor({timeout:5000});
+  const rect = await browserControl.locator(".browser-targets").boundingBox();
+  assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= width);
+  if (process.env.HARBOR_BROWSER_QA_DIR)
+    await page.screenshot({path:process.env.HARBOR_BROWSER_QA_DIR+"/picker-"+theme+".png"});
+  await browserControl.getByRole("button",{name:/关闭|Close/,exact:true}).click();
+  await browserControl.locator(".browser-targets").waitFor({state:"detached"});
   const gap = () => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   const settle = () =>
     page.evaluate(

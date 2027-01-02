@@ -1,7 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 umask 007
-export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime LANG=C.UTF-8
+export DISPLAY=:99 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime
+case "${LANG:-}" in
+  zh_CN.UTF-8) language=zh-CN ;;
+  zh_TW.UTF-8) language=zh-TW ;;
+  en_GB.UTF-8) language=en-GB ;;
+  en_US.UTF-8) language=en-US ;;
+  *) export LANG=C.UTF-8; language=en-US ;;
+esac
 mkdir -p -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 mode_kind="${3:-collaboration}"
 case "$mode_kind" in
@@ -101,10 +108,11 @@ BUS
   done
   [[ -S /sandbox/portal.sock ]]
 fi
-args=(--ozone-platform=x11 --user-data-dir=/sandbox/profile
+export HARBOR_DESKTOP_MODE="$mode_kind"
+args=(--lang="$language" --ozone-platform=x11 --user-data-dir=/sandbox/profile
   --proxy-bypass-list='<-loopback>' --proxy-server=http://127.0.0.1:18080
-  --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-extensions --disable-sync
-  --disable-background-mode --disable-background-networking --disable-component-update --password-store=basic
+  --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-sync
+  --disable-background-mode --disable-component-update --password-store=basic
   --no-first-run --no-default-browser-check --start-maximized --window-size="$1,$2"
   --window-position=0,0)
 if [[ "$mode_kind" == personal ]]; then

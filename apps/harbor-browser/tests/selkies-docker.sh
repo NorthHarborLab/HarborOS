@@ -5,7 +5,7 @@ if (( $# > 1 )); then
   echo "Usage: $0 [container-id]" >&2
   exit 2
 fi
-image="$(sudo docker image inspect --format '{{.Id}}' harbor-browser-selkies:0.2.2)"
+image="$(sudo docker image inspect --format '{{.Id}}' harbor-browser-selkies:0.2.4)"
 if (( $# == 0 )); then
   id="$(sudo docker ps --no-trunc -q --filter label=harbor.browser.unit --filter "ancestor=$image")"
 else
@@ -38,7 +38,10 @@ check(mode in ("personal", "collaboration"), "session mode")
 mounts = {m["Destination"]: m for m in item["Mounts"]}
 session = mounts["/sandbox"]
 check(session["Type"] == "bind" and session["Source"] == "/run/harbor-iso/harbor-browser/" + unit, "session mount")
-check(len(mounts) == len(item["Mounts"]) == (3 if mode == "personal" else 2), "mount count")
+extra = mounts.get("/etc/opt/chrome/policies/managed/harbor-extras.json")
+if extra:
+    check(not extra["RW"] and extra["Type"] == "bind" and extra["Source"].endswith("/sandbox-ro/chrome-web-store.json"), "read-only store policy")
+check(len(mounts) == len(item["Mounts"]) == (3 if mode == "personal" else 2) + int(bool(extra)), "mount count")
 portal = mounts["/usr/local/bin/harbor-browser-portal"]
 check(not portal["RW"] and portal["Type"] == "bind" and portal["Source"].endswith("/sandbox-ro/harbor-browser-portal"), "read-only portal")
 if mode == "personal":
@@ -68,10 +71,11 @@ for name in ("pulseaudio", "Xvfb", "selkies", "chrome"):
 personal = sys.argv[1] == "personal"
 if len(bridge) != 1 or ("--window-sock" in bridge[0]) != personal or ("--cdp-sock" in bridge[0]) == personal:
     sys.exit("FAIL: session bridge does not match session mode")
-if len(main) != 1 or "--no-sandbox" in main[0]:
+if len(main) != 1 or "--no-sandbox" in main[0] or "--disable-extensions" in main[0]:
     sys.exit("FAIL: expected one sandboxed Chrome browser")
 debug = [arg for arg in main[0] if arg.startswith("--remote-debugging")]
 if debug != (["--remote-debugging-pipe"] if sys.argv[1] == "collaboration" else []):
     sys.exit("FAIL: Chrome debugging options do not match session mode")
 ' "$mode"
+sudo docker exec "$id" bash -ec 'for i in {1..120}; do test ! -f /tmp/harbor-connect-ready || exit 0; sleep 0.2; done; echo "FAIL: Connect did not start" >&2; exit 1'
 echo "PASS: ${id:0:12} runs Xvfb, Selkies and Chrome in $mode mode with session isolation."

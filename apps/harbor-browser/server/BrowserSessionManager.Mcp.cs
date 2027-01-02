@@ -116,6 +116,27 @@ internal sealed partial class BrowserSessionManager
     public async Task<McpObserveResponseDto> McpObserveAsync(
         HarborCallerIdentity caller, McpObserveRequestDto request, CancellationToken ct = default)
     {
+        if (request.SessionId is { } id && id.StartsWith("ext_", StringComparison.Ordinal))
+        {
+            if (request.ProfileId != id || request.ProfileKind != "authenticated" || request.Action != "snapshot")
+            {
+                throw MissingSession();
+            }
+            var text = await SharedPage(caller, id).CallAsync("snapshot", ct);
+            var chunks = new List<RawAxNodeInput>();
+            for (var start = 0; start < text.Length;)
+            {
+                var end = Math.Min(start + 400, text.Length);
+                if (end < text.Length && char.IsHighSurrogate(text[end - 1]))
+                {
+                    end--;
+                }
+                chunks.Add(new RawAxNodeInput("text", "StaticText", text[start..end], null, 0, 0, 1, 1, false, false, false, 0));
+                start = end;
+            }
+            var snapshot = AxTreeSanitizer.Sanitize("about:blank", "", 1, 1, chunks);
+            return new McpObserveResponseDto(id, id, "authenticated", "", "", snapshot.WrappedSnapshot, null, null, snapshot.Nonce, []);
+        }
         var target = await ResolveObservationAsync(caller, request, ct);
         return await RunAsync(target, async session =>
         {
@@ -269,6 +290,10 @@ internal sealed partial class BrowserSessionManager
     public Task<McpInteractResponseDto> McpInteractAsync(
         HarborCallerIdentity caller, McpInteractRequestDto request, CancellationToken ct = default)
     {
+        if (request.SessionId.StartsWith("ext_", StringComparison.Ordinal))
+        {
+            return ScrollSharedAsync(caller, request, ct);
+        }
         var target = Find(caller, request.SessionId);
         RequireMindAccess(target);
         return RunAsync(target, async session =>
@@ -319,7 +344,9 @@ internal sealed partial class BrowserSessionManager
     /// <returns>已生效的人工接管回执</returns>
     public Task<McpTakeoverResponseDto> McpTakeoverAsync(
         HarborCallerIdentity caller, McpTakeoverRequestDto request, CancellationToken ct = default) =>
-        RunAsync(Find(caller, request.SessionId), async session =>
+        request.SessionId.StartsWith("ext_", StringComparison.Ordinal)
+            ? StopSharedAsync(caller, request, ct)
+            : RunAsync(Find(caller, request.SessionId), async session =>
         {
             if (!session.Collaboration || session.Proxy.Scout is not null)
             {

@@ -481,6 +481,14 @@ defineExpose({
     <aside
       v-if="showPerformance && connectionState === 'connected'"
       class="stream-metrics"
+      @pointerdown.stop
+      @pointerup.stop
+      @pointermove.stop
+      @mousedown.stop
+      @mouseup.stop
+      @wheel.stop
+      @keydown.stop
+      @keyup.stop
       :aria-label="t('performance')"
     >
       <div>
@@ -510,6 +518,7 @@ defineExpose({
         </dt>
         <dd>{{ metric(sample?.dropped) }}</dd>
       </dl>
+      <slot />
     </aside>
     <textarea
       ref="imeInputRef"

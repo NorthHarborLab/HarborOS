@@ -88,6 +88,14 @@ try {
       }));
       desktop = sessions[0];
       const reply = data => ({status:200,headers:{"content-type":"application/json"},bodyText:JSON.stringify(data)});
+      if (path === "/sessions/ses_abc0/diagnostics") {
+        return reply({
+          network: {route:"host", rule:"public", connected:19, connectMs:7, systemDns:20,
+            fallbackDns:2, literals:1, dnsErrors:1, blocked:0, timeouts:1, connectErrors:0},
+          resources:{usageBytes:3840*1048576,limitBytes:4096*1048576,throttled:6},
+          desktop:{cpuMilli:4000,shmMiB:1024},
+        });
+      }
       if (path.startsWith(pickerPath + "/")) {
         assert.equal(method, "POST");
         picked.push([path.slice(pickerPath.length), typeof body === "string" ? JSON.parse(body) : body]);
@@ -112,18 +120,19 @@ try {
       return {
         status: 200,
         headers: { "content-type": "application/json" },
-        bodyText: JSON.stringify({ image: "harbor-browser-selkies:0.2.2", ready: simulate !== "selkies_image_missing" }),
+        bodyText: JSON.stringify({ image: "harbor-browser-selkies:0.2.4", ready: simulate !== "selkies_image_missing" }),
       };
     }
     if (path === "/engine/build") {
       assert.equal(method, "POST");
-      assert.deepEqual(body, {});
+      assert.equal(body.engine, "selkies");
+      assert.equal(body.desktop.cpuMilli, 4000);
       assert.ok(elevated);
       builds++;
       elevated = false;
       return { status: 200, headers: { "content-type": "application/json" }, bodyText: '{"engine":"selkies"}' };
     }
-    assert.ok(path === "/state" || path === "/engine" || path === "/sessions" || path === "/scout" || /^\/sessions\/ses_[a-f0-9]+$/.test(path));
+    assert.ok(path === "/profiles/personal" || path === "/state" || path === "/engine" || path === "/sessions" || path === "/scout" || /^\/sessions\/ses_[a-f0-9]+$/.test(path));
     if (path === "/scout" && body) {
       assert.ok(["share", "allow", "open", "collect", "revoke", "forget"].includes(body.action));
       if (body.action === "allow") assert.equal(body.kind, "page");
@@ -230,6 +239,14 @@ try {
   const engine = f.getByRole("combobox", { name: "新会话的浏览器引擎" });
   const launcher = f.locator(".browser-launcher");
   await expect(launcher).toBeVisible();
+  const profileSelector = launcher.locator(".launch-fields select");
+  await expect(profileSelector).toHaveValue("@personal");
+  await profileSelector.selectOption("");
+  await expect(launcher.locator(".launch-note")).toContainText("匿名会话");
+  await click("主脑协作");
+  await expect(profileSelector).toHaveValue("");
+  await click("个人浏览");
+  await expect(profileSelector).toHaveValue("@personal");
   const rail = f.locator(".browser-manager .harbor-sidebar-layout__rail");
   for (const width of [320, 480, 760]) {
     await page.setViewportSize({width, height:520});
@@ -249,6 +266,13 @@ try {
   await page.setViewportSize({width: 1040, height:730});
   await expect(rail).toHaveCSS("width", "204px");
   await navigate("浏览器");
+  const connect = f.locator(".connect-box");
+  await connect.locator("summary").click();
+  await expect(connect.getByRole("link")).toHaveAttribute("href","./harbor-connect.zip");
+  await expect(connect.locator('input[type="password"]')).toBeVisible();
+  if (process.env.HARBOR_BROWSER_QA_DIR)
+    await connect.screenshot({path:join(process.env.HARBOR_BROWSER_QA_DIR,"connect.png")});
+  await connect.locator("summary").click();
   await f.locator(".launch-settings summary").click();
   await expect(engine).toHaveValue("native");
   await engine.selectOption("selkies");
@@ -266,6 +290,22 @@ try {
   await navigate("浏览器");
   await f.locator(".launch-settings summary").click();
   await expect(engine).toHaveValue("selkies");
+  const settings = f.locator(".desktop-limits");
+  await expect(settings).toBeVisible();
+  const extensions = settings.getByRole("checkbox", {name:/其他 Chrome 扩展/});
+  await expect(extensions).not.toBeChecked();
+  await extensions.check();
+  await expect(settings.getByText(/应用商店安装多个扩展/)).toBeVisible();
+  await settings.getByRole("button", {name:"取消"}).click();
+  await expect(extensions).not.toBeChecked();
+  await expect(settings.getByRole("combobox", {name:"时区"})).toHaveValue("UTC");
+  if (process.env.HARBOR_BROWSER_QA_DIR)
+    await f.locator(".security-card").screenshot({path:join(process.env.HARBOR_BROWSER_QA_DIR,"settings.png")});
+  await settings.getByRole("combobox", {name:"共享内存"}).selectOption("2048");
+  await settings.getByRole("combobox", {name:"内存", exact:true}).selectOption("2048");
+  await expect(settings.getByRole("combobox", {name:"共享内存"})).toHaveValue("1024");
+  await settings.getByRole("button", {name:"取消"}).click();
+  await expect(settings.getByRole("combobox", {name:"内存", exact:true})).toHaveValue("4096");
   await click("启动会话");
   await expect.poll(() => launches).toEqual([[503, "selkies_unavailable"]]);
   assert.equal(elevated, false);
@@ -407,6 +447,11 @@ try {
   await click("固定菜单栏");
   await click("实时性能");
   await expect(f.locator(".stream-metrics")).toBeVisible();
+  await expect(f.locator(".session-diagnostics")).toContainText("宿主机分流");
+  await expect(f.locator(".session-diagnostics")).toContainText("85%");
+  await click("刷新会话快照");
+  if (process.env.HARBOR_BROWSER_QA_DIR)
+    await f.locator(".stream-metrics").screenshot({path:join(process.env.HARBOR_BROWSER_QA_DIR,"diagnostics.png")});
   await click("实时性能");
   await click("内网访问授权");
   await expect(bar.getByRole("button",{name:"撤销内网访问"})).toHaveAttribute("aria-pressed","true");
