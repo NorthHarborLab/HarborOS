@@ -1356,7 +1356,7 @@ onBeforeUnmount(() => {
         ><template #tasks
           ><TaskCenter
             v-if="wb.canQuote.value"
-            :api="wb.cliWorkbenchApi"
+            :api="wb.client.devWorkbench"
             :goals="wb.goalGranted.value"
             :custom="wb.customGranted.value"
             :select="openTask"
@@ -1456,7 +1456,9 @@ onBeforeUnmount(() => {
       :key="wb.activeWorkspaceId.value"
       :workspace-id="wb.activeWorkspaceId.value"
       :api="wb.client.devWorkbench"
-      :initial="'codex'"
+      :initial="
+        wb.composerParams.value.engine === 'custom' ? 'codex' : wb.composerParams.value.engine
+      "
       @connected="wb.openLinkedSession"
       @cancel="wb.historyOpen.value = false"
     />

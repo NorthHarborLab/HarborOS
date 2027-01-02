@@ -4,12 +4,12 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.5.0`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.5.0.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.6.1`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.6.1.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
 | `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.6.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.6.0.nupkg`）及 `packages.lock.json` |
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
 | `Harbor.Inference` | [推理进程池](../sdk/Harbor.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
-| `Harbor.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置与 Agent 后端 | 当前基线 `1.2.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
+| `Harbor.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置与 Agent 后端 | 当前基线 `1.4.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
 | 应用清单 | [HarborPackageManifest](../sdk/Harbor.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json`（`schemaVersion: 1`，Schema 见 `docs/schemas/manifest.schema.json`）与应用 `version` |
 | UDS、HTTP、事件与工具 | [后端客户端](../sdk/Harbor.AppSdk/HarborKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
 
@@ -296,9 +296,11 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 | `Harbor.Vector` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
 | `Harbor.Inference` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
 
-### 前端 SDK `1.5.x` 公开 API 与示例（当前基线 `1.5.0`）
+### 前端 SDK `1.6.x` 公开 API 与示例（当前基线 `1.6.1`）
 
-前端 1.5.0 保持握手协议版本 1。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
+AI 配置与 Harbor Agent 使用 1.6.1，其他前端沿用各自锁定的 1.5.0。[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)列出每个应用的确切版本和各版归档的 SHA-512。升级时按[工程手册](engineering.md)同步应用依赖、锁文件与归档。
+
+前端 1.6.1 保持握手协议版本 1。`desktopCliEngines` 和 `isDesktopCliEngine` 统一引擎标识校验。工作区目录保留 `loginRequired` 和 `off` 推理档位。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
 
 | Shell 握手字段 | 最早支持的桌面 SDK | 缺少该字段时的处理 |
 | --- | --- | --- |
@@ -542,11 +544,11 @@ public static class Program
 
 ## AI 服务兼容性
 
-[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.3.0`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置和 Harbor Agent 后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。仅调用模型且不使用能力目录的应用无需依赖此制品。
+[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.4.0`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置和 Harbor Agent 后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。仅调用模型且不使用能力目录的应用无需依赖此制品。
 
 仅调用 AI 的应用继续使用既有内核 SDK 路由和身份票据，无需新增能力或直连运行时。普通对话、流式输出、CLI 轮次和控制请求保持原有数据契约。宿主需随首次内核升级预置 [Harbor AI Runtime](../apps/system/ai-runtime/README.md)。服务断线时已派发的调用可能进入待核对状态，调用方应检查原调用回执，避免重复计费。
 
-AI 配置 1.3.0 通过 `client.appBackend.request` 调用[本应用后端](../apps/system/ai-settings/server/Program.cs)。下表中的路径只在该应用的代理内有效。服务端按在途管理员和非 root Linux UID 隔离清单，拒绝委托任务。写操作还要求 `ai.settings/edit`、`audit.write` 和有效的短时提权。
+AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../apps/system/ai-settings/server/Program.cs)。下表中的路径只在该应用的代理内有效。服务端按在途管理员和非 root Linux UID 隔离清单，拒绝委托任务。写操作还要求 `ai.settings/edit`、`audit.write` 和有效的短时提权。
 
 | 操作 | 输入与结果 |
 | --- | --- |
@@ -555,14 +557,35 @@ AI 配置 1.3.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 | `POST /management/plan` | 提交当前 `version`，返回变更列表、托管项及 `reviewId`。同账号的新预览会使旧预览失效。 |
 | `POST /management/apply` | 提交 `version` 和 `reviewId`。五分钟内限用一次，执行前重新检查目标文件。超时或断连后重新预览，避免重放写入。 |
 
+### 工作区 CLI 引擎
+
+`Harbor.AppSdk 0.6.0` 的 `Engine` 接受 `codex`、`agy`、`opencode`、`deepseek-harness` 和 `cursor`。新增三项只可在有 `workspaces.read` 与 `workspaces.rw` 的前台工作区发起流式轮次，拒绝委托任务、洁净室和独立补全。历史和审批请求需传入原引擎。平台命令行参数与可执行文件由内核控制。
+
+`SessionOperations`、`Modes`、模型输入和推理档位来自本次协商。原生模式 `default` 允许写入，`plan` 只在引擎声明时开放。保留模型 ID 原文，包括看似 JSON 的 DeepSeek Harness 标识。目录没有模型时先检查 `LoginRequired` 和警告。`canLoad=false` 的可续接记录可以关联，禁止伪造正文和分叉。用量估算不能当作厂商剩余额度。见[第六阶段验证范围](ai-roadmap.md#第六阶段的引擎接入)。
+
 ## Harbor Agent 模型轮次
 
-[Agent 1.9.0](../apps/harbor-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
+[Agent 1.13.0](../apps/harbor-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
 
 - 项目选择逻辑模型时使用 `defaultEngine=custom` 和 `defaultApiMode`。模型会话的 `apiMode` 必须是 `direct` 或 `assistant`。创建、续发和入队都要显式传入该策略，后端派发时按已保存的会话复核，拒绝切换策略和跨引擎参数。
 - 创建会话、续发或派发队首后，窗口取得运行中模型会话的 `id` 和 `turnKey`。窗口立即通过应用代理发起 `POST /sessions/{id}/run`，请求体仅需 `turnKey`。该请求保持前台账号有效，直到完成本轮模型调用、工具执行及上报。事件仍走会话流。
 - 核验在途身份和会话归属后按账号、会话和轮次原子领取。重复领取相同轮次只返回状态。未领取 30 秒后标记为中断，执行最长 30 分钟。停止操作或执行请求断开会取消本轮。传输异常时读取已有事件，不自动重发。中断不会撤销已发生的费用或文件变更。
 - 直连只构造 `Messages=[{role:"user",content:原文}]`，保留模型路由和系统预算。编程助手通过 `GET /engines?engine=custom` 返回 `assistantPolicy` 供核对。CLI 会话由各自原生协议管理，无需领取模型轮次。
+
+### 编程助手与协作接口
+
+`assistantPolicy` 返回 `version`、`systemPrompt`、`historyTurns`、`contextChars`、`maxCalls`、`maxTools`、`maxOutputTokens` 与 `maxTokensPerCall`。助手可按轮提交 `skipHistory: true`，由应用在选取历史之前处理。`workspaceTools` 和 `mode` 只控制当前轮。`plan` 可读文件，`accept-edits` 另开放 `apply_patch`，`sandbox` 另开放 `run_tests`。工具声明和后台执行都检查授权。直连拒绝扩展字段，不带编程提示词。
+
+以下操作由包内客户端使用 `POST /workbench/{operation}` 发出，请求体为 `{ "args": [...] }`。只接受前台账号请求，禁止委托任务。参数顺序见[工作台契约](../web/packages/contracts/src/devWorkbench.ts)。
+
+| 操作 | 校验与返回 |
+| --- | --- |
+| `previewEdit`、`previewTask` | 按会话与当前审批标识读取临时快照。文件差异、测试清单或输出及本次版本不写入审批通知 |
+| `approveAction` | 确认写入时传入 `editRevision`。运行和输出分别传入 `task.revision`，只有输出审批可以开启 `shareOutput`。未获准的输出不进入模型和会话记录 |
+| `sessionGoal`、`advanceGoal` | 保存、预约、暂停、清空、验收和按版本推进。可预约前台提醒，`offline: true` 被拒绝。推进时检查会话游标、队列、期限和目标额度。助手继续通过 `/run` 领取轮次 |
+| `projectTeam`、`mergeTeam` | 按项目保存团队，成员只能依赖在自己之前的会话。派工需匹配团队版本。合并需要同账号短期凭证，执行前重验分支、提交、路径和团队版本 |
+
+授权和状态以受理时的服务端检查为准。订阅只用于唤醒重新读取，流中断不会触发计费重试。详见[审批和派工决策](adr/0069-agent-harness.md)。
 
 ## 轮次事件、能力与上下文
 

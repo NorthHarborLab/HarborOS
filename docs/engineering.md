@@ -124,9 +124,9 @@ dotnet restore HarborOS.slnx --locked-mode
 bash scripts/sdk/export-sdk-artifacts.sh
 ```
 
-[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
+[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 Harbor Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-Harbor.AppSdk 当前版为 0.5.0。独立应用仍有锁定 0.3.0 与 0.4.0 的消费方。导出脚本先核对本地源，再查 NuGet 缓存。缺失时从固定提交 `9ea2eccd08b72cb657a071fbbe19118b136b7fd0`（0.3.0）或 `2f37814e4ec7f0d3b89b250f85dd5bc2d38db82f`（0.4.0）在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
+Harbor.AppSdk 当前版为 0.6.0。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
@@ -140,7 +140,9 @@ Harbor.AppSdk 当前版为 0.5.0。独立应用仍有锁定 0.3.0 与 0.4.0 的�
 )
 ```
 
-前端升级时更新应用 `web/vendor/` 的版本化 tgz 与 `package.json`，再在该目录执行 `pnpm install --lockfile-only`，审阅 `pnpm-lock.yaml` 后用 `pnpm install --frozen-lockfile` 复验。禁止将应用加入根工作区解决安装问题。
+前端升级时，先用 `openssl dgst -sha512 -binary "$ARCHIVE" | openssl base64 -A` 核对已导出的桌面 SDK 归档。`ARCHIVE` 指向 `.artifacts/sdk/npm/` 下对应版本的 tgz。在[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)的 `archives` 中为新版本登记带 `sha512-` 前缀的结果，保留已发布版本的摘要。`applications` 按清单 ID 为每个带界面的应用锁定一个版本。只调整本次升级的应用，新增或移除前端时同步更新记录。
+
+更新应用 `web/vendor/` 的版本化 tgz 与 `package.json`，再在该目录执行 `pnpm install --lockfile-only`，审阅 `pnpm-lock.yaml` 后用 `pnpm install --frozen-lockfile` 复验。在仓库根目录运行 `node web/scripts/check-packages.mjs` 核实当前导出及每个应用的依赖和归档。禁止将应用加入根工作区解决安装问题。
 
 ### 3.2 系统包与无网验证
 

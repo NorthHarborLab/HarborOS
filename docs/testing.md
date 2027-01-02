@@ -70,7 +70,7 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 
 AI 限额变更需在仓库根目录运行 `dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~Budget`，在 `apps/system/ai-invocations/web/` 和 `apps/system/ai-settings/web/` 分别运行 `pnpm run build`，然后在 `web/` 运行 `HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" corepack pnpm run test:browser ai-budgets.spec.ts --workers=1`。浏览器加载两个应用的构建产物，使用模拟会话和预算接口，覆盖展开与收起的侧栏入口、提权、保存、回读、版本冲突、确认删除和普通用户隔离。内核用例验证实际路由、数据库和预算执行。
 
-`modules:check` 仍用于历史目录。完成 SDK 导出后，在根目录运行 `node web/scripts/check-packages.mjs`。它将正式系统包与内核白名单逐一核对，检查独立应用集合、源码边界和全部应用的桌面 SDK 归档字节。新增应用同步更新清单和[能力基线](../scripts/verify/system-package-policy.json)，变更必须经过独立评审。
+`modules:check` 仍用于历史目录。完成 SDK 导出后，在根目录运行 `node web/scripts/check-packages.mjs`。它将正式系统包与内核白名单逐一核对，检查独立应用集合、源码边界和全部应用的桌面 SDK 归档字节。对照[发布记录](../web/desktop-sdk.lock.json)检查当前导出、各应用指定版本与 SHA-512。遗漏或多余的前端记录、错版及同名异包都会阻止验收。新增应用同步更新清单和[能力基线](../scripts/verify/system-package-policy.json)，变更必须经过独立评审。
 
 `bash scripts/verify/verify-harbor-os.sh` 串联根门禁、独立工程、候选构建与无网检查。默认串行，资源充足时设置 `HARBOR_VERIFY_JOBS` 为正整数。默认只收集浏览器用例，设置 `HARBOR_VERIFY_BROWSER=1` 后在隔离的 Shell 夹具下实跑字典、动画、按钮对比度及临时密码键盘回退。该组使用本地模拟接口，不能代替真实三源和完整的端到端测试。默认清除临时候选目录，设置 `HARBOR_CANDIDATE_DIR` 为尚不存在的绝对路径可保留本批候选，供签名前核对。
 
@@ -730,6 +730,51 @@ node apps/harbor-browser/tests/development-page.mjs "$HARBOR_STAGE_PARENT/harbor
 - 检查冒烟中直连首轮、队列派发、异常工具调用和重启后的策略。验证缺少前台身份、跨账号、重复领取和取消后领取都不会启动新的计费调用。编程助手应展示与实际发送一致的指令，跳过已中断的回复，超限时仅保留完整轮次。
 - 用隔离账号启用 Runtime、AI 配置与 Agent，设置有效调用预算，在回环地址配置记录请求的测试供应商。绑定临时 Git 项目并选 API 直连。输入两段首尾带空白的不同文本，确认供应商每次只收到本轮一条用户消息且没有工具定义。切换编程助手后应新建会话，关闭工具也要有编程指令。不要用真实密钥录制请求。
 - 在输入区逐项打开 Skill、MCP、同步及认证，检查打开的页面。仅打开管理页不应触发配置写入。模型直连需要前台执行请求，不能仅依据模拟网关放行判断真实账号与预算可用。
+
+### 新引擎离线联测
+
+使用 Linux x64、Bubblewrap、Python 3 和可执行的 Node。将 `HARBOR_AI_RUNTIME_STAGE` 指向已通过 `verify-app.sh` 的 Runtime 单包目录。另备受信版本的 OpenCode 原生程序、Cursor 官方 CLI 完整发行目录和独立 npm 项目安装的 `@deepseek-ai/dsh`。以下路径均为示例，替换成对应的绝对路径。不要把含用户配置的目录当作程序目录挂载。
+
+```bash
+export HARBOR_AI_RUNTIME_STAGE=/path/to/stage/ai-runtime
+export HARBOR_OPENCODE_CLI=/path/to/opencode
+export HARBOR_CURSOR_CLI=/path/to/dist-package/cursor-agent
+export HARBOR_DSH_NODE=/path/to/node
+export HARBOR_DSH_NODE_MODULES=/path/to/isolated-dsh/node_modules
+bash scripts/verify/ai-acp-engines.sh
+dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCli|FullyQualifiedName~AiRuntimeChatTests'
+```
+
+[脚本](../scripts/verify/ai-acp-engines.sh)创建临时主目录，清空环境并隔离网络。[测试程序](../scripts/verify/ai-acp-engines.mjs)使用一次性实例令牌连接原生 Runtime，转发 ACP 帧。核对三个目标的 Skill、MCP 写入与撤回、OpenCode 命令发现、DeepSeek Harness 的 MCP 参数、两轮请求和重启 CLI 后的上下文。再核对 OpenCode 历史回放和分叉、DeepSeek Harness 仅关联历史。Cursor 验证握手和无凭据时的拒绝。内核用例另用可控 CLI 测试审批归属、中断终态、历史工作区过滤、用量归属与配置回读。
+
+在 `apps/system/ai-settings/web` 执行 `pnpm run build` 后，到 `web` 执行 `HARBOR_TEST_WEB_SERVER_COMMAND="pnpm run dev" pnpm run test:browser ai-settings-runtime.spec.ts --workers=1`。确认五个同步目标均需手动勾选、平台变体与登录指引正确，预览过期不会写入。
+
+2027-01-01 第六阶段候选在 Linux x64 通过 Runtime 30 项、AI 配置后端 9 项和前端 41 项、Agent 前端 413 项、桌面工作区 1023 项、SDK 构建 4 项和 AI 配置浏览器 3 项测试。三个应用的 Native AOT 构建、包结构和无网沙箱校验通过。Agent 套接字冒烟在隔离临时盘通过。版本及账号验证范围见[路线图](ai-roadmap.md#第六阶段的引擎接入)。
+
+内核全量测试在共享磁盘运行时出现事件总线时延超限和候选路由取消。复验保持原断言，使用 Bubblewrap 临时挂载 `/tmp` 运行 273 项，另在宿主运行需单独创建 Bubblewrap 命名空间的 `CleanroomBubblewrapIsolatesRealHomeAndEnforcesReadOnlyWorkspace`，合计 274 项通过。事件总线与候选路由的 5 项用例在宿主单独复测也通过。真实厂商推理、OAuth、付费与整机发布验收另计。
+
+### 编程助手与团队验收
+
+[Agent 1.13.0](../apps/harbor-agent/README.md#编程助手的补丁与测试) 在第六阶段基础上单独升级。先发布本机内核与打包器，按上方流程用 `verify-app.sh` 构建 Agent 和 Runtime。设置两个互相独立的目录。
+
+- `PREVIOUS_STAGE` 指向保存的第六阶段候选父目录。套接字冒烟校验的旧版固定为 Agent 1.12.0。
+- `HARBOR_STAGE_PARENT` 指向包含 Agent 1.13.0 和 Runtime 1.4.0 的新候选父目录。若仅构建了 Agent，可改用第六阶段已核验的 Runtime 1.4.0 目录。
+
+```bash
+export HARBOR_AGENT_STAGE="$HARBOR_STAGE_PARENT/harbor-agent"
+export HARBOR_AGENT_BASELINE_STAGE="$PREVIOUS_STAGE/harbor-agent"
+export HARBOR_AI_RUNTIME_STAGE="$HARBOR_STAGE_PARENT/ai-runtime"
+export HARBOR_AGENT_BASELINE="$HARBOR_AGENT_BASELINE_STAGE/server/linux-x64/harbor-agent-server"
+node apps/harbor-agent/tests/smoke.mjs "$HARBOR_AGENT_STAGE/server/linux-x64/harbor-agent-server"
+bash scripts/verify/agent-harness-native.sh
+```
+
+- [原生套接字用例](../apps/harbor-agent/tests/smoke.mjs)在临时目录内启动新旧 Agent 后端，使用模拟 SDK。[编程与团队用例](../apps/harbor-agent/tests/harness.mjs)执行本机 Git、Python、Node 与 Bubblewrap。核对仅本轮排除历史、审批后历史保留、越权与重放、写入前文件变化、测试副本变更、输出拒绝和仅退出码、模型次数上限。核对同请求并发受理、目标到期前拒绝派发、团队前置依赖及暂停、同路径冲突、快进预览过期、分支合并和旧票拒绝。使用允许创建用户命名空间的非特权账号直接运行，隔离测试自身再创建沙箱。
+- [原生安装演练](../scripts/verify/agent-harness-native.sh)在独立网络和空白主目录内生成一次性发布者、账号和模型路由。真实内核验签安装，读取旧会话。通过登录态应用代理和真实 Runtime 访问回环模型，核对用量、轮次限额、读取、差异确认与租约写入。停用后恢复备份、检查数据库完整性、重新安装旧包并核对会话游标。临时账户和密钥随沙箱释放。
+- 另用提交 `a30920d` 的 Agent 1.11.0 验证跨阶段升级。将 `HARBOR_AGENT_BASELINE_STAGE` 指向该版本的单包目录，只运行 `bash scripts/verify/agent-harness-native.sh`。1.11.0 和 1.12.0 分别升级到 1.13.0、恢复备份并回退均通过。该演练使用已更新的内核和 Runtime，只覆盖 Agent 安装与数据恢复。
+- 2027-01-01 Linux x64 验收通过。Agent 前端 44 个文件共 413 项测试，锁定还原、类型检查、lint、Native AOT、源码及候选结构检查、无网校验、原生套接字和安装回退演练通过。内核 CLI、Runtime 断连和系统包更新回退 3 项、受控安装 8 项、Runtime 30 项回归通过。四项 C# 门禁通过。
+- 合并前从干净工作树复核。桌面工作区 1023 项、工程 40 项、SDK 4 项、打包 20 项、AI 配置浏览器 3 项通过。34 个前端的桌面 SDK 版本和归档校验通过。内核首次测试出现本地向量进程内存超限，复测时另有共享磁盘上的时延和请求过期问题。独立复测真实 ONNX 用例通过。沿用第六阶段的临时盘方法运行 273 项，需单独创建隔离环境的用例在宿主运行，合计 274 项通过。宿主另跑 AI CLI 与 Runtime 对话 7 项通过。
+- 生产验收另按[部署手册](deployment.md#第七阶段-agent-升级)执行。逐个记录真实供应商、登录及同账号撤权、调用费用、项目所属用户、隔离依赖、备份校验值和回退版本。仅在授权环境使用实际模型。本次未对生产主机和外部账号执行这些操作。
 
 ## AI 配置的本机管理
 

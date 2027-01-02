@@ -7,7 +7,7 @@ import { pinProject } from "../../agentBackendClient";
 import { agentFeedback } from "../agentFeedback";
 import { tAgent } from "../agentLocale";
 import { projectDirectoryColumns } from "../definitions/columns";
-import { apiMode, routeName } from "../helpers/engineRoutes";
+import { apiMode, routeName, engineRoutes } from "../helpers/engineRoutes";
 import { formatModeLabel } from "../definitions/constants";
 import type { DesktopDevProject } from "../definitions/types";
 
@@ -151,11 +151,7 @@ function handleConfirm(): void {
       />
       <select v-model="engine" :aria-label="tAgent('按引擎筛选', 'Filter by engine')">
         <option value="">{{ tAgent("全部引擎", "All engines") }}</option>
-        <option
-          v-for="key in ['codex', 'agy', 'assistant', 'direct'] as const"
-          :key="key"
-          :value="key"
-        >
+        <option v-for="key in engineRoutes" :key="key" :value="key">
           {{ routeName(key) }}
         </option>
       </select>

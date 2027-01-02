@@ -167,6 +167,11 @@ internal sealed class Profile
     private void AddSkill(JsonObject item, EngineDefinition engine, string name, Func<string, string> read)
     {
         CheckKeys(item, "name", "source", "targets", "variants", "files");
+        if (engine.Id == "opencode" && (name.Length > 64 || name.EndsWith('-') || name.Contains("--", StringComparison.Ordinal) ||
+            name.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-')))
+        {
+            throw new ArgumentException("invalid_opencode_skill_name");
+        }
         var relative = Text(item, "source");
         if (item["variants"] is JsonObject variants)
         {

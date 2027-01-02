@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isDesktopCliEngine, desktopCliEngines } from "@harbor/desktop-sdk";
+import { routeName } from "../helpers/engineRoutes";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import type { DesktopDevEngineKind, DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
@@ -97,7 +99,7 @@ const visibleMessages = computed(() => {
 function switchEngine(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
   archived.value = false;
-  if (value === "codex" || value === "agy") void model.load(value);
+  if (isDesktopCliEngine(value)) void model.load(value);
 }
 onMounted(() => model.load());
 </script>
@@ -119,8 +121,9 @@ onMounted(() => model.load());
         <label
           >本机引擎
           <select :value="engine" :disabled="saving" @change="switchEngine" aria-label="历史引擎">
-            <option value="agy">Antigravity</option>
-            <option value="codex">Codex</option>
+            <option v-for="id in desktopCliEngines" :key="id" :value="id">
+              {{ routeName(id) }}
+            </option>
           </select>
         </label>
         <button

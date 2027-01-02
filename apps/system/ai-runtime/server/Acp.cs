@@ -5,7 +5,7 @@ using Harbor.AppSdk;
 namespace Harbor.AiRuntime;
 
 /// <summary>
-/// 处理 agy 的 ACP 会话协商和受控双向交互
+/// 处理各引擎的 ACP 会话协商和受控双向交互
 /// </summary>
 internal sealed partial class RuntimeSession
 {
@@ -14,17 +14,31 @@ internal sealed partial class RuntimeSession
     /// </summary>
     /// <param name="rpc">双向协议客户端</param>
     /// <param name="ct">取消信号</param>
+    /// <param name="engine">绑定本次连接的引擎代码</param>
     /// <returns>通过版本校验的服务端能力</returns>
-    private static async Task<JsonElement> InitializeAcpAsync(AiCliRpcClient rpc, CancellationToken ct)
+    private static async Task<JsonElement> InitializeAcpAsync(AiCliRpcClient rpc, string engine, CancellationToken ct)
     {
         var hello = await rpc.RequestAsync("initialize", w => new JsonObject
         {
             ["protocolVersion"] = 1, ["clientCapabilities"] = new JsonObject(),
-            ["clientInfo"] = new JsonObject { ["name"] = "harbor-ai", ["version"] = "1.3.0" }
+            ["clientInfo"] = new JsonObject { ["name"] = "harbor-ai", ["version"] = "1.4.0" }
         }.WriteTo(w), ct);
         if (hello.GetField("protocolVersion") is not { ValueKind: JsonValueKind.Number } version || version.GetInt32() != 1)
         {
             throw new InvalidDataException("acp_version_unsupported");
+        }
+        if (engine == "cursor" && hello.GetItems("authMethods").Any(item => item.GetString("id") == "cursor_login"))
+        {
+            using var auth = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            auth.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                await rpc.RequestAsync("authenticate", w => new JsonObject { ["methodId"] = "cursor_login" }.WriteTo(w), auth.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new InvalidOperationException("cursor_auth_timeout");
+            }
         }
         return hello.GetField("agentCapabilities");
     }
@@ -48,6 +62,41 @@ internal sealed partial class RuntimeSession
             name == "load" && capabilities.GetField("loadSession").ValueKind == JsonValueKind.True).ToArray();
 
     /// <summary>
+    /// 将可写的原生模式映射到已知标识, 不推断自定义模式的权限
+    /// </summary>
+    /// <param name="engine">稳定引擎代码</param>
+    /// <param name="modes">当前会话实际声明的模式</param>
+    /// <returns>可写模式的原生标识或空值</returns>
+    private static string? NativeMode(string engine, string[] modes) =>
+        engine == "opencode" && modes.Contains("build") ? "build" :
+        engine == "cursor" && modes.Contains("agent") ? "agent" :
+        modes.Contains("default") ? "default" : null;
+
+    /// <summary>
+    /// 仅在引擎明确声明时提供计划模式, 无模式协议使用显式可写的原生默认值
+    /// </summary>
+    /// <param name="engine">当前平台</param>
+    /// <param name="native">原生可用模式</param>
+    /// <returns>工作台可选的规范模式</returns>
+    internal static string[] WorkspaceModes(string engine, string[] native)
+    {
+        if (engine == "agy")
+        {
+            return native;
+        }
+        var modes = new List<string>();
+        if (native.Contains("plan"))
+        {
+            modes.Add("plan");
+        }
+        if (native.Length == 0 || NativeMode(engine, native) is not null)
+        {
+            modes.Add("default");
+        }
+        return modes.ToArray();
+    }
+
+    /// <summary>
     /// 应用已声明的模型, 模式和推理档位, 不静默替换用户选择
     /// </summary>
     /// <param name="rpc">当前连接</param>
@@ -59,9 +108,24 @@ internal sealed partial class RuntimeSession
     private static async Task ConfigureAcpAsync(AiCliRpcClient rpc, string id, JsonElement session, JsonObject input, CancellationToken ct)
     {
         var current = session;
+        var engine = input["engine"]!.ToString();
+        var mode = input["mode"]?.ToString() ?? "plan";
+        var nativeModes = AiCliParsers.ParseAcpSession(session).Modes;
+        if (engine != "agy" && !WorkspaceModes(engine, nativeModes).Contains(mode))
+        {
+            throw new InvalidOperationException("acp_unsupported_mode");
+        }
         foreach (var name in new[] { "model", "mode", "thought_level" })
         {
             var value = input[name == "thought_level" ? "effort" : name]?.ToString();
+            if (name == "mode" && engine != "agy" && mode == "default")
+            {
+                if (nativeModes.Length == 0)
+                {
+                    continue;
+                }
+                value = NativeMode(engine, nativeModes);
+            }
             if (string.IsNullOrWhiteSpace(value) || value == "default" && name != "mode")
             {
                 continue;
@@ -74,7 +138,7 @@ internal sealed partial class RuntimeSession
                 {
                     continue;
                 }
-                if (!option.GetItems("options").Any(o => o.GetString("value") == value))
+                if (!AiCliParsers.AcpChoices(option).Any(o => o.GetString("value") == value))
                 {
                     throw new InvalidOperationException("acp_unsupported_" + name);
                 }
@@ -157,9 +221,20 @@ internal sealed partial class RuntimeSession
             }
         }, ct);
         client = rpc;
-        var caps = await InitializeAcpAsync(rpc, ct);
+        var engine = input["engine"]!.ToString();
+        if (isolated && engine != "agy")
+        {
+            throw new InvalidOperationException("workspace_required");
+        }
+        var caps = await InitializeAcpAsync(rpc, engine, ct);
         var operations = AcpOperations(caps);
-        var servers = new JsonArray();
+        var servers = engine == "deepseek-harness" && input["actorHome"]?.ToString() is { Length: > 0 } home
+            ? SyncPlan.AcpServers(home) : new JsonArray();
+        if (servers.Any(server => server?["type"]?.ToString() == "http") &&
+            caps.GetField("mcpCapabilities").GetField("http").ValueKind != JsonValueKind.True)
+        {
+            throw new InvalidOperationException("acp_http_mcp_unavailable");
+        }
         if (isolated && input["mcp"]?.ToString() is { } bridge)
         {
             servers.Add((JsonNode)new JsonObject
@@ -202,7 +277,7 @@ internal sealed partial class RuntimeSession
         await emit(new("session", ExternalSessionId: id), ct);
         if (key is not null)
         {
-            live = new LiveTurn(rpc, input["mode"]?.ToString() != "plan", true) { Target = new(id, "") };
+            live = new LiveTurn(rpc, input["mode"]?.ToString() != "plan", engine) { Target = new(id, "") };
             if (!_activeTurns.TryAdd(key, live))
             {
                 throw new InvalidOperationException("duplicate_turn");

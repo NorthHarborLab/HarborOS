@@ -1,4 +1,5 @@
 import type { DesktopDevGoal, DesktopDevSession, DesktopDevTeam } from "@harbor/desktop-sdk";
+import { waitForTurn } from "./turnSignal";
 import { createRequestId } from "./turnSubmission";
 import { readTeam, teamSnapshot, teamStop, type TeamApi, type TeamMember } from "./worktreeTeam";
 
@@ -82,16 +83,7 @@ async function waitForResult(api: TeamApi, row: TeamMember, run: OnlineRun) {
     if (state.status !== "running") return state;
     if (state.deadline && Date.parse(state.deadline) <= Date.now())
       throw new Error("目标已到截止时间，请在原会话检查在途轮次");
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, 2500);
-      function done() {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", done);
-        resolve();
-      }
-      signal.addEventListener("abort", done, { once: true });
-      if (signal.aborted) done();
-    });
+    await waitForTurn(api, row.slot.sessionId, state.latestSequence, signal);
   }
 }
 

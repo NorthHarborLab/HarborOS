@@ -225,6 +225,7 @@ export function createAgentClient(client = createDesktopClient()): Client {
     organizeSession: (id, body) => post(session(id) + "/organize", body),
     interruptSession: (id) => post(session(id) + "/interrupt"),
     turnQueue: (id, body) => post(session(id) + "/queue", body),
+    advanceGoal: (...args) => submit("/workbench/advanceGoal", { args }),
     dispatchQueuedTurn: (id, clientRequestId, queueRevision, expectedSequence) =>
       submit(session(id) + "/dispatch", { clientRequestId, queueRevision, expectedSequence }),
     onSessionStream(listener) {

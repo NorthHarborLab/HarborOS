@@ -4,6 +4,17 @@
 
 ## 未发布
 
+### Harbor AI 第七阶段
+
+- Harbor Agent 1.13.0 可按轮排除历史。编程助手限制推理与工具用量，写入须审阅差异。断网测试支持 Python 和 Node，用户可选择是否分享隔离执行结果。
+- 会话目标和团队支持依赖、轮次与时间额度、前台续发和冲突检查。合并本地分支前需核对路径与提交。已配套更新内核、桌面、Runtime 和 AI 配置的主机可从 Agent 1.11.0 或 1.12.0 直接升级。详见[验收](docs/testing.md#编程助手与团队验收)与[升级](docs/deployment.md#第七阶段-agent-升级)。
+
+### Harbor AI 第六阶段
+
+- Harbor Agent 1.12.0 可在项目和新会话选用 OpenCode、DeepSeek Harness、Cursor。Runtime 1.4.0 通过 ACP 处理模型、输入、审批、取消和会话恢复。DeepSeek Harness 的历史可关联，当前版本不回放正文。
+- AI 配置和管理库 1.4.0 提供五个平台的 Skill、MCP 授权预览、同步、撤回和认证引导。新增平台需逐个勾选。
+- 内核增加三项受控启动程序，桌面 SDK 1.6.1 扩充引擎标识和目录校验。请先核对[升级顺序](docs/deployment.md#第六阶段引擎升级)与[验收边界](docs/ai-roadmap.md#第六阶段的引擎接入)。
+
 ### Harbor Ladder 1.6.0 与内核停机回收
 
 - 「应用分流」新增[虚拟网卡快捷配置](apps/harbor-ladder/web/README.md#虚拟网卡快捷配置)。可查看路由和 WireGuard 对端，预览网段排除、对端分流和 Tailscale 进程绑定。保存草稿后仍需手动发布并确认。沿用现有的 `host.network` 权限。

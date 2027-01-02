@@ -9,6 +9,28 @@ namespace Harbor.AiRuntime.Tests;
 public sealed class ParserTests
 {
     /// <summary>
+    /// 验证分组模型和推理选项保持原生标识, 缺少模式不能被标为只读
+    /// </summary>
+    [Fact]
+    public void DeepSeekOptionsKeepOpaqueValuesAndNoImplicitPlan()
+    {
+        using var json = JsonDocument.Parse("""
+            {"configOptions":[{"id":"model","category":"model","currentValue":"[\"provider\",\"flash\"]",
+              "options":[{"group":"provider","options":[{"value":"[\"provider\",\"flash\"]","name":"Flash"}]}]},
+              {"id":"reasoning_effort","category":"thought_level","currentValue":"high","options":[{"value":"off"},{"value":"high"}]}]}
+            """);
+        var (models, modes) = AiCliParsers.ParseAcpSession(json.RootElement);
+        var model = Assert.Single(models);
+        Assert.Equal("""["provider","flash"]""", model.Id);
+        Assert.True(model.IsDefault);
+        Assert.Equal("high", model.DefaultEffort);
+        Assert.Equal(["off", "high"], model.Efforts);
+        Assert.Equal(["default"], RuntimeSession.WorkspaceModes("deepseek-harness", modes));
+        Assert.Equal(["plan", "default"], RuntimeSession.WorkspaceModes("opencode", ["plan", "build", "research"]));
+        Assert.Empty(RuntimeSession.WorkspaceModes("cursor", ["unsupported"]));
+    }
+
+    /// <summary>
     /// 验证 agy usage --json 输出解析为准确的配额窗口百分比与重置时间
     /// </summary>
     [Fact]
@@ -35,7 +57,7 @@ public sealed class ParserTests
     /// 验证 agy ACP session/new 同时支持 availableModels 与 configOptions 模型及模式提取
     /// </summary>
     [Fact]
-    public void ParseAgySessionMergesAvailableModelsAndConfigOptions()
+    public void ParseAcpSessionMergesAvailableModelsAndConfigOptions()
     {
         const string sample = """
             {
@@ -55,7 +77,7 @@ public sealed class ParserTests
             """;
 
         using var doc = JsonDocument.Parse(sample);
-        var (models, modes) = AiCliParsers.ParseAgySession(doc.RootElement);
+        var (models, modes) = AiCliParsers.ParseAcpSession(doc.RootElement);
         Assert.Equal(2, models.Length);
         Assert.True(models[0].IsDefault);
         Assert.Equal("Gemini Neon (High)", models[0].DisplayName);

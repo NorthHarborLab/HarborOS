@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { chatEngineName } from "../definitions/constants";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import SelectionDiff from "@harbor/dev-editor/preview";
@@ -35,9 +36,7 @@ watch(issue, (val) => {
 const disabled = computed(
   () => running.value || (preview.value ? !ready.value : !instruction.value.trim()),
 );
-const engine = computed(
-  () => ({ agy: "Antigravity", codex: "Codex", custom: "自定义 AI" })[props.receiver.engine],
-);
+const engine = computed(() => chatEngineName(props.receiver.engine));
 const staged = ref(false);
 let binding: { dispose(): void } | undefined;
 let closed = false;

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { routeName } from "../helpers/engineRoutes";
+import { tAgent } from "../agentLocale";
 import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
@@ -21,25 +24,17 @@ watch(
 );
 const continuous = ref(false);
 const scheduling = ref(false);
-const dispatch = ref<"remind" | "window" | "offline">("remind");
-const consent = ref(false);
-const offline = computed(() => dispatch.value === "offline");
-watch([dispatch, () => props.model, () => props.engine], () => {
-  consent.value = false;
-});
+const dispatch = ref<"remind" | "window">("remind");
 const delay = ref(5);
 const unit = ref(60);
 const delaySeconds = computed(() => delay.value * unit.value);
 const canSchedule = computed(
   () => !!state.value && ["ready", "paused", "next"].includes(state.value.status),
 );
-const cancelSchedule = computed(
-  () => !!state.value?.scheduledFor && (state.value.offline || state.value.status !== "due"),
-);
+const cancelSchedule = computed(() => !!state.value?.scheduledFor && state.value.status !== "due");
 function stopScheduling() {
   scheduling.value = false;
   dispatch.value = "remind";
-  consent.value = false;
   delay.value = 5;
   unit.value = 60;
 }
@@ -72,15 +67,11 @@ const label = computed(() =>
   clear.value
     ? "确认清除"
     : scheduling.value
-      ? offline.value
-        ? "授权离线推进一轮"
-        : dispatch.value === "window"
-          ? "预约并在线推进"
-          : "预约提醒"
+      ? dispatch.value === "window"
+        ? "预约并在线推进"
+        : "预约提醒"
       : props.goal.waiting.value || cancelSchedule.value
-        ? state.value?.offline
-          ? "撤销离线预约"
-          : "取消预约"
+        ? "取消预约"
         : editing.value
           ? "保存目标"
           : automatic.value
@@ -96,7 +87,7 @@ const disabled = computed(() => {
     return (
       props.locked ||
       !canSchedule.value ||
-      (offline.value && (!consent.value || !props.model)) ||
+      (dispatch.value === "window" && !props.model) ||
       !Number.isInteger(delay.value) ||
       delaySeconds.value < 10 ||
       delaySeconds.value > 604800
@@ -132,7 +123,6 @@ async function submit() {
           revision,
           expectedSequence: snapshot.latestSequence,
           delaySeconds: delaySeconds.value,
-          ...(offline.value ? { offline: true } : {}),
         },
         dispatch.value === "window",
       )
@@ -171,9 +161,9 @@ async function submit() {
           {{
             engine === "custom"
               ? "自定义 AI · 按场景计费"
-              : engine === "agy"
-                ? "Antigravity · 本机账号"
-                : "Codex · 本机账号"
+              : isDesktopCliEngine(engine)
+                ? routeName(engine) + tAgent(" · 本机账号", " · Local account")
+                : engine
           }}
           · {{ model || "当前默认模型" }} · 计划模式
         </p>
@@ -268,42 +258,35 @@ async function submit() {
                 <select v-model="dispatch" aria-label="到时操作" :disabled="busy">
                   <option value="remind">只提醒我</option>
                   <option value="window">本窗口在线时推进一轮</option>
-                  <option value="offline" :disabled="!model">允许服务端离线推进一轮</option>
                 </select>
               </label>
               <p v-if="dispatch === 'remind'">
-                可预约 10 秒到 7 天后。到时只发送提醒，不会自动调用模型。
+                可预约 10 秒到 7 天后。到时在目标面板提示，不会自动调用模型。
               </p>
               <p v-else-if="dispatch === 'window'">
-                请保持此会话打开，切换会话、刷新或关闭窗口后只保留提醒。自动调用模型可能产生费用。
+                请保持此会话打开，切换会话、刷新或关闭窗口后只保留预约时间。自动调用模型可能产生费用。
               </p>
-              <template v-else>
-                <p>
-                  即使关闭窗口或退出登录，服务端也可按当前账号和模型推进一轮。预约时间起 15
-                  分钟内有效，仍受目标预算限制。受理前可在这里撤销。
-                </p>
-                <label class="actions">
-                  <input type="checkbox" v-model="consent" :disabled="busy" />
-                  我同意离线发送目标和验收条件，并承担本轮模型费用
-                </label>
-              </template>
-              <p v-if="!model">离线推进需要会话已指定模型。</p>
+              <p v-if="!model">
+                {{ tAgent("自动推进需要指定模型。", "Choose a model to enable automatic turns.") }}
+              </p>
             </template>
             <p v-else-if="goal.waiting.value">
-              已允许本窗口自动推进一轮。关闭窗口或切换会话后只保留提醒。
+              已允许本窗口自动推进一轮。关闭窗口或切换会话后只保留预约时间。
             </p>
             <p v-else-if="automatic">
               连续推进已开启。暂停只取消后续派发，结束当前轮次请使用会话中断。
             </p>
             <template v-else>
-              <p v-if="state.offline && ['scheduled', 'due'].includes(state.status)">
-                已授权服务端离线推进一轮，关闭窗口后仍然有效。撤销仅阻止尚未受理的轮次，已开始的轮次请在会话中断。
-              </p>
-              <p v-else-if="state.status === 'scheduled'">
-                等待任务服务检查，到时可在此处推进一轮。若长时间未触发，请检查任务管理中的目标预约。
+              <p v-if="state.status === 'scheduled'">
+                {{
+                  tAgent(
+                    "到时请在本窗口确认或推进。",
+                    "Return to this window when the reminder is due.",
+                  )
+                }}
               </p>
               <p v-if="state.status === 'missed'">
-                预约未执行。请取消预约并核对权限、会话、队列和剩余预算。
+                预约已过期。请取消预约并核对会话、队列和剩余预算。
               </p>
               <label v-if="canAdvance && state.status !== 'due'" class="actions">
                 <input v-model="continuous" type="checkbox" :disabled="locked" />
@@ -326,7 +309,7 @@ async function submit() {
                   预约推进
                 </button>
                 <button
-                  v-if="state.status === 'due' && !state.offline"
+                  v-if="state.status === 'due'"
                   class="button"
                   type="button"
                   :disabled="busy"

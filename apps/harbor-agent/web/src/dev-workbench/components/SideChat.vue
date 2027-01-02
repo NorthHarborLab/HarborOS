@@ -176,6 +176,8 @@ function submit(event: KeyboardEvent) {
       >
         <option value="codex">Codex</option>
         <option value="agy">Antigravity</option>
+        <option value="opencode">OpenCode</option>
+        <option value="cursor">Cursor</option>
         <option value="assistant" :disabled="!canCustom">{{ routeName("assistant") }}</option>
         <option value="direct" :disabled="!canCustom">{{ routeName("direct") }}</option>
       </select>

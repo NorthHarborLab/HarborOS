@@ -151,6 +151,85 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                 send({"id":req_id,"result":result})
             """);
 
+        var engines = new[] { "opencode", "deepseek-harness", "cursor" };
+        foreach (var name in engines)
+        {
+            var path = Path.Combine(binDir, name);
+            await File.WriteAllTextAsync(path, """
+                #!/usr/bin/env python3
+                import sys, json, os
+                engine = os.path.basename(__file__)
+                if sys.argv[1:] == ["--version"]:
+                    print(engine+" 1.0")
+                    sys.exit(0)
+                if sys.argv[1:] == ["status"] and engine == "cursor":
+                    print("Not logged in" if os.path.exists(__file__+".logged-out") else "Logged in")
+                    sys.exit(0)
+                assert sys.argv[1:] == ["acp"]
+                sid = "local-"+engine
+                dsh = engine == "deepseek-harness"
+                model = '["official","flash"]' if dsh else engine+"/next"
+                logged = engine != "cursor"
+                def send(**data):
+                    print(json.dumps({"jsonrpc":"2.0", **data}), flush=True)
+                def update(kind, **fields):
+                    send(method="session/update",params={"sessionId":sid,"update":{"sessionUpdate":kind,**fields}})
+                def options():
+                    opts = [{"value":model,"name":"Native"}]
+                    opt = [{"id":"model","category":"model","currentValue":"old","options":[{"group":"official","options":opts}] if dsh else opts}]
+                    if not dsh:
+                        opt += [{"id":"mode","currentValue":"plan","options":[{"value":"plan"},{"value":"agent" if engine=="cursor" else "build"}]}]
+                    return opt
+                for line in sys.stdin:
+                    msg = json.loads(line)
+                    args = msg["params"]
+                    method = msg["method"]
+                    if method == "initialize":
+                        caps = {"list":{}}
+                        if engine != "cursor":
+                            caps["resume"] = {}
+                        result = {"protocolVersion":1,"agentCapabilities":{"loadSession":not dsh,"sessionCapabilities":caps,
+                            "promptCapabilities":{"image":not dsh}},"authMethods":[{"id":"cursor_login"}] if not logged else []}
+                    elif method == "authenticate":
+                        assert engine=="cursor" and args=={"methodId":"cursor_login"}
+                        logged = True
+                        result = {}
+                    elif method == "session/list":
+                        assert logged
+                        result = {"sessions":[{"sessionId":sid,"cwd":os.getcwd()},{"sessionId":"other","cwd":"/foreign"}]}
+                    elif method in ("session/new","session/load","session/resume"):
+                        assert logged and args["cwd"]==os.getcwd()
+                        if method != "session/new":
+                            assert args["sessionId"]==sid and method==("session/load" if engine=="cursor" else "session/resume")
+                        result = {"sessionId":sid, "configOptions":options()}
+                        configured = set()
+                    elif method=="session/set_config_option":
+                        name = args["configId"]
+                        assert args["value"]==(model if name=="model" else "agent" if engine=="cursor" else "build")
+                        configured.add(name)
+                        result = {}
+                    elif method=="session/prompt":
+                        assert configured==({"model"} if dsh else {"model","mode"})
+                        prompt = args["prompt"][0]["text"]
+                        if prompt=="stop":
+                            update("agent_message_chunk",content={"text":"pending"})
+                            cancel = json.loads(next(sys.stdin))
+                            assert cancel["method"]=="session/cancel" and cancel["params"]["sessionId"]==sid
+                            result = {"stopReason":"cancelled"}
+                        else:
+                            send(method="session/request_permission",id="approval",params={"sessionId":sid,
+                                "toolCall":{"title":"edit sample","kind":"edit","toolCallId":"one"},
+                                "options":[{"optionId":"ok","kind":"allow_once"}]})
+                            decision=json.loads(next(sys.stdin))
+                            assert decision["result"]["outcome"]=={"outcome":"selected","optionId":"ok"}
+                            update("agent_message_chunk",content={"text":"ok-"+engine})
+                            result = {"stopReason":"end_turn","usage":{"inputTokens":21,"outputTokens":13}}
+                    else:
+                        raise ValueError(method)
+                    send(id=msg["id"],result=result)
+                """);
+        }
+
         var fakeCodex = Path.Combine(binDir, "fake-codex.py");
         await File.WriteAllTextAsync(fakeCodex, """
             #!/usr/bin/env python3
@@ -238,6 +317,10 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
             var execMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             File.SetUnixFileMode(fakeAgy, execMode);
             File.SetUnixFileMode(fakeCodex, execMode);
+            foreach (var name in engines)
+            {
+                File.SetUnixFileMode(Path.Combine(binDir, name), execMode);
+            }
         }
 
         var app = await KernelApplication.BuildInitializedAsync(
@@ -290,6 +373,24 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                 new AiCliEngineConfigItem("agy", "Fake Agy", true, fakeAgy, now),
                 new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now),
             ], CancellationToken.None);
+
+            await aiCli.UpdateConfigItemsAsync(engines.Select(name =>
+                new AiCliEngineConfigItem(name, name, true, Path.Combine(binDir, name), now)).ToArray(), default);
+            var logout = Path.Combine(binDir, "cursor.logged-out");
+            await File.WriteAllTextAsync(logout, "");
+            Assert.True((await aiCli.DiscoverEngineAsync(301, currentUid, false, "cursor", workspaceDir, true, default)).LoginRequired);
+            File.Delete(logout);
+            foreach (var name in engines)
+            {
+                var info = await aiCli.DiscoverEngineAsync(301, currentUid, false, name, workspaceDir, true, default);
+                Assert.Equal(name, info.Engine);
+                Assert.Equal("acp", info.Protocol);
+                Assert.False(info.LoginRequired);
+                Assert.Equal(name != "deepseek-harness", info.Modes.Contains("plan"));
+                Assert.Contains("default", info.Modes);
+                Assert.Equal(name != "deepseek-harness", Assert.Single(info.Models).InputModalities.Contains("image"));
+                Assert.Empty(Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, name, true, default)).Engines).Quotas);
+            }
 
             var denied = Assert.Single((await aiCli.QuotasAsync(301, currentUid, false, "agy", false, default)).Engines);
             Assert.Equal(TimeSpan.FromMinutes(5), AiCliService.QuotaLifetime(denied));
@@ -437,6 +538,10 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", Mode: "accept-edits", WorkspaceId: "ws-alice")));
                         Assert.Equal(403, writeDenied.StatusCode);
                         Assert.Equal("capability_denied", writeDenied.ErrorCode);
+
+                        var noGrant = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new("opencode", "test", Mode: "default", WorkspaceId: "ws-alice")));
+                        Assert.Equal(403, noGrant.StatusCode);
 
                         // 3. 方案 A: 后台任务 (带 TaskId) 未配置 CLI 预占上限必须拒绝
                         var delegatedDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
@@ -637,6 +742,50 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                 Assert.True(done);
                                 Assert.Equal(editable, approved);
                             }
+                            foreach (var name in engines)
+                            {
+                                var modelId = name == "deepseek-harness" ? """["official","flash"]""" : name + "/next";
+                                foreach (var prompt in new[] { "first", "stop" })
+                                {
+                                    var key = Guid.NewGuid().ToString("N");
+                                    var seen = new List<string>();
+                                    await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
+                                        new(name, prompt, Mode: "default", Model: modelId, WorkspaceId: "ws-alice",
+                                            ExternalSessionId: prompt == "stop" ? "local-" + name : null, ControlId: key), reviewTimeout.Token))
+                                    {
+                                        seen.Add(evt.Kind);
+                                        if (evt.Kind == "approval")
+                                        {
+                                            using var details = JsonDocument.Parse(evt.Content!);
+                                            Assert.Equal(name, details.RootElement.GetProperty("kind").GetString());
+                                            var answer = new HarborSdkCodexRequest("ws-alice", "approve", key,
+                                                details.RootElement.GetProperty("approvalId").GetString(), Engine: name);
+                                            await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(answer with { Engine = "agy" }));
+                                            await sdkClient.ControlCodexAsync(answer);
+                                        }
+                                        if (evt.Kind == "assistant" && prompt == "stop")
+                                        {
+                                            await sdkClient.ControlCodexAsync(new("ws-alice", "interrupt", key, Engine: name));
+                                        }
+                                        if (evt.Kind == "done" && prompt == "first")
+                                        {
+                                            Assert.Equal(21, evt.PromptTokens);
+                                            Assert.Equal(13, evt.CompletionTokens);
+                                            Assert.Equal("local-" + name, evt.ExternalSessionId);
+                                        }
+                                    }
+                                    Assert.Equal(prompt == "stop" ? new[] { "session", "assistant", "interrupted", "done" } :
+                                        ["session", "approval", "assistant", "done"], seen);
+                                }
+                            }
+                            var link = new HarborSdkCodexRequest("ws-alice", "read", ThreadId: "local-deepseek-harness", Engine: "deepseek-harness");
+                            var linked = await sdkClient.ControlCodexAsync(link);
+                            Assert.False(linked.Data["canLoad"]!.GetValue<bool>());
+                            Assert.False(linked.Data["canFork"]!.GetValue<bool>());
+                            Assert.Empty(linked.Data["messages"]!.AsArray());
+                            var outside = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                                sdkClient.ControlCodexAsync(link with { ThreadId = "other" }));
+                            Assert.Equal(403, outside.StatusCode);
                             var listing = await sdkClient.ControlCodexAsync(new("ws-alice", "list", Engine: "agy"));
                             Assert.Single(listing.Data["items"]!.AsArray());
                             var read = new HarborSdkCodexRequest("ws-alice", "read", ThreadId: "agy-conv-42", Engine: "agy");

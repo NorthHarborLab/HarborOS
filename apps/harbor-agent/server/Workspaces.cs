@@ -51,7 +51,7 @@ internal sealed partial class Agent
         {
             ["id"] = w.Id, ["projectId"] = tree?.Str("projectId") ?? w.Id,
             ["name"] = w.Name, ["worktreePath"] = w.RootPath, ["branchName"] = tree?.Str("branchName") ?? "",
-            ["isPrimary"] = tree is null, ["createdAt"] = DateTimeOffset.FromUnixTimeMilliseconds(w.CreatedAtMs).ToString("O")
+            ["existsOnDisk"] = Directory.Exists(w.RootPath), ["isPrimary"] = tree is null, ["createdAt"] = DateTimeOffset.FromUnixTimeMilliseconds(w.CreatedAtMs).ToString("O")
         };
     }
 
@@ -131,7 +131,8 @@ internal sealed partial class Agent
     /// <returns>保存后的项目</returns>
     private async Task<JsonObject> SaveProject(JsonObject input, string? id)
     {
-        if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") is not ("codex" or "custom" or "agy") ||
+        if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") != "custom" &&
+            !Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(input.Str("defaultEngine", "codex")) ||
             input.Str("defaultEngine") == "custom" && input.Str("defaultApiMode") is not ("direct" or "assistant") ||
             input.Str("defaultMode", "plan") is not ("plan" or "accept-edits" or "default" or "auto" or "sandbox"))
         {
@@ -228,7 +229,7 @@ internal sealed partial class Agent
     {
         var platforms = Harbor.AiRuntime.LocalProfile.Engines().OfType<JsonObject>()
             .ToDictionary(item => item.Need("id"), StringComparer.Ordinal);
-        if (engine is "agy" or "codex")
+        if (Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(engine))
         {
             var rootPath = string.IsNullOrWhiteSpace(workspaceId) ? null : (await Resolve(workspaceId)).RootPath;
             var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, rootPath, refresh), ct);
@@ -287,7 +288,7 @@ internal sealed partial class Agent
         var features = api["features"]!.AsArray().Select(item => item!.ToString()).ToHashSet();
         var canChat = features.Contains("stream") && features.Contains("explicitMessages");
         var canUseTools = features.Contains("tools");
-        var modes = canUseTools ? Strings("plan", "accept-edits") : Strings("plan");
+        var modes = canUseTools ? Strings("plan", "accept-edits", "sandbox") : Strings("plan");
         if (engine == "custom")
         {
             Check(canChat);
@@ -300,6 +301,8 @@ internal sealed partial class Agent
                 {
                     ["version"] = PolicyVersion, ["systemPrompt"] = CodingPrompt,
                     ["contextChars"] = ContextChars, ["historyTurns"] = HistoryTurns,
+                    ["maxCalls"] = MaxCalls, ["maxTools"] = MaxTools,
+                    ["maxOutputTokens"] = OutputTokens, ["maxTokensPerCall"] = CallTokens,
                 },
                 ["modes"] = modes,
                 ["commands"] = new JsonArray(),

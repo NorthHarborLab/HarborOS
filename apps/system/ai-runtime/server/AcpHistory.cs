@@ -41,7 +41,7 @@ internal sealed partial class RuntimeSession
             items.Add((JsonNode)new JsonObject
             {
                 ["externalId"] = id, ["updatedAt"] = row.GetString("updatedAt"),
-                ["title"] = string.IsNullOrEmpty(title) ? "Antigravity" : title[..Math.Min(120, title.Length)]
+                ["title"] = string.IsNullOrEmpty(title) ? id : title[..Math.Min(120, title.Length)]
             });
         }
         return new JsonObject
@@ -82,7 +82,7 @@ internal sealed partial class RuntimeSession
     /// <param name="command">经内核验证的目录请求</param>
     /// <param name="ct">前台调用取消信号</param>
     /// <returns>与 Agent 统一的历史响应</returns>
-    private async Task<JsonObject> AgyCatalogAsync(JsonObject command, CancellationToken ct)
+    private async Task<JsonObject> AcpCatalogAsync(JsonObject command, CancellationToken ct)
     {
         var cwd = command["cwd"]!.ToString();
         var input = command["request"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkCodexRequest) ?? throw new ArgumentException();
@@ -119,22 +119,30 @@ internal sealed partial class RuntimeSession
             rows.Add((JsonNode)new JsonObject { ["role"] = kind == "user_message_chunk" ? "user" : "assistant", ["text"] = text });
         }, ct);
         client = rpc;
-        var operations = AcpOperations(await InitializeAcpAsync(rpc, ct));
+        if (input.Engine != command["engine"]?.ToString())
+        {
+            throw new UnauthorizedAccessException();
+        }
+        var operations = AcpOperations(await InitializeAcpAsync(rpc, input.Engine, ct));
         if (input.Action == "list")
         {
             return await AcpPageAsync(rpc, operations, cwd, input.Text, ct);
         }
-        if (!operations.Contains("load") || input.Action is not ("read" or "fork") || input.ThroughTurnId is not null ||
-            input.Action == "fork" && !operations.Contains("fork"))
+        var canLoad = operations.Contains("load");
+        if ((!canLoad && !operations.Contains("resume")) || input.Action is not ("read" or "fork") || input.ThroughTurnId is not null ||
+            input.Action == "fork" && (!canLoad || !operations.Contains("fork")))
         {
             throw new InvalidOperationException("acp_history_unavailable");
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(input.ThreadId);
         var entry = await FindAcpSessionAsync(rpc, operations, cwd, input.ThreadId, ct);
         var args = new JsonObject { ["sessionId"] = input.ThreadId, ["cwd"] = cwd, ["mcpServers"] = new JsonArray() };
-        loading = true;
-        await rpc.RequestAsync("session/load", w => args.WriteTo(w), ct);
-        loading = false;
+        if (canLoad)
+        {
+            loading = true;
+            await rpc.RequestAsync("session/load", w => args.WriteTo(w), ct);
+            loading = false;
+        }
         var revision = CatalogRevision(entry.ToJsonString() + rows.ToJsonString());
         if (input.Action == "fork")
         {
@@ -152,7 +160,7 @@ internal sealed partial class RuntimeSession
         return new JsonObject
         {
             ["entry"] = entry, ["messages"] = rows, ["revision"] = revision,
-            ["truncated"] = truncated, ["canLoad"] = true, ["canFork"] = !truncated && operations.Contains("fork")
+            ["truncated"] = truncated, ["canLoad"] = canLoad, ["canFork"] = canLoad && !truncated && operations.Contains("fork")
         };
     }
 }

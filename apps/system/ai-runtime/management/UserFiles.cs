@@ -3,7 +3,7 @@ using System.Text;
 namespace Harbor.AiRuntime;
 
 /// <summary>
-/// 限定本机显式管理命令的用户文件读写, 服务端无调用路径
+/// 核验用户配置文件的边界, 写入仅由显式管理命令执行
 /// </summary>
 internal static class UserFiles
 {

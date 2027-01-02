@@ -2,17 +2,19 @@ import { expect, test, type Page } from "@playwright/test";
 import { openAiWindow } from "./helpers/aiSystem";
 import { json } from "./helpers/session";
 
+const platforms = ["codex", "agy", "opencode", "deepseek-harness", "cursor"];
+
 async function setup(page: Page, english = false) {
   const frame = await openAiWindow(page, true, true, true, false, english);
   let profile = { schema: 1, skills: [], mcp: [] };
   let version = "1",
     applied = false;
-  const engines = ["codex", "agy"].map((id) => ({
+  const engines = platforms.map((id) => ({
     id,
     features: ["resume", "workspace", "cleanroom", "hooks.read"],
-    protocol: id === "codex" ? "app-server" : "stream-json/acp",
-    skills: id === "codex" ? ".codex/skills" : ".gemini/config/skills",
-    mcp: id === "codex" ? ".codex/config.toml" : ".gemini/config/mcp_config.json",
+    protocol: id === "codex" ? "app-server" : "acp",
+    skills: "." + id + "/skills",
+    mcp: id === "codex" ? ".codex/config.toml" : "." + id + "/mcp.json",
   }));
   await page.route("**/api/apps/ai-settings/management**", async (route) => {
     const request = route.request();
@@ -55,8 +57,14 @@ test("AI 配置保存平台变体及 MCP，审核撤回项后仅提交一次", a
   const { frame, profile } = await setup(page);
   await frame.getByRole("tab", { name: "引擎管理" }).click();
   await expect(frame.getByTestId("engine-codex")).toContainText("app-server");
+  for (const id of platforms.slice(2))
+    await expect(frame.getByTestId("engine-" + id)).toContainText("acp");
   await frame.getByRole("tab", { name: "Skill 中心" }).click();
   await frame.getByRole("button", { name: "新建技能" }).click();
+  await expect(frame.locator(".runtime-targets input:checked")).toHaveCount(0);
+  for (const platform of platforms) {
+    await frame.locator('.runtime-targets input[value="' + platform + '"]').check();
+  }
   await frame.locator('[name="resourceName"]').fill("review");
   await frame.locator('[name="description"]').fill("Review files");
   await frame.locator('[name="body"]').fill("Base");
@@ -64,11 +72,13 @@ test("AI 配置保存平台变体及 MCP，审核撤回项后仅提交一次", a
   await frame.locator('[name="variant-agy"]').fill("Alternate");
   await frame.getByRole("button", { name: "保存清单" }).click();
   await expect(frame.getByText("Review files", { exact: true })).toBeVisible();
-  expect(profile().skills).toMatchObject([
-    { targets: ["codex", "agy"], variants: { agy: "Alternate" } },
-  ]);
+  expect(profile().skills).toMatchObject([{ targets: platforms, variants: { agy: "Alternate" } }]);
   await frame.getByRole("tab", { name: "MCP 中心" }).click();
   await frame.getByRole("button", { name: "新增服务" }).click();
+  await expect(frame.locator(".runtime-targets input:checked")).toHaveCount(0);
+  for (const platform of platforms) {
+    await frame.locator('.runtime-targets input[value="' + platform + '"]').check();
+  }
   await frame.locator('[name="resourceName"]').fill("docs");
   await frame.locator('[name="url"]').fill("https://example.invalid/mcp?x=1");
   await frame.getByRole("button", { name: "保存清单" }).click();
@@ -76,13 +86,16 @@ test("AI 配置保存平台变体及 MCP，审核撤回项后仅提交一次", a
   await frame.locator('[name="url"]').fill("https://example.invalid/mcp");
   await frame.getByRole("button", { name: "保存清单" }).click();
   await expect(frame.getByText("https://example.invalid/mcp", { exact: true })).toBeVisible();
-  expect(profile().mcp).toMatchObject([{ targets: ["codex", "agy"], name: "docs" }]);
+  expect(profile().mcp).toMatchObject([{ targets: platforms, name: "docs" }]);
   await frame.getByRole("tab", { name: "跨平台同步" }).click();
   await expect(frame.getByText(/old-server/).filter({ visible: true })).toBeVisible();
   await frame.getByRole("button", { name: "应用同步" }).click();
   await frame.getByRole("dialog").getByRole("button", { name: "应用同步" }).click();
   await expect(frame.getByText("清单和本机文件一致")).toBeVisible();
   await frame.getByRole("tab", { name: "认证管理" }).click();
+  for (const cmd of ["opencode auth login", "dsh web", "cursor-agent login"]) {
+    await expect(frame.getByText(cmd, { exact: true })).toBeVisible();
+  }
   await expect(frame.getByText("agy login --no-browser", { exact: true })).toBeVisible();
   expect(await page.pageErrors()).toEqual([]);
 });

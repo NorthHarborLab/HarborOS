@@ -172,7 +172,7 @@ describe("跨引擎交接", () => {
         },
       })),
     )!;
-    expect(state.options.value).toEqual(["codex", "custom"]);
+    expect(state.options.value).toEqual(["codex", "opencode", "cursor", "custom"]);
     state.engine.value = "codex";
     state.engine.value = "custom";
     slow.resolve(createCatalog("codex"));
@@ -188,7 +188,7 @@ describe("跨引擎交接", () => {
     });
     custom.value = false;
     expect(state.target.value).toBeUndefined();
-    expect(state.options.value).toEqual(["codex"]);
+    expect(state.options.value).toEqual(["codex", "opencode", "cursor"]);
     expect(state.catalog.value).toBeUndefined();
     scope.stop();
   });

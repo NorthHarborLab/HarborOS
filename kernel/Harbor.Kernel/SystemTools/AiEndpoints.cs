@@ -339,7 +339,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 探测本机 agy 与 codex CLI 可用状态
+    /// 探测本机已登记 CLI 的可用状态
     /// </summary>
     /// <returns>探测汇总结果</returns>
     private async Task<IResult> ProbeCliEngines()

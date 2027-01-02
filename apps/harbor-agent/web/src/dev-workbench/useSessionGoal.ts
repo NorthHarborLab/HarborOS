@@ -5,6 +5,7 @@ import type {
   DesktopDevWorkbench,
 } from "@harbor/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
+import { waitForTurn, type TurnStream } from "./helpers/turnSignal";
 import { createRequestId } from "./helpers/turnSubmission";
 import { formatErrorMessage } from "./helpers/validationAndState";
 
@@ -28,7 +29,7 @@ export const goalLabels: Record<DesktopDevGoal["status"], string> = {
 };
 
 export function useSessionGoal(
-  api: Pick<DesktopDevWorkbench, "sessionGoal" | "advanceGoal">,
+  api: TurnStream & Pick<DesktopDevWorkbench, "sessionGoal" | "advanceGoal">,
   selected: Ref<string | null>,
   enabled: Ref<boolean>,
   onSent: (session: DesktopDevSession) => Promise<void>,
@@ -42,7 +43,6 @@ export function useSessionGoal(
   const waiting = computed(() => planned.value !== undefined);
   const automatic = computed(() => armed.value !== undefined || waiting.value);
   let epoch = 0;
-  let lastRead = 0;
   function reset() {
     epoch++;
     planned.value = undefined;
@@ -74,7 +74,6 @@ export function useSessionGoal(
         )
           throw new Error("服务端未确认预约方式，请重新读取目标并核对预约");
         state = result;
-        lastRead = Date.now();
         current.value = result;
         issue.value = "";
         if (armed.value !== state.revision || !["next", "running"].includes(state.status))
@@ -143,35 +142,34 @@ export function useSessionGoal(
     return run({ action: "snapshot" });
   }
   watch([selected, enabled], reset, { flush: "sync" });
-  const timer = setInterval(() => {
-    const state = current.value;
-    if (
-      state?.status === "scheduled" &&
-      state.scheduledFor &&
-      Date.parse(state.scheduledFor) > Date.now() + 5000 &&
-      Date.now() - lastRead < 60000
-    )
-      return;
-    if (
-      state?.status === "due" &&
-      !state.offline &&
-      !waiting.value &&
-      Date.now() - lastRead < 30000
-    )
-      return;
-    if (
-      automatic.value ||
-      current.value?.status === "scheduled" ||
-      current.value?.status === "due" ||
-      current.value?.status === "running" ||
-      current.value?.status === "approval"
-    )
-      void run("tick");
-  }, 2500);
-  onScopeDispose(() => {
-    clearInterval(timer);
-    reset();
+  watch([current, busy], ([state, writing], _, cleanup) => {
+    if (!state || writing || !enabled.value || state.sessionId !== selected.value) return;
+    const wake = () => {
+      if (state === current.value) void run("tick");
+    };
+    if (state.status === "scheduled" && state.scheduledFor) {
+      const delay = Date.parse(state.scheduledFor) - Date.now();
+      if (delay > 0) {
+        const timer = setTimeout(wake, delay + 100);
+        cleanup(() => clearTimeout(timer));
+      }
+    } else if (state.status === "next" && armed.value === state.revision) {
+      queueMicrotask(wake);
+    } else if (state.status === "running" || state.status === "approval") {
+      const controller = new AbortController();
+      cleanup(() => controller.abort());
+      void waitForTurn(api, state.sessionId, state.latestSequence, controller.signal).then(
+        wake,
+        (error) => {
+          if (controller.signal.aborted || state !== current.value) return;
+          reset();
+          issue.value = formatErrorMessage(error, "未收到轮次结果，已停止续发");
+          notify(issue.value);
+        },
+      );
+    }
   });
+  onScopeDispose(reset);
   return { current, automatic, waiting, issue, busy, run, refresh };
 }
 

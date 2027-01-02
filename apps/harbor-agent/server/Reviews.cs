@@ -176,6 +176,9 @@ internal sealed partial class Agent
                     ["prompt"] = "/compact", ["clientRequestId"] = args[1]!.GetValue<string>(),
                     ["expectedSequence"] = args[2]!.GetValue<int>()
                 });
+            case "previewEdit" or "previewTask":
+            case "approveAction" when Get("session", args[0]!.ToString()).Str("engine") == "custom":
+                return ReviewTool(operation, args);
             case "steerTurn" or "answerInput" or "approveAction":
                 return await ControlTurn(operation, args);
             case "nativeHistory" or "previewHistory" or "connectHistory":
@@ -255,7 +258,7 @@ internal sealed partial class Agent
             }
             case "taskCenter":
                 var query = args[0]!;
-                var tasks = db.List(owner, "session").Select(s =>
+                var tasks = db.List(owner, "session").Where(s => !s.Flag("archived") && (query.Flag("custom") || s.Str("engine") != "custom")).Select(s =>
                 {
                     var queue = Pending(s.Need("id"));
                     s["queued"] = queue["items"]!.AsArray().Count;
@@ -263,7 +266,12 @@ internal sealed partial class Agent
                     s["sessionId"] = s.Str("id");
                     s["projectName"] = db.Find(owner, "project", s.Str("projectId"))?.Str("name") ?? s.Str("projectId");
                     s["workspaceName"] = s.Str("workspaceId");
-                    s["goal"] = null;
+                    var goal = query.Flag("goals") ? db.Find(owner, "goal", s.Need("id")) : null;
+                    s["goal"] = goal?["objective"] is null ? null : new JsonObject
+                    {
+                        ["status"] = GoalState(s).Str("status"), ["usedTurns"] = goal.Num("usedTurns"),
+                        ["maxTurns"] = goal.Num("maxTurns"), ["deadline"] = goal["deadline"]?.DeepClone()
+                    };
                     return s;
                 }).Where(s => query.Str("scope") switch
                 {
@@ -271,9 +279,10 @@ internal sealed partial class Agent
                     "running" => s.Str("status") == "running",
                     "approval" => s.Str("status") == "waiting-approval",
                     "queue" => s.Num("queued") > 0,
+                    "goals" => s["goal"] is not null && s["goal"]!.Str("status") != "complete",
                     "complete" => s.Str("status") is "completed" or "failed" or "interrupted",
                     _ => false
-                }).ToList();
+                }).OrderByDescending(s => s.Str("status") == "waiting-approval").ThenByDescending(s => s.Str("updatedAt")).ToList();
                 var size = Math.Clamp(query.Num("pageSize", 20), 1, 100);
                 return new JsonObject { ["total"] = tasks.Count, ["items"] = new JsonArray(tasks.Skip((query.Num("page", 1) - 1) * size).Take(size).ToArray()) };
             case "searchMessages":
@@ -319,11 +328,14 @@ internal sealed partial class Agent
                     }
                 }
                 return new JsonObject { ["items"] = matches, ["beforeSessionId"] = index < sessions.Count ? sessions[index - 1].Str("id") : null };
-            case "sessionGoal" when args[1]!.Str("action") == "snapshot":
-                var id = args[0]!.ToString();
-                return new JsonObject { ["sessionId"] = id, ["status"] = "empty", ["revision"] = 0, ["latestSequence"] = Get("session", id).Num("latestSequence") };
-            case "projectTeam" when args[1]!.Str("action") == "snapshot":
-                return new JsonObject { ["projectId"] = args[0]!.ToString(), ["revision"] = 0, ["members"] = new JsonArray(), ["unavailable"] = true };
+            case "sessionGoal":
+                return SessionGoal(args[0]!.GetValue<string>(), args[1]!.AsObject());
+            case "advanceGoal":
+                return await AdvanceGoal(args);
+            case "projectTeam":
+                return await ProjectTeam(args[0]!.GetValue<string>(), args[1]!.AsObject());
+            case "mergeTeam":
+                return await MergeTeam(args[0]!.GetValue<string>(), args[1]!.AsObject());
             case "listSshKeys":
                 return new JsonObject { ["sshDirectory"] = "", ["items"] = new JsonArray(), ["total"] = 0 };
             default:

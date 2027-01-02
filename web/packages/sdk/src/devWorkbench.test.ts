@@ -706,6 +706,9 @@ describe("devWorkbench iframe protocol", () => {
       clientRequestId: "a".repeat(32),
       knowledge,
     };
+    for (const engine of ["opencode", "deepseek-harness", "cursor"] as const) {
+      await client.createSession(id, { ...turn, engine, knowledge: { ...knowledge, engine } });
+    }
     await client.createSession(id, { ...turn, engine: "agy" });
     await client.sendTurn(id, { ...turn, expectedSequence: 1 });
     await client.turnQueue(id, { action: "enqueue", revision: 0, turn });

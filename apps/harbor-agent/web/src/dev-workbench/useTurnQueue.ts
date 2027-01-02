@@ -12,7 +12,9 @@ import {
   isSessionActive,
 } from "./helpers/validationAndState";
 
-type QueueApi = Pick<DesktopDevWorkbench, "turnQueue" | "dispatchQueuedTurn">;
+import { waitForTurn, type TurnStream } from "./helpers/turnSignal";
+
+type QueueApi = TurnStream & Pick<DesktopDevWorkbench, "turnQueue" | "dispatchQueuedTurn">;
 export type QueueEdit = "up" | "down" | "cancel" | "pause" | "resume";
 type NewTurn = Extract<DesktopDevQueueCommand, { action: "enqueue" }>["turn"];
 
@@ -33,13 +35,41 @@ export function useTurnQueue(
   const automatic = computed(() => !!selected.value && armed.has(selected.value));
   let epoch = 0;
   let closed = false;
-  let ticks = 0;
+  const waiting = new Map<string, AbortController>();
+
+  function cancelWait(id: string) {
+    waiting.get(id)?.abort();
+    waiting.delete(id);
+  }
+  function follow(id: string, state: DesktopDevTurnQueue) {
+    cancelWait(id);
+    if (!armed.has(id)) return;
+    const controller = new AbortController();
+    waiting.set(id, controller);
+    const resume = () => {
+      if (controller.signal.aborted || !armed.has(id)) return;
+      waiting.delete(id);
+      void refresh(id, true);
+    };
+    if (isSessionActive(state.status)) {
+      void waitForTurn(api, id, state.latestSequence, controller.signal, false).then(
+        resume,
+        (error) => {
+          if (!controller.signal.aborted) fail(id, error);
+        },
+      );
+    } else {
+      const timer = setTimeout(resume, 0);
+      controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    }
+  }
   function allowed(generation: number) {
     return !closed && generation === epoch && enabled.value;
   }
 
   function accept(id: string, state: DesktopDevTurnQueue) {
     if (state.paused || !state.items.length || armed.get(id) !== state.revision) armed.delete(id);
+    if (!armed.has(id)) cancelWait(id);
     if (selected.value === id) {
       current.value = state;
       issue.value = "";
@@ -47,6 +77,7 @@ export function useTurnQueue(
   }
 
   function fail(id: string, error: unknown) {
+    cancelWait(id);
     armed.delete(id);
     const message = isConflictError(error)
       ? formatErrorMessage(error, "待发列表、会话或引用已变化，请核对后继续")
@@ -69,7 +100,10 @@ export function useTurnQueue(
       if (selected.value === id && current.value && current.value.revision > state.revision) return;
       accept(id, state);
       const head = state.items[0];
-      if (!dispatch || !head || !armed.has(id) || isSessionActive(state.status)) return;
+      if (!dispatch || !head || !armed.has(id) || isSessionActive(state.status)) {
+        follow(id, state);
+        return;
+      }
       writing.add(id);
       sending = true;
       const sent = await api.dispatchQueuedTurn(
@@ -83,7 +117,10 @@ export function useTurnQueue(
       await onSent(sent);
       if (!allowed(generation)) return;
       const next = await api.turnQueue(id, { action: "snapshot" });
-      if (allowed(generation)) accept(id, next);
+      if (allowed(generation)) {
+        accept(id, next);
+        follow(id, next);
+      }
     } catch (error) {
       if (allowed(generation) && (selected.value === id || armed.has(id))) fail(id, error);
     } finally {
@@ -105,6 +142,7 @@ export function useTurnQueue(
       if (!allowed(generation)) return false;
       if (active || start) armed.set(id, state.revision);
       accept(id, state);
+      follow(id, state);
       return true;
     } catch (error) {
       if (allowed(generation)) {
@@ -138,6 +176,7 @@ export function useTurnQueue(
     ([id, access], [, previous]) => {
       if (!access || previous === false) {
         epoch++;
+        for (const key of waiting.keys()) cancelWait(key);
         armed.clear();
       }
       current.value = undefined;
@@ -147,17 +186,9 @@ export function useTurnQueue(
     { immediate: true, flush: "sync" },
   );
 
-  // 会话切换不打断本窗口已开启的其他队列。窗口关闭或丢失权限后不再续发。
-  const timer = setInterval(() => {
-    if (!enabled.value || closed) return;
-    for (const id of armed.keys()) void refresh(id, true);
-    const id = selected.value;
-    if (id && !armed.has(id) && !issue.value && (!current.value || ++ticks % 5 === 0))
-      void refresh(id);
-  }, 2000);
   onScopeDispose(() => {
     closed = true;
-    clearInterval(timer);
+    for (const id of waiting.keys()) cancelWait(id);
     armed.clear();
     current.value = undefined;
   });

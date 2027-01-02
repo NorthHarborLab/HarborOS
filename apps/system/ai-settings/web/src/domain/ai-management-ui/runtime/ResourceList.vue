@@ -27,6 +27,9 @@ const entries = ref<{ name: string; info: string; detail: string }[]>([]);
 const error = ref("");
 let sequence = 0;
 const label = computed(() => (props.kind === "skills" ? "addSkill" : "addServer"));
+const managedOnly = computed(
+  () => props.kind === "mcp" && !["agy", "codex"].includes(platform.value),
+);
 const managed = computed(() => props.snapshot?.profile[props.kind] ?? []);
 function matches(...values: string[]) {
   return values.join(" ").toLowerCase().includes(query.value.trim().toLowerCase());
@@ -51,6 +54,7 @@ async function discover(refresh = false) {
   loading.value = true;
   error.value = "";
   try {
+    if (managedOnly.value) return;
     const api = props.manager.client.aiAdmin;
     if (props.kind === "skills") {
       const catalog = await api.discoverCliEngine(id, { refresh });
@@ -77,7 +81,7 @@ async function discover(refresh = false) {
     if (generation === sequence) loading.value = false;
   }
 }
-watch([native, platform], () => {
+watch([native, platform, () => props.kind], () => {
   if (native.value) void discover();
 });
 </script>
@@ -110,11 +114,23 @@ watch([native, platform], () => {
         <select v-model="platform" :aria-label="t('platforms')">
           <option v-for="id in targets" :key="id" :value="id">{{ names[id] }}</option>
         </select>
-        <button type="button" class="button" :disabled="loading" @click="discover(true)">
+        <button
+          v-if="!managedOnly"
+          type="button"
+          class="button"
+          :disabled="loading"
+          @click="discover(true)"
+        >
           <RefreshCw :size="14" />{{ t("refreshLive") }}
         </button>
       </div>
-      <p class="muted">{{ t("discoveryNote") }}</p>
+      <p v-if="managedOnly" class="muted">
+        {{ t("managedMcpOnly") }}
+        <button type="button" class="table-row-action" @click="emit('sync')">
+          {{ t("sync") }} →
+        </button>
+      </p>
+      <p v-else class="muted">{{ t("discoveryNote") }}</p>
       <p v-if="error" class="runtime-error" role="alert">{{ error }}</p>
       <p v-if="loading" role="status">{{ t("busy") }}</p>
       <template v-else>
@@ -126,7 +142,7 @@ watch([native, platform], () => {
           <span class="protocol-badge">{{ row.info }}</span>
         </div>
         <EmptyState
-          v-if="!error && !discovered.length"
+          v-if="!managedOnly && !error && !discovered.length"
           compact
           icon="lucide:search"
           :title="t(query ? 'noMatches' : 'noDiscovery')"

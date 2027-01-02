@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tAgent } from "../agentLocale";
 import { Check } from "lucide-vue-next";
 import type { DesktopDevSessionMode as Mode } from "@harbor/desktop-sdk";
 import { formatModeLabel } from "../definitions/constants";
@@ -9,7 +10,10 @@ const descriptions: Record<Mode, string> = {
   plan: "默认只读，写入工作区需请求批准",
   "accept-edits": "可直接编辑工作区文件，越界操作需请求批准",
   auto: "在工作区沙箱内自动执行，不请求提权",
-  default: "按引擎当前的批准策略执行",
+  default: tAgent(
+    "按原生策略执行，可能直接写入工作区",
+    "Use the engine policy, which may write to this workspace",
+  ),
   sandbox: "仅在受限的隔离环境执行任务",
 };
 function label(mode: Mode) {

@@ -23,6 +23,55 @@ internal sealed class SyncPlan
     private readonly JsonArray resources = [];
 
     /// <summary>
+    /// 为 DeepSeek 工作区轮次加载已确认的服务, 忽略非托管项并拒绝托管内容漂移
+    /// </summary>
+    /// <param name="home">由内核按调用者身份解析的主目录</param>
+    /// <returns>仅含校验通过的 ACP 服务器列表</returns>
+    internal static JsonArray AcpServers(string home)
+    {
+        const string engine = "deepseek-harness";
+        var servers = new JsonArray();
+        var registry = UserFiles.Read(Path.Combine(home, Registry));
+        if (registry is null)
+        {
+            return servers;
+        }
+        var state = Profile.Parse(registry);
+        if (state["schema"]?.GetValue<int>() != 1)
+        {
+            throw new InvalidDataException("unsupported_registry");
+        }
+        if (state["mcp"]?[engine]?["entries"] is not JsonObject owned || owned.Count == 0)
+        {
+            return servers;
+        }
+        var format = EngineDefinition.Resolve(engine).Mcp!;
+        var raw = UserFiles.Read(Path.Combine(home, format.Path)) ?? throw new InvalidDataException("acp_config_missing");
+        var items = Profile.Parse(raw)["mcpServers"]?.AsObject() ?? throw new InvalidDataException("invalid_acp_config");
+        foreach (var (name, digest) in owned)
+        {
+            if (!Profile.ValidName(name) || items[name] is not JsonObject entry || Profile.Hash(entry.ToJsonString()) != digest?.ToString())
+            {
+                throw new InvalidDataException("acp_managed_entry_changed");
+            }
+            Profile.CheckKeys(entry, "url", "command", "args");
+            entry["name"] = name;
+            format.Validate(entry);
+            if (entry.ContainsKey("url"))
+            {
+                entry["type"] = "http";
+                entry["headers"] = new JsonArray();
+            }
+            else
+            {
+                entry["env"] = new JsonArray();
+            }
+            servers.Add(entry.DeepClone());
+        }
+        return servers;
+    }
+
+    /// <summary>
     /// 列出本机已托管资源, 不输出配置内容或摘要
     /// </summary>
     /// <param name="home">当前用户主目录</param>

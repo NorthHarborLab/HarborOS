@@ -462,7 +462,7 @@ public sealed record AiConfig(
 /// <summary>
 /// 本机 CLI 引擎配置项
 /// </summary>
-/// <param name="Code">引擎代码 (agy 或 codex)</param>
+/// <param name="Code">已登记的本机引擎代码</param>
 /// <param name="DisplayName">展示名称</param>
 /// <param name="Enabled">是否启用</param>
 /// <param name="ExecutablePath">可选可执行文件绝对路径覆写</param>

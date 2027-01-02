@@ -91,7 +91,7 @@ public sealed class AiCliTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证 AI 配置接口默认返回 agy 与 codex 并支持持久化更新
+    /// 验证 AI 配置接口按注册顺序返回全部引擎并支持持久化更新
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -109,14 +109,16 @@ public sealed class AiCliTests : IAsyncDisposable
         await SendAsync("auth/bootstrap", """{"username":"root","displayName":"管理员","password":"password1"}""");
         var initial = await SendAsync("system/ai/config");
         var initialCli = initial.GetProperty("cliEngines");
-        Assert.Equal(2, initialCli.GetArrayLength());
-        Assert.Equal("agy", initialCli[0].GetProperty("code").GetString());
-        Assert.Equal("codex", initialCli[1].GetProperty("code").GetString());
+        var codes = new[] { "agy", "codex", "opencode", "deepseek-harness", "cursor" };
+        Assert.Equal(codes, initialCli.EnumerateArray().Select(row => row.GetProperty("code").GetString()));
 
         var updatePayload = """
             {"cliEngines":[
               {"code":"agy","displayName":"AGY Local","enabled":true,"executablePath":"/usr/bin/agy"},
-              {"code":"codex","displayName":"Codex Local","enabled":false,"executablePath":null}
+              {"code":"codex","displayName":"Codex Local","enabled":false,"executablePath":null},
+              {"code":"opencode","displayName":"OpenCode Local","enabled":true,"executablePath":"/opt/bin/opencode"},
+              {"code":"deepseek-harness","displayName":"DSH","enabled":true,"executablePath":"/opt/bin/dsh"},
+              {"code":"cursor","displayName":"Cursor Local","enabled":false,"executablePath":"/opt/bin/cursor-agent"}
             ]}
             """;
         await SendAsync("system/ai/cli/engines", updatePayload, method: "PUT");
@@ -126,6 +128,12 @@ public sealed class AiCliTests : IAsyncDisposable
         Assert.Equal("AGY Local", updatedCli[0].GetProperty("displayName").GetString());
         Assert.Equal("/usr/bin/agy", updatedCli[0].GetProperty("executablePath").GetString());
         Assert.False(updatedCli[1].GetProperty("enabled").GetBoolean());
+        Assert.Equal(codes, updatedCli.EnumerateArray().Select(row => row.GetProperty("code").GetString()));
+        Assert.Equal("/opt/bin/opencode", updatedCli[2].GetProperty("executablePath").GetString());
+        Assert.Equal("/opt/bin/dsh", updatedCli[3].GetProperty("executablePath").GetString());
+        Assert.Equal("DSH", updatedCli[3].GetProperty("displayName").GetString());
+        Assert.Equal("/opt/bin/cursor-agent", updatedCli[4].GetProperty("executablePath").GetString());
+        Assert.False(updatedCli[4].GetProperty("enabled").GetBoolean());
         var service = app.Services.GetRequiredService<AiCliService>();
         await service.QuotasAsync(123, null, false, "codex", true, default);
         Assert.Single(await service.GetCachedQuotasSnapshotAsync(123, default));

@@ -1,3 +1,4 @@
+import { isDesktopCliEngine } from "@harbor/desktop-sdk";
 import type {
   CoalescedSessionBlock,
   DesktopDevEngineKind,
@@ -14,10 +15,7 @@ export function replyEngines(blocks: readonly CoalescedSessionBlock[]) {
   let engine = first.payload?.sourceEngine;
   for (const block of blocks) {
     if (block.kind === "segment") engine = block.payload?.targetEngine;
-    if (
-      block.kind === "assistant" &&
-      (engine === "agy" || engine === "custom" || engine === "codex")
-    )
+    if (block.kind === "assistant" && (isDesktopCliEngine(engine) || engine === "custom"))
       engines.set(block.startSequence, engine);
   }
   return engines;

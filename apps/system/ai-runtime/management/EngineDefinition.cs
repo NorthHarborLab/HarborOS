@@ -19,8 +19,14 @@ internal sealed record EngineDefinition(string Id, string Transport, string? Ski
     [
         new("codex", "app-server", ".codex/skills", new CodexMcp(),
             ["workspace", "cleanroom", "resume", "history", "archive", "fork", "steer", "interrupt", "approval", "userInput", "tools", "plugins", "hooks"]),
-        new("agy", "acp", ".gemini/config/skills", new AgyMcp(),
+        new("agy", "acp", ".gemini/config/skills", new JsonMcp("agy", ".gemini/config/mcp_config.json"),
             ["workspace", "cleanroom", "resume", "history", "fork", "interrupt", "approval", "availableCommands", "modes", "plugins", "hooks.read"]),
+        new("opencode", "acp", ".config/opencode/skills", new JsonMcp("opencode", ".config/opencode/opencode.json"),
+            ["workspace", "resume", "history", "fork", "interrupt", "approval", "availableCommands", "modes"]),
+        new("deepseek-harness", "acp", ".dsh/skills", new JsonMcp("deepseek-harness", ".config/harbor-ai-runtime/deepseek-harness.json"),
+            ["workspace", "resume", "interrupt", "approval"]),
+        new("cursor", "acp", ".cursor/skills", new JsonMcp("cursor", ".cursor/mcp.json"),
+            ["workspace", "resume", "history", "interrupt", "approval", "modes"]),
         new("api", "openai-compatible", null, null, ["stream", "tools", "explicitMessages"])
     ];
 

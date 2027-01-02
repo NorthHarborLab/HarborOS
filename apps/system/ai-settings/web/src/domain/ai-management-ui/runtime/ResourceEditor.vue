@@ -29,7 +29,7 @@ const skill = (initial && "body" in initial ? initial : undefined) as Skill | un
 const server = (initial && !("body" in initial) ? initial : undefined) as Server | undefined;
 const draft = reactive({
   name: initial?.name ?? "",
-  targets: [...(initial?.targets ?? targets)],
+  targets: [...(initial?.targets ?? [])],
   description: skill?.description ?? "",
   body: skill?.body ?? "",
   variants: { ...skill?.variants },
@@ -204,7 +204,7 @@ function submit() {
               autocomplete="off"
               maxlength="128"
               spellcheck="false"
-              :disabled="draft.targets.includes('agy') && !draft.env"
+              :disabled="draft.targets.some((id) => id !== 'codex') && !draft.env"
             />
             <small class="muted">{{ t("envHint") }}</small>
           </label>

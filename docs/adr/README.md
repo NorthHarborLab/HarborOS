@@ -73,6 +73,8 @@
 - [0065 浏览器桌面拖动和显式文本传递](0065-browser-desktop-input.md)
 - [0066 个人浏览与主脑协作分开启动](0066-browser-session-mode.md)
 - [0067 浏览器会话授权与桌面文件选择](0067-browser-desktop-portal.md)
+- [0068 新增原生 ACP 编程引擎](0068-native-acp-engines.md)
+- [0069 编程助手审阅与目标协作](0069-agent-harness.md)
 
 ## 新建记录
 

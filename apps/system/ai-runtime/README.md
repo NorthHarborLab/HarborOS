@@ -8,7 +8,9 @@
 
 1.2.0 将引擎定义、技能校验及同步逻辑拆到[本包的管理库](management/)。[AI 配置](../ai-settings/web/README.md) 在构建时通过版本化 NuGet 引用这套规则。升级 Runtime 不会替换已装 AI 配置内的库。若同步规则有变化，需一并更新消费方并分别发包。原生命令和清单格式不变，两个入口共用同一 Linux 用户的托管记录。[首次同步](../ai-settings/web/README.md#首次同步)前请核对要保留的资源。
 
-## 1.3.0 的引擎协议
+## 1.4.0 的引擎协议
+
+除 Codex App Server 和 agy 外，新增 OpenCode、DeepSeek Harness 和 Cursor 的前台工作区协议。程序、认证和托管路径见[本机管理指南](management.md#安装与认证)。本次需[配套升级内核与桌面](../../../docs/deployment.md#第六阶段引擎升级)。
 
 [ACP 轮次](server/Acp.cs)按握手能力处理模型、模式、输入和历史。先校验工作区归属，再恢复或加载会话。加载旧消息时不重复计入当前回复。仅允许可写前台会话明确选择一次授权。拒绝请求或中断时不会替用户授予长期权限。历史加载与洁净室不会弹出授权放行请求。未声明文件读写和终端代理能力。
 
@@ -19,7 +21,7 @@
 | 可独立发布的实现 | 仍由内核负责 |
 | --- | --- |
 | Codex App Server 的发现、目录、历史、轮次、工具与交互控制 | 调用者和工作区核验、授权复查、宿主机 CLI 启动与取消 |
-| agy 工作区、洁净室和目录的双向 ACP、命令、模型和额度归一化 | 可执行文件探测、受限参数、本机技能文件、含凭据的 MCP 配置、写入确认 |
+| agy 及三个新增工作区引擎的双向 ACP、命令、模型和用量归一化 | 可执行文件探测、受限参数、本机技能文件、含凭据的 MCP 配置、写入确认 |
 | 上游消息和工具编解码、事件流、结构化决策提示词、远程向量校验、语音请求与转写解析 | HTTP 目标和凭据、输出上限、价格和账本、模型路由、端侧 CPU 推理与本机资源限制 |
 
 Runtime 没有应用 SDK 权限，也不注册公开服务。内核在每次授权成功后经受监管的 Unix 套接字连接 `/runtime/v1`。双方以本次实例的随机密钥和双向随机挑战确认身份。每条连接只服务一次操作，消息上限为 32 MiB。它是处理模型正文和引擎原始数据的受信组件，发布前必须审查。不得记录提示词、协议帧或凭据。
@@ -49,6 +51,8 @@ dotnet test tests/Harbor.Kernel.Tests -c Release --no-build --filter 'FullyQuali
 原生验证使用 Bubblewrap 隔离网络、进程与文件系统。在沙箱中用临时发布者签发工厂包，再用同一二进制生成下一补丁版本。通过实际管理 API 验证模型调用、热升级和回退，检查内核进程号不变且后台进程号分别改变。该测试仅使用回环模拟模型。若还保留了上一版候选目录，可将 `HARBOR_AI_RUNTIME_BASELINE_STAGE` 指向旧的单包目录，再执行 `bash scripts/verify/ai-runtime-native.sh manual`。脚本会强制核对二进制不同、版本升高以及手动确认前尚未安装。
 
 使用 `bash scripts/verify/ai-runtime-engines.sh` 验证真实 CLI。可用 `HARBOR_CODEX_CLI` 与 `HARBOR_AGY_CLI` 指向可信的独立原生可执行文件。脚本使用临时用户目录和回环网络，测试两端的 HTTP 及 stdio 目录、Codex 技能发现、ACP 初始化和托管项移除。它不执行实际模型任务。
+
+新增引擎使用[断网联测](../../../docs/testing.md#新引擎离线联测)，验证真实 CLI 与 Runtime 的握手、托管资源、回环模型以及跨进程续接。Cursor 只验证未登录时的行为。
 
 正式签发仍在受信发布环境执行，沿用 [系统包签发流程](../../../docs/packaging.md)。将 `HARBOR_CANDIDATE_DIR` 指向暂存父目录，给 `apps/system/build-system-hpkgs.sh` 传入既有签名密钥路径与空的输出目录，追加 `--only ai-runtime`。不要将测试密钥或测试归档用于生产。
 

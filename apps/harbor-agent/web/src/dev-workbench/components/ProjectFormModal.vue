@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tAgent } from "../agentLocale";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { KeyRound } from "lucide-vue-next";
 import { routeName, selectRoute, type EngineRoute } from "../helpers/engineRoutes";
@@ -231,7 +232,27 @@ function onGitAuthModeChange(event: Event): void {
             )
           "
         >
-          <option v-for="md in MODE_OPTIONS" :key="md.value" :value="md.value">
+          <option
+            v-if="
+              draft.defaultEngine === 'deepseek-harness' ||
+              draft.defaultEngine === 'opencode' ||
+              draft.defaultEngine === 'cursor'
+            "
+            value="default"
+          >
+            {{ tAgent("原生模式（允许写入）", "Native mode (write access)") }}
+          </option>
+          <option
+            v-for="md in MODE_OPTIONS.filter((item) =>
+              draft.defaultEngine === 'deepseek-harness'
+                ? false
+                : ['opencode', 'cursor'].includes(draft.defaultEngine)
+                  ? item.value === 'plan'
+                  : true,
+            )"
+            :key="md.value"
+            :value="md.value"
+          >
             {{ md.label }}
           </option>
         </select>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { chatEngineName } from "../definitions/constants";
 import type { DesktopDevSession } from "@harbor/desktop-sdk";
 import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
 import { computed, onMounted, toRef, watch } from "vue";
@@ -18,8 +19,7 @@ watch(issue, (val) => {
 const target = computed(() => {
   const row = preview.value;
   if (!row) return "";
-  const engine =
-    row.engine === "agy" ? "Antigravity" : row.engine === "codex" ? "Codex" : "自定义 AI";
+  const engine = chatEngineName(row.engine);
   return engine + " · " + (row.model || "默认模型") + " · 计划模式";
 });
 const divider = "<!-- harbor:step -->";

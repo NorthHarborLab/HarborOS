@@ -26,18 +26,25 @@ internal sealed partial class RuntimeSession
     }
 
     /// <summary>
-    /// 读取 ACP 会话模型并收集异步命令通知
+    /// 按引擎读取 ACP 会话模型与实际模式并收集异步命令通知
     /// </summary>
+    /// <param name="engine">本次探测的 CLI 代码</param>
     /// <param name="cwd">工作目录</param>
     /// <param name="captured">采样时间</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>会话目录</returns>
-    private async Task<HarborSdkAiCliCatalogResponse> DiscoverAgyAsync(string cwd, string captured, CancellationToken ct)
+    private async Task<HarborSdkAiCliCatalogResponse> DiscoverAcpAsync(string engine, string cwd, string captured, CancellationToken ct)
     {
         var discoveredCommands = new List<HarborSdkAiCliCommand>();
+        var commandsReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AiCliRpcClient? client = null;
         using var rpc = new AiCliRpcClient(this,
-            (frame, _) =>
+            (frame, token) =>
             {
+                if (frame.TryGetProperty("id", out _))
+                {
+                    return LiveTurn.RejectAsync(client!, frame, token);
+                }
                 if (frame.GetString("method") == "session/update")
                 {
                     var update = frame.GetField("params").GetField("update");
@@ -57,13 +64,15 @@ internal sealed partial class RuntimeSession
                                 }
                             }
                         }
+                        commandsReady.TrySetResult();
                     }
                 }
 
                 return Task.CompletedTask;
             },
             ct);
-        var capabilities = await InitializeAcpAsync(rpc, ct);
+        client = rpc;
+        var capabilities = await InitializeAcpAsync(rpc, engine, ct);
         var session = await rpc.RequestAsync("session/new", w =>
         {
             w.WriteStartObject();
@@ -73,13 +82,21 @@ internal sealed partial class RuntimeSession
             w.WriteEndObject();
         }, ct).ConfigureAwait(false);
 
-        var (models, modes) = AiCliParsers.ParseAgySession(session);
+        // OpenCode 在 session/new 响应后另发命令目录, 未提供时仍允许使用已发现的模型
+        if (engine == "opencode" && !commandsReady.Task.IsCompleted)
+        {
+            await Task.WhenAny(commandsReady.Task, Task.Delay(TimeSpan.FromSeconds(1), ct));
+            ct.ThrowIfCancellationRequested();
+        }
+        var (models, modes) = AiCliParsers.ParseAcpSession(session);
         var inputs = AcpInputs(capabilities);
         models = models.Select(model => model with { InputModalities = inputs }).ToArray();
         lock (discoveredCommands)
         {
-            return new("agy", "acp", models.Length == 0 ? null : "antigravity", models.Length == 0, models,
-                modes, discoveredCommands.ToArray(), [], captured, false, [], AcpOperations(capabilities));
+            return new(engine, "acp", engine == "agy" && models.Length > 0 ? "antigravity" :
+                engine == "cursor" && models.Length > 0 ? "cursor" : null, engine == "agy" && models.Length == 0, models,
+                WorkspaceModes(engine, modes), discoveredCommands.ToArray(), [], captured, false,
+                models.Length == 0 && engine != "agy" ? ["acp_models_unavailable"] : [], AcpOperations(capabilities));
         }
     }
 

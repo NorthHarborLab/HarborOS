@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Harbor.Agent.Server;
 
 /// <summary>
@@ -52,9 +50,15 @@ internal sealed partial class Agent
         var taskId = id + "-" + session.Num("latestSequence");
         var status = "completed";
         string? error = null;
+        var tail = "";
         void Emit(string kind, string content, string? tool = null)
         {
             source.Token.ThrowIfCancellationRequested();
+            if (kind == "assistant" && session["goalDeadline"] is not null)
+            {
+                tail += content;
+                tail = tail.Length <= 128 ? tail : tail[^128..];
+            }
             db.Atomic(() => db.Append(Get("session", id), kind, content, tool));
         }
 
@@ -69,7 +73,8 @@ internal sealed partial class Agent
                 }
                 else
                 {
-                    await Chat(session, CodingMessages(session, prompt, images), tools, Emit, source.Token);
+                    Check(await Resolve(workspace.Id) == workspace);
+                    await Chat(session, workspace, CodingMessages(session, prompt, images), tools, Emit, source.Token);
                 }
             }
             else
@@ -120,6 +125,16 @@ internal sealed partial class Agent
             current["approvals"] = new JsonArray();
             current["status"] = status;
             current["lastError"] = error;
+            if (current["goalDeadline"] is not null && db.Find(owner, "goal", id) is { } goal && goal.Str("turnKey") == current.Str("turnKey"))
+            {
+                goal["result"] = tail.TrimEnd().Split('\n')[^1].Trim() switch
+                {
+                    "[HARBOR_NEXT]" => "next",
+                    "[HARBOR_BLOCKED]" => "blocked",
+                    _ => "review"
+                };
+                db.Save(owner, "goal", id, goal);
+            }
             return db.Append(current, error is null ? "status" : "error", error ?? status);
         });
         await started;
@@ -127,117 +142,6 @@ internal sealed partial class Agent
             Report(t => sdk.UpsertTaskAsync(new(taskId, title, status == "interrupted" ? "cancelled" : status, 100, error), t)),
             Report(t => sdk.SendNotificationAsync(new("Harbor Agent", title + " · " + status, error is null ? "info" : "error"), t)),
             Report(t => sdk.WriteAuditAsync(new("agent", engine, id, status == "completed" ? "success" : "failed", workspace.Id), t)));
-    }
-
-    /// <summary>
-    /// 流式调用系统逻辑模型并限制工具授权范围
-    /// </summary>
-    /// <param name="session">模型和模式设置</param>
-    /// <param name="messages">历史对话</param>
-    /// <param name="tools">本轮工作区授权</param>
-    /// <param name="emit">事件提交回调</param>
-    /// <param name="token">轮次取消信号</param>
-    /// <returns>模型执行任务</returns>
-    private async Task Chat(JsonObject session, List<HarborSdkAiMessage> messages, bool tools, Action<string, string, string?> emit, CancellationToken token)
-    {
-        var workspace = session.Need("workspaceId");
-        var edit = tools && session.Str("mode") == "accept-edits";
-        var definitions = new List<HarborSdkAiToolDefinition>();
-        var versions = new Dictionary<string, string>();
-        if (tools)
-        {
-            definitions.Add(new("read_file", "Read a UTF-8 workspace file before editing",
-                """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
-            definitions.Add(new("list_files", "List a relative workspace directory",
-                """{"type":"object","properties":{"path":{"type":"string"}}}"""));
-        }
-        if (edit)
-        {
-            definitions.Add(new("write_file", "Write complete UTF-8 content after reading the file",
-                """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"""));
-        }
-        for (var round = 0; round < 12; round++)
-        {
-            var request = new HarborSdkAiChatRequest(ModelLogicalName: session.Need("model"),
-                SystemPrompt: CodingPrompt,
-                Messages: messages, Tools: tools ? definitions : null);
-            var answer = new StringBuilder();
-            var calls = new List<HarborSdkAiToolCall>();
-            await foreach (var chunk in ModelStream(session, request, token))
-            {
-                if (!string.IsNullOrEmpty(chunk.Delta))
-                {
-                    answer.Append(chunk.Delta);
-                    emit("assistant", chunk.Delta, null);
-                }
-                if (chunk.ToolCalls is { } batch)
-                {
-                    calls.AddRange(batch);
-                }
-            }
-            if (calls.Count == 0)
-            {
-                return;
-            }
-            messages.Add(new("assistant", answer.ToString(), ToolCalls: calls));
-            foreach (var call in calls)
-            {
-                ToolState(session, call, "running", call.Name);
-                string path;
-                string output;
-                try
-                {
-                    var args = Decode(call.ArgumentsJson);
-                    path = args.Str("path");
-                    if (path.Length > 0 || call.Name != "list_files")
-                    {
-                        Relative(path);
-                    }
-                    switch (call.Name)
-                    {
-                        case "list_files" when tools:
-                            var tree = await sdk.GetSharedWorkspaceTreeAsync(workspace, path, false, token);
-                            output = string.Join("\n", tree.Items.Select(f => f.RelativePath + (f.IsDirectory ? "/" : "")));
-                            break;
-                        case "read_file" when tools:
-                            var read = await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
-                            Check(!read.IsBinary);
-                            versions[path] = read.Etag;
-                            output = read.Content;
-                            break;
-                        case "write_file" when edit:
-                            if (!versions.ContainsKey(path))
-                            {
-                                try
-                                {
-                                    await sdk.ReadSharedWorkspaceFileAsync(workspace, path, token);
-                                    output = "Read the existing file before editing";
-                                    break;
-                                }
-                                catch (HarborSdkException ex) when (ex.StatusCode == 404)
-                                {
-                                    // 新文件没有旧版本
-                                }
-                            }
-                            var saved = await Write(workspace, path, args["content"]?.GetValue<string>() ?? throw new ArgumentException(), versions.GetValueOrDefault(path), token, createOnly: !versions.ContainsKey(path));
-                            versions[path] = saved.Etag;
-                            output = "Saved " + saved.RelativePath;
-                            await Report(t => sdk.WriteAuditAsync(new("agent", "write_file", workspace + "/" + path), t));
-                            break;
-                        default:
-                            throw new UnauthorizedAccessException("Tool not authorized");
-                    }
-                }
-                catch (Exception)
-                {
-                    ToolState(session, call, token.IsCancellationRequested ? "interrupted" : "failed", call.Name);
-                    throw;
-                }
-                ToolState(session, call, "completed", path);
-                messages.Add(new("tool", output, call.Id));
-            }
-        }
-        throw new InvalidOperationException("tool_round_limit");
     }
 
     /// <summary>

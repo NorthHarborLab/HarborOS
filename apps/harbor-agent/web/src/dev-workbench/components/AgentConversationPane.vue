@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@harbor/desktop-sdk";
 import { tFeedback } from "../agentFeedback";
 import { isCompositionKey } from "../helpers/keyboard";
 
@@ -52,6 +53,7 @@ import {
   Blocks,
   BookOpen,
   FileSearch,
+  History,
   SquareTerminal,
   FilePenLine,
   AlertTriangle,
@@ -197,7 +199,7 @@ const emit = defineEmits<{
   ];
   "switch-engine-new-session": [route: EngineRoute];
   "manage-ai": [section: AiSection];
-  "open-cli-settings": [engine: "agy" | "codex"];
+  "open-cli-settings": [engine: DesktopAiCliEngineCode];
   "copy-code": [code: string];
 }>();
 
@@ -396,7 +398,7 @@ const hooksVisible = computed(() =>
     : props.composerParams.engine === "codex" && !!props.canListHooks,
 );
 function openCliSettings(): void {
-  if (props.composerParams.engine === "agy" || props.composerParams.engine === "codex") {
+  if (isDesktopCliEngine(props.composerParams.engine)) {
     emit("open-cli-settings", props.composerParams.engine);
   }
 }
@@ -641,11 +643,14 @@ defineExpose({
 });
 const customNotice = computed(() => {
   if (taskEnabled.value)
-    return "可申请检索知识、只读工具和 1 次离线运行。运行和回传分别确认，最多 3 次操作和 4 次推理。";
+    return tAgent(
+      "可读取文件并发送给模型，允许申请一次离线测试。执行和结果回传分别确认。",
+      "Reads can send files to the model. Approve one offline test and review its results separately. ",
+    );
   if (editEnabled.value)
     return tAgent(
-      "本轮可读写工作区文件，写入无需再次确认。",
-      "Workspace reads and writes are allowed this turn without further confirmation. ",
+      "可读取文件并发送给模型，每次写入前需审阅差异。",
+      "Reads can send files to the model. Review each patch before writing. ",
     );
   return props.composerParams.workspaceTools
     ? tAgent(
@@ -705,6 +710,10 @@ const approvalAction = computed(() =>
                     ? "读取并发送"
                     : "批准执行",
 );
+const acpApproval = computed(() => {
+  const kind = pendingApproval.value?.kind;
+  return isDesktopCliEngine(kind) && kind !== "codex" ? routeName(kind) : undefined;
+});
 const approvalHeading = computed(() =>
   documentApproval.value
     ? "模型申请文档资料"
@@ -1392,10 +1401,12 @@ function handleApprove(
       <div class="dw-approval-head">
         <span class="dw-approval-badge">
           <ShieldAlert :size="16" />
-          <strong>{{ approvalHeading }}</strong>
+          <strong>{{
+            acpApproval ? acpApproval + tAgent(" 工具审批", " tool approval") : approvalHeading
+          }}</strong>
         </span>
         <span class="dw-tag" data-tone="warning">
-          {{ approvalLabel }}
+          {{ acpApproval ? tAgent("仅限本次请求", "This request only") : approvalLabel }}
         </span>
         <span class="dw-spacer" />
         <span v-if="pendingApproval.requestedAt" class="dw-seq-meta dw-num">
@@ -1441,7 +1452,7 @@ function handleApprove(
         <input
           v-if="
             canApproveCurrent &&
-            pendingApproval.kind !== 'codex' &&
+            !isDesktopCliEngine(pendingApproval.kind) &&
             !mcpApproval &&
             !knowledgeApproval &&
             !documentApproval
@@ -1622,10 +1633,15 @@ function handleApprove(
           <template v-else
             >{{ customNotice
             }}{{
-              tAgent(
-                "发送编程指令、本轮内容和近期完整问答。可能计费。",
-                "Sends coding instructions, this message and recent complete exchanges. Charges may apply.",
-              )
+              composerParams.skipHistory
+                ? tAgent(
+                    "仅带编程指令和本轮内容，可能计费。",
+                    "Includes coding instructions and this turn only. Charges may apply.",
+                  )
+                : tAgent(
+                    "发送编程指令、本轮内容和最近最多 12 轮完整问答。每轮最多 6 次推理，可能计费。",
+                    "Sends coding instructions, this message and up to 12 recent exchanges. Up to 6 model calls per turn. Charges may apply.",
+                  )
             }}</template
           >
         </span>
@@ -1878,6 +1894,26 @@ function handleApprove(
             >
               <template #default="{ close }">
                 <button
+                  v-if="!direct && custom && session"
+                  type="button"
+                  data-testid="skip-history"
+                  :aria-pressed="!!composerParams.skipHistory"
+                  :disabled="locked"
+                  @click="
+                    emit('update:composerParams', {
+                      ...composerParams,
+                      skipHistory: !composerParams.skipHistory,
+                    })
+                  "
+                >
+                  <History :size="16" />
+                  {{
+                    composerParams.skipHistory
+                      ? tAgent("本轮已排除历史", "History excluded this turn")
+                      : tAgent("本轮不带历史", "Exclude history this turn")
+                  }}
+                </button>
+                <button
                   v-if="!direct && custom && canWorkspaceTools && model?.workspaceTools"
                   data-testid="workspace-tools-toggle"
                   type="button"
@@ -1899,11 +1935,15 @@ function handleApprove(
                   type="button"
                   :aria-pressed="!!editEnabled"
                   :disabled="locked"
-                  aria-description="仅本轮允许模型直接创建和修改工作区文件"
+                  aria-description="本轮允许模型提议补丁，逐次审阅后写入"
                   @click="toggleTools('accept-edits')"
                 >
                   <FilePenLine :size="16" />
-                  {{ editEnabled ? "本轮直接编辑已开启" : "允许本轮直接编辑" }}
+                  {{
+                    editEnabled
+                      ? tAgent("补丁审阅已开启", "Patch review enabled")
+                      : tAgent("允许提议补丁", "Allow patches")
+                  }}
                 </button>
                 <button
                   v-if="!direct && canOfferTask"

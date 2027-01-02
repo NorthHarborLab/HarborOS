@@ -47,7 +47,7 @@ internal sealed partial class RuntimeSession
     /// <param name="input">受信的轮次参数</param>
     /// <param name="ct">取消信号</param>
     /// <returns>模型用量和最新的会话标识</returns>
-    private Task<JsonObject> AgyTurnAsync(JsonObject input, CancellationToken ct) =>
+    private Task<JsonObject> AcpTurnAsync(JsonObject input, CancellationToken ct) =>
         RunAcpAsync(input, EmitAsync, ct);
 
     /// <summary>

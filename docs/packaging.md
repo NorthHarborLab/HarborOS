@@ -17,7 +17,7 @@
 
 ## 脚手架、清单校验与后台包
 
-[Harbor.Packager](../sdk/Harbor.Packager/)（可执行文件名 `harbor-packager`）从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 动态发现最新已导出的 SDK 制品版本（当前基线为 `@harbor/desktop-sdk 1.2.0`、`Harbor.AppSdk 0.3.0`、`Harbor.Sqlite 0.3.0`），不硬编码历史预发布版本号。生成的前后端工程默认采用 `AppSidebarLayout` 可收缩图标侧栏（无重复 `<h1>` 双标题）、`useHarborDesktop`、`useAppFeedback`（宿主级提示，零页内手写错误/成功提示条）、`useAppLoading`、`HarborAppHost`（`AddHarborApp` + `UseHarborGateway`）、全量三行中文 XML 注释、显式花括号以及无私钥 `build-hpkg.sh`。
+[Harbor.Packager](../sdk/Harbor.Packager/)（可执行文件名 `harbor-packager`）从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 动态发现最新已导出的 SDK 制品版本（[当前基线](sdk.md)为 `@harbor/desktop-sdk 1.6.1`、`Harbor.AppSdk 0.6.0`、`Harbor.Sqlite 0.3.0`），不硬编码历史预发布版本号。生成的前后端工程默认采用 `AppSidebarLayout` 可收缩图标侧栏（无重复 `<h1>` 双标题）、`useHarborDesktop`、`useAppFeedback`（宿主级提示，零页内手写错误/成功提示条）、`useAppLoading`、`HarborAppHost`（`AddHarborApp` + `UseHarborGateway`）、全量三行中文 XML 注释、显式花括号以及无私钥 `build-hpkg.sh`。
 
 ```bash
 # 1. 默认全栈有界面应用（Vue 3 前端 + Native AOT Minimal API 后端）

@@ -1,3 +1,4 @@
+import { isDesktopCliEngine } from "@harbor/desktop-sdk";
 import type {
   DesktopAiCliEngineCode,
   DesktopAiCliEngineSetting,
@@ -12,6 +13,14 @@ import type { SettingsRow, SettingsSection } from "./types";
 export const DEFAULT_CLI_ENGINES: readonly DesktopAiCliEngineSetting[] = [
   { code: "agy", displayName: "Antigravity CLI", enabled: true, executablePath: null },
   { code: "codex", displayName: "Codex CLI", enabled: true, executablePath: null },
+  { code: "opencode", displayName: "OpenCode", enabled: true, executablePath: null },
+  {
+    code: "deepseek-harness",
+    displayName: "DeepSeek Harness",
+    enabled: true,
+    executablePath: null,
+  },
+  { code: "cursor", displayName: "Cursor", enabled: true, executablePath: null },
 ];
 
 export function normalizeCliEngineSettings(
@@ -19,7 +28,7 @@ export function normalizeCliEngineSettings(
 ): DesktopAiCliEngineSetting[] {
   const byCode = new Map<DesktopAiCliEngineCode, DesktopAiCliEngineSetting>();
   for (const item of configured ?? []) {
-    if (item.code === "agy" || item.code === "codex") {
+    if (isDesktopCliEngine(item.code)) {
       byCode.set(item.code, {
         code: item.code,
         displayName: item.displayName?.trim() || null,
@@ -41,7 +50,7 @@ export function normalizeCliEngineSettings(
 
 export function validateCliEngineSetting(setting: DesktopAiCliEngineSetting): string[] {
   const errors: string[] = [];
-  if (setting.code !== "agy" && setting.code !== "codex") {
+  if (!isDesktopCliEngine(setting.code)) {
     errors.push(t("errCliCodeInvalid"));
   }
   if (setting.displayName && setting.displayName.trim().length > 80) {

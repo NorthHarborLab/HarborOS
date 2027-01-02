@@ -851,7 +851,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 探测本机可用的 AI CLI 引擎 (agy, codex) 与 OS Custom AI 状态
+    /// 探测本机可用的 AI CLI 引擎 与 OS Custom AI 状态
     /// </summary>
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
@@ -1090,6 +1090,11 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "ai_budget_required");
         }
 
+        if (SystemTools.AiCliService.WorkspaceOnly(input.Engine?.Trim().ToLowerInvariant()) &&
+            (hasDelegatedHeader || billingTask is not null || !await HasCapabilityAsync(identity.AppId, "workspaces.rw", ct)))
+        {
+            return Error(ctx, 403, "capability_denied");
+        }
         var prepared = await aiCli.PrepareTurnAsync(
             caller.AccountId,
             caller.LinuxUid,
@@ -1145,7 +1150,7 @@ public sealed partial class KernelSdkSocketHost
         SystemTools.AiCliService.ControlKey? control = null;
         if (input.ControlId is { } controlId)
         {
-            if (hasDelegatedHeader || billingTask is not null || prepared.Engine is not ("codex" or "agy") ||
+            if (hasDelegatedHeader || billingTask is not null || !SystemTools.AiCliService.IsEngine(prepared.Engine) ||
                 resolvedWorkspaceRoot is null || !Guid.TryParseExact(controlId, "N", out _))
             {
                 return Error(ctx, 403, "capability_denied");

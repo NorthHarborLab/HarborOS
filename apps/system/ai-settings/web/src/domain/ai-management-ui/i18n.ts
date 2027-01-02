@@ -779,8 +779,8 @@ export const t = createTranslator({
     "en-US": "Item was deleted. Please refresh and try again.",
   },
   errCliCodeInvalid: {
-    "zh-CN": "CLI 引擎代码必须为 agy 或 codex",
-    "en-US": "CLI engine code must be agy or codex",
+    "zh-CN": "请选择已注册的 CLI 引擎",
+    "en-US": "Choose a registered CLI engine",
   },
   errCliDisplayNameTooLong: {
     "zh-CN": "显示名称长度不能超过 80 个字符",

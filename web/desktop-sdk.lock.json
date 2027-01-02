@@ -1,0 +1,42 @@
+{
+  "applications": {
+    "ai-invocations": "1.5.0",
+    "ai-playground": "1.5.0",
+    "ai-settings": "1.6.1",
+    "harbor-agent": "1.6.1",
+    "harbor-apiman": "1.5.0",
+    "harbor-board": "1.5.0",
+    "harbor-browser": "1.5.0",
+    "harbor-code": "1.5.0",
+    "harbor-db": "1.5.0",
+    "harbor-devkit": "1.5.0",
+    "harbor-docker": "1.5.0",
+    "harbor-ladder": "1.5.0",
+    "harbor-mind": "1.5.0",
+    "harbor-photos": "1.5.0",
+    "harbor-store": "1.5.0",
+    "host-backup": "1.5.0",
+    "host-disks": "1.5.0",
+    "host-firewall": "1.5.0",
+    "host-gateway": "1.5.0",
+    "host-logs": "1.5.0",
+    "host-monitor": "1.5.0",
+    "host-network": "1.5.0",
+    "host-packages": "1.5.0",
+    "host-ports": "1.5.0",
+    "host-services": "1.5.0",
+    "host-terminal": "1.5.0",
+    "local-files": "1.5.0",
+    "notification-center": "1.5.0",
+    "notification-channels": "1.5.0",
+    "object-storage": "1.5.0",
+    "secret-management": "1.5.0",
+    "system-audit": "1.5.0",
+    "task-management": "1.5.0",
+    "user-management": "1.5.0"
+  },
+  "archives": {
+    "1.5.0": "sha512-I/HY+LwxrVLmkwoehzUXStzE7W1xsZP3aYBIMqubtlK9UmNqTjw4tuZi7G01BwcGI9T7jdM4ko93j8KYiOxz6w==",
+    "1.6.1": "sha512-NCJOmpGm/Cc7oioKYqJK+G4P/xmCxor+2cZY9lIAqJlrA4Kongi7rOoleokY72rbvWo1k25HViBx5oo96Na38w=="
+  }
+}

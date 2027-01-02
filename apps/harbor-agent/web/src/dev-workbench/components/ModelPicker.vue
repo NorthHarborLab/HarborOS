@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tAgent } from "../agentLocale";
 import { computed, ref } from "vue";
 import { Check, ChevronRight, ChevronLeft, Zap } from "lucide-vue-next";
 import type { DesktopDevEngineCatalog, DesktopDevEffortLevel as Effort } from "@harbor/desktop-sdk";
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 const picking = ref(false);
 const names: Record<Effort, string> = {
   none: "关闭",
+  off: tAgent("关闭", "Off"),
   low: "低",
   medium: "中",
   high: "高",

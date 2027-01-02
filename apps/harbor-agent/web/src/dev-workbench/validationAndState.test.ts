@@ -167,11 +167,11 @@ describe("Approval state judgment, form validation, and inline approval renderin
     const custom = await renderPane(false, true, false, false, false, "custom", "agy");
     expect(custom).not.toContain("engine-extensions");
     expect(custom).toContain("Harbor 编程助手");
-    expect(custom).toContain("近期完整问答");
+    expect(custom).toContain("最近最多 12 轮完整问答");
     const direct = await renderPane(false, true, false, true, false, "custom", undefined, "direct");
     expect(direct).toContain("API 直连");
     expect(direct).toContain("仅发送本轮原文");
-    expect(direct).not.toContain("近期完整问答");
+    expect(direct).not.toContain("最近最多 12 轮完整问答");
     expect(direct).not.toContain("dw-template-btn");
     expect(direct).not.toContain("workspace-tools-toggle");
     expect(direct).not.toContain("项目 MCP");

@@ -133,6 +133,7 @@ export interface ComposerParameters {
   serviceTier?: string;
   projectKey?: boolean;
   workspaceTools?: boolean;
+  skipHistory?: boolean;
   engine: DesktopDevEngineKind;
   model: string;
   effort: DesktopDevEffortLevel;

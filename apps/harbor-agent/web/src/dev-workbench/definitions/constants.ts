@@ -1,3 +1,4 @@
+import { routeName } from "../helpers/engineRoutes";
 import { tAgent } from "../agentLocale";
 import type {
   BranchCreateDraft,
@@ -27,6 +28,9 @@ export const ENGINE_OPTIONS: ReadonlyArray<{
 }> = [
   { value: "agy", label: "Antigravity (agy)", shortLabel: "agy" },
   { value: "codex", label: "Codex (codex)", shortLabel: "codex" },
+  { value: "opencode", label: "OpenCode", shortLabel: "OpenCode" },
+  { value: "deepseek-harness", label: "DeepSeek Harness", shortLabel: "DeepSeek" },
+  { value: "cursor", label: "Cursor", shortLabel: "Cursor" },
 ];
 
 export const EFFORT_OPTIONS: ReadonlyArray<{
@@ -111,18 +115,18 @@ export function createDefaultSshKeyDraft(): SshKeyGenerateDraft {
 }
 
 export function chatEngineName(engine: DesktopDevEngineKind) {
-  return engine === "custom" ? "自定义 AI" : engine === "agy" ? "Antigravity" : "Codex";
+  return engine === "custom" ? "自定义 AI" : routeName(engine);
 }
 
 export function formatEngineLabel(engine: DesktopDevEngineKind): string {
   if (engine === "custom") return "自定义 AI";
-  return engine === "codex" ? "Codex (codex)" : "Antigravity (agy)";
+  return ENGINE_OPTIONS.find((item) => item.value === engine)?.label ?? routeName(engine);
 }
 
 export function formatModeLabel(mode: DesktopDevSessionMode): string {
   switch (mode) {
     case "default":
-      return tAgent("引擎默认", "Default");
+      return tAgent("原生模式（可写）", "Native (write access)");
     case "sandbox":
       return tAgent("隔离任务", "Sandbox");
     case "plan":

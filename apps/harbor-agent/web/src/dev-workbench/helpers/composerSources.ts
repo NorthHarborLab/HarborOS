@@ -70,7 +70,7 @@ export function commandOptions(
   compact: boolean,
 ): Suggestion[] {
   if (token.marker === "$" && catalog.engine !== "codex") return [];
-  const prefix = catalog.engine === "agy" ? "/" : "$";
+  const prefix = catalog.protocol === "acp" ? "/" : "$";
   const result: Suggestion[] = catalog.commands
     .filter((c) => prefix != "/" || c.name !== "compact")
     .map((c) => ({

@@ -62,11 +62,20 @@ internal static class AiCliParsers
     }
 
     /// <summary>
-    /// 解析 agy ACP session/new 返回的模型, 模式与思考强度
+    /// 同时支持标准选择项和平铺一级分组的选择项, 不改写值
+    /// </summary>
+    /// <param name="option">会话配置选项</param>
+    /// <returns>当前代理声明的所有可选值</returns>
+    internal static IEnumerable<JsonElement> AcpChoices(JsonElement option) =>
+        option.GetItems("options").SelectMany(item =>
+            item.GetField("options").ValueKind == JsonValueKind.Array ? item.GetItems("options") : [item]);
+
+    /// <summary>
+    /// 解析 ACP 会话的分组模型和原生模式, 保留厂商不透明标识及推理强度
     /// </summary>
     /// <param name="session">session/new 响应结果对象</param>
     /// <returns>模型, 模式列表与默认强度</returns>
-    internal static (HarborSdkAiCliModelOption[] Models, string[] Modes) ParseAgySession(JsonElement session)
+    internal static (HarborSdkAiCliModelOption[] Models, string[] Modes) ParseAcpSession(JsonElement session)
     {
         var efforts = new List<string>();
         string? defaultEffort = null;
@@ -76,12 +85,12 @@ internal static class AiCliParsers
 
         foreach (var opt in session.GetItems("configOptions"))
         {
-            var id = opt.GetString("id");
+            var id = opt.GetString("category") ?? opt.GetString("id");
             var current = opt.GetString("currentValue");
             if (id == "thought_level")
             {
                 defaultEffort = current;
-                foreach (var choice in opt.GetItems("options"))
+                foreach (var choice in AcpChoices(opt))
                 {
                     var val = choice.GetString("value");
                     if (!string.IsNullOrWhiteSpace(val) && !efforts.Contains(val, StringComparer.Ordinal))
@@ -92,7 +101,7 @@ internal static class AiCliParsers
             }
             else if (id == "mode")
             {
-                foreach (var choice in opt.GetItems("options"))
+                foreach (var choice in AcpChoices(opt))
                 {
                     var val = choice.GetString("value");
                     if (!string.IsNullOrWhiteSpace(val) && !modes.Contains(val, StringComparer.Ordinal))
@@ -108,13 +117,13 @@ internal static class AiCliParsers
 
         foreach (var opt in session.GetItems("configOptions"))
         {
-            if (opt.GetString("id") != "model")
+            if ((opt.GetString("category") ?? opt.GetString("id")) != "model")
             {
                 continue;
             }
 
             var current = opt.GetString("currentValue");
-            foreach (var choice in opt.GetItems("options"))
+            foreach (var choice in AcpChoices(opt))
             {
                 var modelId = choice.GetString("value");
                 if (string.IsNullOrWhiteSpace(modelId) || !seenModels.Add(modelId))
@@ -172,11 +181,6 @@ internal static class AiCliParsers
             {
                 modes.Add(modeId);
             }
-        }
-
-        if (modes.Count == 0)
-        {
-            modes.Add("plan");
         }
 
         return (models.ToArray(), modes.ToArray());

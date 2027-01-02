@@ -25,6 +25,14 @@ public sealed class LocalProfile
     public static JsonArray Engines() => new(EngineDefinition.Engines.Select(engine => engine.Describe()).ToArray());
 
     /// <summary>
+    /// 仅接受已注册且支持工作区轮次的原生 CLI
+    /// </summary>
+    /// <param name="id">待核验的引擎代码</param>
+    /// <returns>是否允许经 CLI 提交工作区请求</returns>
+    public static bool IsWorkspaceEngine(string? id) =>
+        EngineDefinition.Engines.Any(engine => engine.Id == id && engine.Features.Contains("workspace"));
+
+    /// <summary>
     /// 列出当前用户托管的文件和服务名称
     /// </summary>
     /// <param name="home">已绑定的主目录</param>
