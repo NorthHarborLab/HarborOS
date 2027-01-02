@@ -16,7 +16,7 @@ public sealed class KernelOptions
     public int ShellPort { get; set; } = 81;
 
     /// <summary>
-    /// 独立跨源软件包沙箱端口 (仅只读分发已安装 .hpkg 的前端静态资产)
+    /// 独立跨源软件包沙箱端口 (仅只读分发已安装 .mbpkg 的前端静态资产)
     /// </summary>
     public int PackagePort { get; set; } = 82;
 
@@ -81,12 +81,12 @@ public sealed class KernelOptions
     public string BackupsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
 
     /// <summary>
-    /// 获取每个已安装 .hpkg 软件专属隔离持久化数据根目录路径
+    /// 获取每个已安装 .mbpkg 软件专属隔离持久化数据根目录路径
     /// </summary>
     public string AppDataRootDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "app-data");
 
     /// <summary>
-    /// 获取软件中心本地预置/离线 .hpkg 软件仓库扫描目录路径
+    /// 获取软件中心本地预置/离线 .mbpkg 软件仓库扫描目录路径
     /// </summary>
     public string PackagesCatalogDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "package-repo");
 

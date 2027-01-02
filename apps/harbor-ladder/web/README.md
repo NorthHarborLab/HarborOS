@@ -74,7 +74,7 @@ Ladder 管理运行 MistyBerry.HostAgent 的 Linux 宿主。概览用 ECharts �
 
 ## 部署与验证
 
-按仓库流程构建并验证 `.hpkg`，通过软件中心更新。另见[宿主服务与适配器安装说明](../../../deploy/systemd/harbor-ladder.md)。
+按仓库流程构建并验证 `.mbpkg`，通过软件中心更新。另见[宿主服务与适配器安装说明](../../../deploy/systemd/harbor-ladder.md)。
 
 在本目录运行 `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm format:check`、`pnpm typecheck`、`pnpm test` 和 `pnpm build`。在仓库根目录执行以下测试。通过 `SING_BOX_TEST_BINARY` 和 `XRAY_TEST_BINARY` 指向已验证的内核时，Python 测试还会执行真实内核检查与回环代理测试。
 

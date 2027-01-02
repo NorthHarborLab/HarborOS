@@ -26,7 +26,7 @@
 
 **MistyBerry** is a self-hosted personal workspace and data platform running on an existing Linux host, combining host administration, personal NAS, AI agents and lightweight coding. It is not an operating system and does not replace Linux.
 
-MistyBerry pairs a **`.NET 11` Native AOT** microkernel and privileged host daemon with a **Windows 11 Fluent multi-window desktop**, a **signed `.hpkg` full-stack package ecosystem**, and built-in suites covering **Linux ops, file & object storage, Docker, databases, API debugging, a Monaco IDE, and AI coding**.
+MistyBerry pairs a **`.NET 11` Native AOT** microkernel and privileged host daemon with a **Windows 11 Fluent multi-window desktop**, a **signed `.mbpkg` full-stack package ecosystem**, and built-in suites covering **Linux ops, file & object storage, Docker, databases, API debugging, a Monaco IDE, and AI coding**.
 
 Use `http://<server-ip>:81` for local development or controlled test networks. Production and public access require HTTPS/WSS. A Debian host can also boot directly into a **Chromium Kiosk desktop**.
 
@@ -38,7 +38,7 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 | --- | --- |
 | **Zero-Reflection Native AOT Microkernel** | Both `harbor-kernel` and `harbor-host-agent` compile to native Linux binaries with `.NET 11` Native AOT. The kernel uses five SQLite WAL database families and ships with `libe_sqlite3.so`. |
 | **Multi-window Web Desktop Shell** | Vue 3 + Pinia + built-in zero-dependency compositor motion engine; light/dark themes, custom accent colors & wallpapers, window snapping/pinning/minimizing, `Ctrl+K` command palette, desktop widgets, mouse Back/Forward navigation guard, and live `zh-CN` / `en-US` switching without reload. |
-| **`.hpkg` Full-Stack Package Ecosystem** | System and third-party apps ship as `.hpkg` bundles signed with ECDSA P-256 / SHA-256. The kernel manages APT checks and installation, capability grants, widgets and file handlers. App backends use Unix domain sockets and run on demand or as daemons according to their manifests. |
+| **`.mbpkg` Full-Stack Package Ecosystem** | System and third-party apps ship as `.mbpkg` bundles signed with ECDSA P-256 / SHA-256. The kernel manages APT checks and installation, capability grants, widgets and file handlers. App backends use Unix domain sockets and run on demand or as daemons according to their manifests. |
 | **3-Origin Physical Isolation & Raw-IP Friendly** | `:81` (Shell & controlled gateway), `:82` (cross-origin read-only package sandbox stripping cookies/auth headers), and `:83` (60-second single-use encrypted ticket dev preview proxy). Origins derive dynamically from request `Host` with feature fallbacks required on plain HTTP. |
 | **Native Linux Identity & Hardware Security** | Authenticates directly against Linux PAM accounts with TOTP MFA, optional hardware **TPM 2.0** key protection, short-lived Sudo elevation, 30-second anti-lockout firewall rollback, monthly rolling audit databases, and tiered notifications (Webhook / SMTP / Telegram). |
 | **Headless Service + Optional Boot-to-Desktop** | Runs headless via `systemd` by default with zero X11/Wayland requirements. Optionally install a minimal `Debian + Xorg/Wayland + Chromium` kiosk session on the same machine. |
@@ -50,8 +50,8 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/software-center.png" alt="Software Center and .hpkg Ecosystem" />
-      <p align="center"><b>Software Center (.hpkg Ecosystem)</b><br />Signature verification, capability grants & live wake/sleep lifecycle</p>
+      <img src="docs/screenshots/software-center.png" alt="Software Center and .mbpkg Ecosystem" />
+      <p align="center"><b>Software Center (.mbpkg Ecosystem)</b><br />Signature verification, capability grants & live wake/sleep lifecycle</p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/resource-monitor.png" alt="MistyBerry Resources Monitor" />
@@ -78,9 +78,9 @@ Use `http://<server-ip>:81` for local development or controlled test networks. P
 
 ---
 
-## Built-In Suites & Official `.hpkg` Ecosystem
+## Built-In Suites & Official `.mbpkg` Ecosystem
 
-### 1. Eleven Official Standalone Apps (`.hpkg`)
+### 1. Eleven Official Standalone Apps (`.mbpkg`)
 
 Install individual apps from Software Center. Each manifest lists the required permissions, system dependencies, and backend lifecycle.
 
@@ -98,7 +98,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 | **[MistyBerry Photos](docs/harbor-photos.md)** | Browse multiple folders by day, month or year. Set separate concurrency limits for media analysis and folder scans. Generate thumbnails and group people, scenes and places locally in the background. Create manual or rule-based albums and share live updates to manual albums with selected accounts. Files combines sources in the Photos library. Photos supports local privacy checks, a separate password for private albums, optional Chinese image search, JPEG metadata updates and scheduled uploads from Android. Download the search model on demand or import it offline. |
 | **MistyBerry DevKit** | Official full-stack SDK reference package demonstrating private storage, widgets, file handlers & OS bridges |
 
-### 2. Twenty-Four Built-In System Packages (Protected System `.hpkg` with Upgrade & Factory Rollback)
+### 2. Twenty-Four Built-In System Packages (Protected System `.mbpkg` with Upgrade & Factory Rollback)
 
 - **Files & Storage**: `MistyBerry File` (app-registered libraries, local directories, archives and mounted cloud buckets), `Object Storage` (S3 / R2 / MinIO / OSS providers & buckets), `MistyBerry Disks` (partitions, mounts, SMART, LUKS2 & RAID), `MistyBerry Backup` (encrypted online 5-DB archives & verification)
 - **Host Ops & Networking**: `MistyBerry Terminal` (local & SSH PTY + SFTP), `MistyBerry Resources`, `MistyBerry Services` (systemd units & journald), `MistyBerry Apt` (APT package manager), `MistyBerry FW` (iptables with 30s auto-rollback), `MistyBerry Gateway` (reverse proxy), `MistyBerry Net` (listening ports & `:83` dev preview), `System Logs`
@@ -119,7 +119,7 @@ flowchart TB
     Kernel["harbor-kernel (.NET 11 Native AOT)"]
     DBs["5 Embedded SQLite WAL DBs (core / secrets / ops / ai / audit)"]
     Agent["harbor-host-agent (PTY / Disks / iptables / systemd / APT)"]
-    Apps["Full-Stack .hpkg Apps (MistyBerry Code / Agent / Docker / DB / ApiMan)"]
+    Apps["Full-Stack .mbpkg Apps (MistyBerry Code / Agent / Docker / DB / ApiMan)"]
 
     Browser -->|Port 81 Shell & Controlled Gateway| Kernel
     Browser -->|Port 82 Cross-Origin Read-Only Sandbox| Kernel
@@ -134,8 +134,8 @@ flowchart TB
 
 | Port | Origin Role | Purpose |
 | --- | --- | --- |
-| `:81` | **Shell & API** | Vue 3 desktop shell, authentication, system APIs & controlled `.hpkg` gateway |
-| `:82` | **Package Sandbox** | Cross-origin read-only static host for all system and third-party `.hpkg` frontends (strips cookies/auth) |
+| `:81` | **Shell & API** | Vue 3 desktop shell, authentication, system APIs & controlled `.mbpkg` gateway |
+| `:82` | **Package Sandbox** | Cross-origin read-only static host for all system and third-party `.mbpkg` frontends (strips cookies/auth) |
 | `:83` | **Dev Preview** | Local dev server HTTP / WebSocket HMR preview proxy via 60s single-use encrypted tickets |
 
 ---
@@ -185,12 +185,12 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | Directory | Description |
 | --- | --- |
 | `kernel/` | T0 Native AOT core (`MistyBerry.Kernel`, `MistyBerry.HostAgent`, `MistyBerry.HostBridge`, `MistyBerry.Sqlite`, `MistyBerry.Crypto`) |
-| `sdk/` | `MistyBerry.AppSdk` for full-stack `.hpkg` apps and `MistyBerry.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
+| `sdk/` | `MistyBerry.AppSdk` for full-stack `.mbpkg` apps and `MistyBerry.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
-| `apps/system/` | 24 built-in system `.hpkg` packages and build scripts |
+| `apps/system/` | 24 built-in system `.mbpkg` packages and build scripts |
 | `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for ten standalone apps |
 | `deploy/` | `systemd` service units and optional `kiosk-optional/` Debian desktop installer |
-| `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.hpkg` runtime tests |
+| `tests/` | Kernel, SQLite migration, cryptography, 3-origin gateway & `.mbpkg` runtime tests |
 | `docs/` | [Documentation Index](docs/README.md), [Engineering Handbook](docs/engineering.md) & [UI Design System](docs/ui-design-system.md) |
 | `AGENT.md` | Engineering standards, Native AOT rules & verification gates |
 | `AGENTS.md` | AI agent entry point and collaboration rules |
@@ -203,7 +203,7 @@ See the [engineering index](docs/README.md), [contributing guide](CONTRIBUTING.m
 
 - **[AGENT.md](AGENT.md)** — Authoritative engineering standards and architectural rules
 - **[AGENTS.md](AGENTS.md)** — AI agent reading order and workflow guidelines
-- **[docs/engineering.md](docs/engineering.md)** — Engineering, `.hpkg`/SDK lockfile, security & deployment handbook
+- **[docs/engineering.md](docs/engineering.md)** — Engineering, `.mbpkg`/SDK lockfile, security & deployment handbook
 - **[Software Center JSON repositories](docs/software-repositories.md)** — Publish signed indexes with icon and download URLs, resume transfers, review updates and build offline mirrors.
 - **[docs/ui-design-system.md](docs/ui-design-system.md)** — Frontend UI visual and motion design system (Windows 11 Fluent Design)
 

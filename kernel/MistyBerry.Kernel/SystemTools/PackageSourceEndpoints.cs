@@ -51,7 +51,7 @@ internal sealed partial class CoreApi
     private async Task<IResult> LocalFile()
     {
         var name = context.Request.RouteValues["fileName"] as string;
-        if (!HpkgPackageInstaller.ValidPackageName(name))
+        if (!MbpkgPackageInstaller.ValidPackageName(name))
         {
             return Error();
         }
@@ -66,12 +66,12 @@ internal sealed partial class CoreApi
         {
             var bytes = await LocalBytes(path);
             using var stream = new MemoryStream(bytes, false);
-            HpkgPackageInstaller.ParseAndVerifyArchiveStructure(stream);
+            MbpkgPackageInstaller.ParseAndVerifyArchiveStructure(stream);
             return Results.File(bytes, "application/octet-stream", name, enableRangeProcessing: true);
         }
-        catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is MbpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return Error(400, "hpkg_invalid_package");
+            return Error(400, "mbpkg_invalid_package");
         }
     }
 
@@ -116,7 +116,7 @@ internal sealed partial class CoreApi
         if (input.IndexKeyId != null && (input.Url == "local://package-repo" ||
             await RepositoryPublicKey(input.IndexKeyId) == null))
         {
-            return Error(400, "hpkg_untrusted_publisher");
+            return Error(400, "mbpkg_untrusted_publisher");
         }
 
         if (id != null && input.IndexKeyId == null && (await LoadSources(id)).SingleOrDefault().Source?.IndexKeyId != null)
@@ -307,7 +307,7 @@ internal sealed partial class CoreApi
             (input.Sha256 == null || string.Equals(input.Sha256, p.Sha256, StringComparison.OrdinalIgnoreCase)));
         if (source is not { Enabled: true } || source.IndexKeyId != null && !source.IndexVerified ||
             downloadOnly && (source.Kind != "http" || input.PublisherKeyId == null || input.Sha256 == null) ||
-            item == null || !HpkgPackageInstaller.ValidPackageName(item.FileName))
+            item == null || !MbpkgPackageInstaller.ValidPackageName(item.FileName))
         {
             return Error(404, "not_found");
         }
@@ -318,7 +318,7 @@ internal sealed partial class CoreApi
         {
             if (item.SizeBytes is <= 0 or > PackageLimit || item.Sha256 is not { Length: 64 })
             {
-                return Error(400, "hpkg_invalid_package");
+                return Error(400, "mbpkg_invalid_package");
             }
 
             if (source.Kind == "http")
@@ -326,7 +326,7 @@ internal sealed partial class CoreApi
                 (progress, bytes) = await DownloadArchive(source, item, downloadOnly);
                 if (progress == null)
                 {
-                    return Error(400, "hpkg_invalid_package");
+                    return Error(400, "mbpkg_invalid_package");
                 }
             }
             else
@@ -343,7 +343,7 @@ internal sealed partial class CoreApi
         if (!downloadOnly && (bytes == null || item.SizeBytes != bytes.Length ||
             !string.Equals(item.Sha256, Convert.ToHexStringLower(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase)))
         {
-            return Error(400, "hpkg_invalid_package");
+            return Error(400, "mbpkg_invalid_package");
         }
 
         if (await Authenticate(null, false) is { } denied)
@@ -439,7 +439,7 @@ internal sealed partial class CoreApi
                 : publishers.ContainsKey(item.PublisherKeyId);
             return new StoreCatalogPackageDto(item.FileName, item.AppId, text?.Name ?? item.Name,
                 text?.Description ?? item.Description, item.Version, item.Icon, item.HasBackend, item.PublisherKeyId,
-                isTrusted, item.Capabilities, HpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
+                isTrusted, item.Capabilities, MbpkgPackageInstaller.ResolveMappedAptStatuses(item.AptDependencies, lookup),
                 versions.GetValueOrDefault(item.AppId), source.Id, source.Name, url, item.SizeBytes, item.Sha256,
                 item.Widgets, item.FileHandlers, SystemPackageWhitelist.IsSystemPackage(item.AppId),
                 CatalogIcon(source, item), trusted);

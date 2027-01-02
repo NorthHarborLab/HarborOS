@@ -7,7 +7,7 @@
 在 [ADR 0036](0036-sdk-layout-motion-and-ecosystem-v2.md) 中，桌面外壳与 `@mistyberry/desktop-sdk 1.2.0` 采用 `gsap`（`^3.15.0`）作为唯一 JS 动画引擎。后续审视依赖合规与包体边界时发现以下问题：
 
 1. **专有许可合规风险**：`gsap` 使用 Webflow Standard "No Charge" 专有许可协议，并非 OSI 认证开源许可，在第三方集成、再分发或企业合规审计中会引入外部专有依赖边界。
-2. **能力过度耦合与包体积冗余**：MistyBerry 桌面与 `.hpkg` 前端严格遵循 [UI 视觉设计规范](../ui-design-system.md)，实际仅需短时合成层补间（`transform` 的 `translate3d` / `scale` 与 `opacity`，常规 `<= 260ms`、页面切换 `<= 220ms`）、标准多项式缓动（`power2.in` / `power2.out` / `power3.out`）、可中断覆盖、`clearProps` 内联样式清理、`prefers-reduced-motion` 跳过以及 Vue `Teleport` 卸载期安全收尾，不需要通用时间线或插件生态。
+2. **能力过度耦合与包体积冗余**：MistyBerry 桌面与 `.mbpkg` 前端严格遵循 [UI 视觉设计规范](../ui-design-system.md)，实际仅需短时合成层补间（`transform` 的 `translate3d` / `scale` 与 `opacity`，常规 `<= 260ms`、页面切换 `<= 220ms`）、标准多项式缓动（`power2.in` / `power2.out` / `power3.out`）、可中断覆盖、`clearProps` 内联样式清理、`prefers-reduced-motion` 跳过以及 Vue `Teleport` 卸载期安全收尾，不需要通用时间线或插件生态。
 3. **兼容性与不可变制品约束**：
    - 必须 100% 保持既有公开 Vue 动效契约（`useMotion`、`MotionTransition`、`AppPageTransition`、`vInteractive`）、过渡时长、精确数学缓动曲线与 `prefers-reduced-motion` / `Teleport` 行为不变。
    - 依据 [SDK 契约](../sdk.md) 的同名同版本不可变原则，已发布的 `@mistyberry/desktop-sdk 1.2.0` 归档必须保持字节不变；移除 `gsap` 依赖须通过补丁版本 **`1.2.1`** 发布。
@@ -39,7 +39,7 @@
   - 源码与依赖：`web/packages/ui/src/{motionEngine.ts,useMotion.ts,pageTransition.ts,interaction.ts}`、`web/apps/shell/src/components/{WindowFrame.vue,MicaOverlayHost.vue}`、`web/package.json`、`web/packages/module-sdk/package.json`、`web/pnpm-lock.yaml`、`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz`。
   - 规范与文档：[AGENT.md](../../AGENT.md)、[README.md](../../README.md)、[README.en.md](../../README.en.md)、[ui-design-system.md](../ui-design-system.md)、[frontend.md](../frontend.md)、[engineering.md](../engineering.md)、[sdk.md](../sdk.md)、[05-cortex-and-desktop.md](../blueprint/05-cortex-and-desktop.md) 与 [module-sdk README](../../web/packages/module-sdk/README.md)。
 - **迁移与回退**：
-  - `1.2.1` 对 `1.2.0` 公开 API 与行为 100% 向后兼容；独立 `.hpkg` 应用升级时仅需同步 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml`，无需修改业务组件代码。
+  - `1.2.1` 对 `1.2.0` 公开 API 与行为 100% 向后兼容；独立 `.mbpkg` 应用升级时仅需同步 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml`，无需修改业务组件代码。
   - 若升级后发现动画兼容问题，既有应用可独立回退至保留的 `harbor-desktop-sdk-1.2.0.tgz` 归档与对应锁文件。
 - **验证要求**：
   - 单元测试：`web/packages/ui/src/{motionEngine.test.ts,useMotion.test.ts,pageTransition.test.ts}` 与 `web/apps/shell/src/components/CompanionCapsule.test.ts`（基于真实内置引擎验证时长、缓动、中断、`clearProps`、`prefers-reduced-motion` 与 `Teleport` 卸载完成）。

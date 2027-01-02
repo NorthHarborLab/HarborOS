@@ -1,6 +1,6 @@
 # MistyBerry Browser
 
-`harbor-browser` 是 MistyBerry 的独立全栈零信任沙箱浏览器软件包（`.hpkg`），提供人机同屏协同浏览、主脑受控自动化（`browser-mcp`）、物理断网出站代理守卫、隐私幕布硬锁与加密会话仓。
+`harbor-browser` 是 MistyBerry 的独立全栈零信任沙箱浏览器软件包（`.mbpkg`），提供人机同屏协同浏览、主脑受控自动化（`browser-mcp`）、物理断网出站代理守卫、隐私幕布硬锁与加密会话仓。
 
 [界面对照与验收](design-qa.md) · [升级与回退](../../docs/deployment.md#升级到-browser-0214-与-mind-0113) · [权限和工具边界](#运行与接口边界)
 
@@ -116,7 +116,7 @@ Docker + Selkies 的浮动条由桌面绘制，只随所属窗口显示，不占
 可在有网络的受信任主机构建并将核验后的镜像导入离线主机。准备已验证来源的 Google Chrome Stable amd64 Debian 安装包和 [Selkies 2.3.2 的 x86_64 wheel](https://pypi.org/project/selkies/2.3.2/#files)。镜像构建时校验 wheel 的 SHA-256。先在仓库根目录构建应用及其配套的 netbridge，再在运行 MistyBerry 的 Docker 主机上预置固定标签的镜像。以下命令假设构建与运行在同一台机器，替换两个本地输入文件路径。
 
 ```bash
-bash apps/harbor-browser/build-hpkg.sh
+bash apps/harbor-browser/build-mbpkg.sh
 bash apps/harbor-browser/selkies/build.sh \
   /path/to/google-chrome-stable_current_amd64.deb \
   /path/to/selkies-2.3.2-py3-none-manylinux_2_17_x86_64.whl
@@ -242,7 +242,7 @@ docker image inspect mistyberry-browser-selkies:0.2.5
 dotnet test apps/harbor-browser/tests/MistyBerry.Browser.Tests.csproj -c Release
 (cd apps/harbor-browser/media && go test ./... && go vet ./...)
 (cd apps/harbor-browser/web && pnpm typecheck && pnpm lint && pnpm test)
-(cd apps/harbor-browser && ./build-hpkg.sh)
+(cd apps/harbor-browser && ./build-mbpkg.sh)
 node apps/harbor-browser/tests/scout-browser.mjs apps/harbor-browser/stage
 ```
 

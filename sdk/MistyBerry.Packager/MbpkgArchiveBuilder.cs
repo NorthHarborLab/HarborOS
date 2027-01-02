@@ -9,17 +9,17 @@ using MistyBerry.Crypto;
 namespace MistyBerry.Packager;
 
 /// <summary>
-/// 提供 .hpkg 全栈软件安装包的构建签名, 归档边界安全校验与前后端物理分流解包能力
+/// 提供 .mbpkg 全栈软件安装包的构建签名, 归档边界安全校验与前后端物理分流解包能力
 /// </summary>
-public static partial class HpkgArchiveBuilder
+public static partial class MbpkgArchiveBuilder
 {
     /// <summary>
-    /// 单个 .hpkg 归档允许的最大成员文件总数
+    /// 单个 .mbpkg 归档允许的最大成员文件总数
     /// </summary>
     public const int MaxEntryCount = 5000;
 
     /// <summary>
-    /// .hpkg 解压后总字节上限 (256 MiB)
+    /// .mbpkg 解压后总字节上限 (256 MiB)
     /// </summary>
     public const long MaxTotalUncompressedBytes = 256L * 1024 * 1024;
 
@@ -59,10 +59,10 @@ public static partial class HpkgArchiveBuilder
     private static readonly Regex AptVersionPattern = CreateAptVersionRegex();
 
     /// <summary>
-    /// 将输入源目录中的 manifest.json 及清单声明的前后端文件 打包并签名为标准 .hpkg 归档流
+    /// 将输入源目录中的 manifest.json 及清单声明的前后端文件 打包并签名为标准 .mbpkg 归档流
     /// </summary>
     /// <param name="sourceDirectory">包含 manifest.json 及清单声明的前后端文件 的打包源根目录</param>
-    /// <param name="outputStream">可写的目标 .hpkg 输出流</param>
+    /// <param name="outputStream">可写的目标 .mbpkg 输出流</param>
     /// <param name="privateKeyPem">发布者 ECDSA P-256 私钥 PEM</param>
     /// <param name="publicKeyPem">配套发布者公钥 PEM (用于计算 KeyId 并回验)</param>
     /// <returns>经过校验并写入归档的安装包清单</returns>
@@ -160,28 +160,28 @@ public static partial class HpkgArchiveBuilder
     }
 
     /// <summary>
-    /// 校验 .hpkg 归档的完整性, 路径安全与发布者签名, 并将前端静态资源与后端私有可执行文件物理分流解包
+    /// 校验 .mbpkg 归档的完整性, 路径安全与发布者签名, 并将前端静态资源与后端私有可执行文件物理分流解包
     /// </summary>
-    /// <param name="hpkgStream">可读的 .hpkg 归档输入流</param>
+    /// <param name="mbpkgStream">可读的 .mbpkg 归档输入流</param>
     /// <param name="trustedPublicKeyPem">受信任发布者公钥 PEM</param>
     /// <param name="publicWebOutputDir">供 :82 暴露的纯前端静态资产输出目录</param>
     /// <param name="privateServerOutputDir">供内核受控唤醒的私有后端二进制输出目录 (不可被 :82 访问)</param>
     /// <returns>验签与写后回读全部通过的应用清单</returns>
     public static HarborPackageManifest VerifyAndExtractSplit(
-        Stream hpkgStream,
+        Stream mbpkgStream,
         string trustedPublicKeyPem,
         string publicWebOutputDir,
         string privateServerOutputDir)
     {
-        ArgumentNullException.ThrowIfNull(hpkgStream);
+        ArgumentNullException.ThrowIfNull(mbpkgStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(trustedPublicKeyPem);
         ArgumentException.ThrowIfNullOrWhiteSpace(publicWebOutputDir);
         ArgumentException.ThrowIfNullOrWhiteSpace(privateServerOutputDir);
 
-        using var archive = new ZipArchive(hpkgStream, ZipArchiveMode.Read, leaveOpen: true);
+        using var archive = new ZipArchive(mbpkgStream, ZipArchiveMode.Read, leaveOpen: true);
         if (archive.Entries.Count == 0 || archive.Entries.Count > MaxEntryCount + 1)
         {
-            throw new InvalidOperationException($".hpkg 条目数量非法: {archive.Entries.Count}");
+            throw new InvalidOperationException($".mbpkg 条目数量非法: {archive.Entries.Count}");
         }
 
         var entries = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
@@ -205,7 +205,7 @@ public static partial class HpkgArchiveBuilder
             totalBytes += bytes.Length;
             if (totalBytes > MaxTotalUncompressedBytes)
             {
-                throw new InvalidOperationException(".hpkg 实际解压总字节数超过 64 MiB 安全上限");
+                throw new InvalidOperationException(".mbpkg 实际解压总字节数超过 64 MiB 安全上限");
             }
 
             entries[entry.FullName] = bytes;
@@ -213,12 +213,12 @@ public static partial class HpkgArchiveBuilder
 
         if (!entries.TryGetValue(SignatureEntryPath, out var sigBytes))
         {
-            throw new InvalidOperationException(".hpkg 缺少 signature.json，拒绝未签名软件包");
+            throw new InvalidOperationException(".mbpkg 缺少 signature.json，拒绝未签名软件包");
         }
 
         if (!entries.TryGetValue(ManifestEntryPath, out var manifestBytes))
         {
-            throw new InvalidOperationException(".hpkg 缺少 manifest.json");
+            throw new InvalidOperationException(".mbpkg 缺少 manifest.json");
         }
 
         var sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
@@ -237,12 +237,12 @@ public static partial class HpkgArchiveBuilder
         var canonicalPayload = BuildCanonicalDigestPayload(sigDoc.Files);
         if (!PackageSigner.VerifyDetached(canonicalPayload, sigDoc.Signature, trustedPublicKeyPem))
         {
-            throw new InvalidOperationException(".hpkg 数字签名验证失败，归档可能已被篡改");
+            throw new InvalidOperationException(".mbpkg 数字签名验证失败，归档可能已被篡改");
         }
 
         if (sigDoc.Files.Count != entries.Count - 1)
         {
-            throw new InvalidOperationException(".hpkg 存在未纳入签名保护的额外文件条目");
+            throw new InvalidOperationException(".mbpkg 存在未纳入签名保护的额外文件条目");
         }
 
         foreach (var digest in sigDoc.Files)
@@ -526,7 +526,7 @@ public static partial class HpkgArchiveBuilder
             var info = new FileInfo(file);
             if (info.LinkTarget is not null)
             {
-                throw new InvalidOperationException($"严禁在 .hpkg 打包源中包含符号链接: {file}");
+                throw new InvalidOperationException($"严禁在 .mbpkg 打包源中包含符号链接: {file}");
             }
 
             var rel = Path.GetRelativePath(rootDir, file).Replace('\\', '/');
@@ -567,7 +567,7 @@ public static partial class HpkgArchiveBuilder
     private static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
     {
         var sb = new StringBuilder();
-        sb.Append("harbor-hpkg-v1\n");
+        sb.Append("mistyberry-mbpkg-v1\n");
         foreach (var item in digests.OrderBy(d => d.Path, StringComparer.Ordinal))
         {
             sb.Append(item.Path)

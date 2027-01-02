@@ -1612,12 +1612,12 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
               }
             }
           }
-          if (!isDir && ext === ".hpkg") {
+          if (!isDir && ext === ".mbpkg") {
             matches.unshift({
               appId: "builtin-package-manager",
               appName: "软件中心",
               appIcon: "harbor:builtin-package-manager",
-              handlerId: "sideload-hpkg",
+              handlerId: "sideload-mbpkg",
               handlerName: "使用软件中心安装",
               icon: "harbor:builtin-package-manager",
               isPackage: false,

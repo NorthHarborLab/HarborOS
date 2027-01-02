@@ -2,7 +2,7 @@
 
 本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `MistyBerry` / `MistyBerry Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
 
-> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@mistyberry/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.hpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
+> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@mistyberry/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.mbpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
 
 ---
 
@@ -251,8 +251,8 @@ button > svg,
 ### 6.1 唯一图标源、专属应用图标与描边规范
 
 - **常规界面图标源**：`lucide-vue-next`（规范键名 `lucide:<kebab-name>`，由 `AppIcon.vue` 与 `menuIcons.ts` 统一按需加载），用于按钮、输入框前缀、工具栏、窗口控制与常规菜单项。
-- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.hpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
-- **包内自定义图标资源**：`.hpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/MistyBerry.Packager` 与 `kernel/MistyBerry.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
+- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.mbpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
+- **包内自定义图标资源**：`.mbpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/MistyBerry.Packager` 与 `kernel/MistyBerry.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
 - **语义匹配原则**：按应用/菜单名称选择明确语义图标，禁止随意填充无关图标。
 
 | 使用位置 | 图标尺寸 | 容器尺寸 | 圆角 | 描边粗细（`stroke-width`） | 视觉处理 |
@@ -391,7 +391,7 @@ input[type="radio"] {
 
 ### 7.6 统一宿主级操作反馈与确认交互（强制，严禁页内手写提示条/弹窗）
 
-1. **严禁页内手写提示横幅与自建提示框**：所有系统应用与独立 `.hpkg` 应用**严禁**在页面（Page）内部手写成功/错误/警告提示条（如 `.banner`、`.alert`、顶部常驻结果 strip）、页内自行挂载 `FeedbackToast`、手写提示小弹窗或调用浏览器原生 `window.alert` / `window.confirm`。
+1. **严禁页内手写提示横幅与自建提示框**：所有系统应用与独立 `.mbpkg` 应用**严禁**在页面（Page）内部手写成功/错误/警告提示条（如 `.banner`、`.alert`、顶部常驻结果 strip）、页内自行挂载 `FeedbackToast`、手写提示小弹窗或调用浏览器原生 `window.alert` / `window.confirm`。
 2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@mistyberry/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `HarborBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
 3. **活跃传输进度与终态收起边界**：对于包含长耗时下载/安装队列的界面（如软件中心），页面内仅允许在**活跃传输进行中**展示实时进度条与暂停/取消按钮；一旦任务到达终态（如“安装成功”或报错），必须立即通过宿主统一 Toast 弹出提示并自动收起已完成项，**不得在页面顶部驻留带 `[×]` 的常驻完成提示卡片**。
 
@@ -460,7 +460,7 @@ input[type="radio"] {
 
 ## 9. 实现入口与复查范围
 
-以下入口用于复查桌面 Shell、22 项系统 `.hpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)使用专属图标 `harbor:harbor-photos`。复查时确认软件中心、桌面及任务栏均显示叠放的山景照片，其他应用的 `lucide:images` 仍为通用线框图标。
+以下入口用于复查桌面 Shell、22 项系统 `.mbpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)使用专属图标 `harbor:harbor-photos`。复查时确认软件中心、桌面及任务栏均显示叠放的山景照片，其他应用的 `lucide:images` 仍为通用线框图标。
 
 | 范围 | 实现 | 复查重点 |
 | --- | --- | --- |

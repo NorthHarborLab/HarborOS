@@ -26,7 +26,7 @@
 
 **MistyBerry（雾莓）** 是运行在现有 Linux 系统之上的自托管个人工作与数据平台，集主机管理、个人 NAS、AI Agent 与轻量代码研发于一体。它不是操作系统，不替代 Linux。
 
-底层由 **`.NET 11` Native AOT** 微内核与特权守护进程驱动，上层提供 **Windows 11 Fluent 级多窗口桌面**、**签名隔离的 `.hpkg` 全栈软件包生态**，以及覆盖 **服务器运维、文件存储、Docker、数据库、API 调试、在线 IDE 与 AI 编程** 的完整套件。
+底层由 **`.NET 11` Native AOT** 微内核与特权守护进程驱动，上层提供 **Windows 11 Fluent 级多窗口桌面**、**签名隔离的 `.mbpkg` 全栈软件包生态**，以及覆盖 **服务器运维、文件存储、Docker、数据库、API 调试、在线 IDE 与 AI 编程** 的完整套件。
 
 开发时可在本机或受控网络使用 `http://<服务器IP>:81`。生产和公网访问须配置 HTTPS/WSS。接显示器的主机还可以启用 **全屏 Linux 桌面模式**。
 
@@ -38,7 +38,7 @@
 | --- | --- |
 | **极轻 Native AOT 微内核** | `harbor-kernel` + `harbor-host-agent` 由 `.NET 11` Native AOT 编译为 Linux 原生程序。内核使用 5 类本地 SQLite（WAL）库，部署时随附 `libe_sqlite3.so`。 |
 | **浏览器多窗口桌面体验** | Vue 3 + Pinia + 内置零依赖合成层动效引擎；支持深浅双模、自定义强调色与壁纸、多窗口吸附/置顶/最小化、`Ctrl+K` 全局命令面板、桌面小组件、鼠标前进/后退侧键导航（桌面防退出）与中英双语免刷新热切换。 |
-| **`.hpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 ECDSA P-256 / SHA-256 签名 `.hpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端经 Unix 域套接字通信，由清单指定按需唤醒或常驻。 |
+| **`.mbpkg` 全栈软件生态** | 所有系统工具与第三方应用均以 ECDSA P-256 / SHA-256 签名 `.mbpkg` 形式分发；支持 APT 系统依赖自动预检补齐、能力声明审批、桌面小组件与文件关联注册；后端经 Unix 域套接字通信，由清单指定按需唤醒或常驻。 |
 | **三源物理隔离 · IP 直连友好** | `:81`（Shell 与受控 API）、`:82`（跨源只读应用沙箱，自动剥离 Cookie/Authorization）、`:83`（60 秒单次加密票据本地开发预览代理）；三源按请求 `Host` 动态派生，非安全上下文需要兼容降级。 |
 | **宿主机原生身份与安全** | 直接对接 Linux PAM 账号体系，支持 TOTP 双因素认证、可选硬件 **TPM 2.0** 密钥保护、Sudo 短时提权、30 秒防失联防火墙回滚、按月滚动审计库与分级外部通知（Webhook / SMTP / Telegram）。 |
 | **无头服务 + 开机直进双模** | 默认以无头 `systemd` 服务运行（零 X11/桌面环境强依赖）；需要接显示器时，可一键安装最小 `Debian + Xorg/Wayland + Chromium` Kiosk 模式，两者可在同一主机并存。 |
@@ -50,8 +50,8 @@
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/software-center.png" alt="软件中心与 .hpkg 生态" />
-      <p align="center"><b>软件中心（.hpkg 生态）</b><br />签名校验、能力授权审批、实时进程唤醒/休眠状态管理</p>
+      <img src="docs/screenshots/software-center.png" alt="软件中心与 .mbpkg 生态" />
+      <p align="center"><b>软件中心（.mbpkg 生态）</b><br />签名校验、能力授权审批、实时进程唤醒/休眠状态管理</p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/resource-monitor.png" alt="实时资源监控" />
@@ -78,9 +78,9 @@
 
 ---
 
-## 内置套件与官方 `.hpkg` 生态
+## 内置套件与官方 `.mbpkg` 生态
 
-### 1. 十一款官方独立应用（`.hpkg`）
+### 1. 十一款官方独立应用（`.mbpkg`）
 
 可从软件中心按需安装。每个应用的清单列出所需权限、系统依赖和后端生命周期。
 
@@ -98,7 +98,7 @@
 | **[MistyBerry Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **MistyBerry DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |
 
-### 2. 二十四项内置系统包（受保护系统 `.hpkg`，支持在线升级与出厂回退）
+### 2. 二十四项内置系统包（受保护系统 `.mbpkg`，支持在线升级与出厂回退）
 
 - **文件与存储**：`文件管理 (MistyBerry File)`（应用注册的文件库、本地目录树、归档解压与云桶统一挂载）、`对象存储`（S3 / R2 / MinIO / OSS 供应商与逻辑桶）、`磁盘管理 (MistyBerry Disks)`（分区、挂载、SMART 健康、LUKS2 与 RAID）、`系统备份 (MistyBerry Backup)`（五库在线加密归档与校验）
 - **宿主机运维与网络**：`终端 (MistyBerry Terminal)`（本机/SSH 伪终端 + SFTP）、`资源监控 (MistyBerry Resources)`、`系统服务 (MistyBerry Services)`（systemd 单元与日志）、`软件包管理 (MistyBerry Apt)`、`MistyBerry FW`（iptables 防火墙 + 30 秒防失联自动回滚）、`网关管理 (MistyBerry Gateway)`（反向代理）、`网络端口 (MistyBerry Net)`（端口巡检与 `:83` 开发预览）、`系统日志`
@@ -119,7 +119,7 @@ flowchart TB
     Kernel["harbor-kernel (.NET 11 Native AOT)"]
     DBs["5 个嵌入式 SQLite WAL 数据库 (core / secrets / ops / ai / audit)"]
     Agent["harbor-host-agent (PTY / 磁盘 / iptables / systemd / APT)"]
-    Apps[".hpkg 全栈独立应用 (MistyBerry Code / Agent / Docker / DB / ApiMan)"]
+    Apps[".mbpkg 全栈独立应用 (MistyBerry Code / Agent / Docker / DB / ApiMan)"]
 
     Browser -->|81 端口 Shell 与受控网关| Kernel
     Browser -->|82 端口 跨源只读静态沙箱| Kernel
@@ -134,8 +134,8 @@ flowchart TB
 
 | 默认端口 | 角色 | 说明 |
 | --- | --- | --- |
-| `:81` | **Shell & API** | Vue 3 桌面外壳、身份认证、系统控制 API 与 `.hpkg` 受控反向网关 |
-| `:82` | **Package Sandbox** | 跨源只读静态资源沙箱，隔离加载全部系统包与第三方 `.hpkg` 前端，自动剥离 Cookie/Authorization |
+| `:81` | **Shell & API** | Vue 3 桌面外壳、身份认证、系统控制 API 与 `.mbpkg` 受控反向网关 |
+| `:82` | **Package Sandbox** | 跨源只读静态资源沙箱，隔离加载全部系统包与第三方 `.mbpkg` 前端，自动剥离 Cookie/Authorization |
 | `:83` | **Dev Preview** | 通过 60 秒单次加密票据兑换的本地开发服 HTTP / WebSocket HMR 预览代理 |
 
 ---
@@ -185,12 +185,12 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 | 目录 | 职责 |
 | --- | --- |
 | `kernel/` | T0 Native AOT 核心工程（`MistyBerry.Kernel`、`MistyBerry.HostAgent`、`MistyBerry.HostBridge`、`MistyBerry.Sqlite`、`MistyBerry.Crypto`） |
-| `sdk/` | 面向 `.hpkg` 全栈软件的 `MistyBerry.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `MistyBerry.Packager` |
+| `sdk/` | 面向 `.mbpkg` 全栈软件的 `MistyBerry.AppSdk` 与 ECDSA P-256 / SHA-256 签名打包工具 `MistyBerry.Packager` |
 | `web/` | Vue 3 桌面 Shell（`apps/shell`）、共享 UI/协议/存储包（`packages/*`）及前端自动化测试 |
-| `apps/system/` | 24 项内置系统 `.hpkg` 软件包源码与打包脚本 |
+| `apps/system/` | 24 项内置系统 `.mbpkg` 软件包源码与打包脚本 |
 | `apps/harbor-*/` | 十款独立应用的源码、清单、依赖锁文件与构建脚本 |
 | `deploy/` | `systemd` 后台服务单元与可选 `kiosk-optional/` 开机桌面安装脚本 |
-| `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.hpkg` 运行时自动化测试 |
+| `tests/` | 内核、SQLite 迁移、密码学、三源网关与 `.mbpkg` 运行时自动化测试 |
 | `docs/` | [文档索引](docs/README.md)、[工程手册](docs/engineering.md) 与 [前端 UI 设计规范](docs/ui-design-system.md) |
 | `AGENT.md` | 全仓 Native AOT、物理隔离、编码规范与验证门禁标准 |
 | `AGENTS.md` | AI 代理阅读入口与协作约束 |
@@ -203,7 +203,7 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 
 - **[AGENT.md](AGENT.md)** — 工程化强制标准与架构红线（必读）
 - **[AGENTS.md](AGENTS.md)** — AI 代理阅读顺序与协作规范
-- **[docs/engineering.md](docs/engineering.md)** — 工程开发、`.hpkg`/SDK 锁文件、安全防线与生产部署手册
+- **[docs/engineering.md](docs/engineering.md)** — 工程开发、`.mbpkg`/SDK 锁文件、安全防线与生产部署手册
 - **[软件中心 JSON 包源](docs/software-repositories.md)** — 发布带图标与安装包地址的签名索引，支持按账号选版、分片续传、更新审批及离线镜像
 - **[docs/ui-design-system.md](docs/ui-design-system.md)** — 前端 UI 视觉与交互设计规范（Windows 11 Fluent Design / 双模 Token / 零依赖合成层动效）
 

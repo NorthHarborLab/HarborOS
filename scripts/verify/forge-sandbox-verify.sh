@@ -3,9 +3,9 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: forge-sandbox-verify.sh [<candidate-dir-or-hpkg>] [options]
+Usage: forge-sandbox-verify.sh [<candidate-dir-or-mbpkg>] [options]
 
-Offline, network-denied (bwrap --unshare-net) verification for .hpkg candidates.
+Offline, network-denied (bwrap --unshare-net) verification for .mbpkg candidates.
 Publisher signing keys are always kept outside the sandbox.
 
 Options:

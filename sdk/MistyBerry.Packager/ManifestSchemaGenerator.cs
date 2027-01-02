@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace MistyBerry.Packager;
 
 /// <summary>
-/// 提供零反射的 MistyBerry .hpkg 安装清单 Draft 2020-12 JSON Schema 生成器
+/// 提供零反射的 MistyBerry .mbpkg 安装清单 Draft 2020-12 JSON Schema 生成器
 /// </summary>
 public static class ManifestSchemaGenerator
 {
@@ -169,7 +169,7 @@ public static class ManifestSchemaGenerator
             ["$schema"] = Draft202012Dialect,
             ["$id"] = ManifestSchemaId,
             ["title"] = "MistyBerry Package Manifest",
-            ["description"] = "Authoritative installation manifest contract (manifest.json) for MistyBerry .hpkg packages",
+            ["description"] = "Authoritative installation manifest contract (manifest.json) for MistyBerry .mbpkg packages",
             ["type"] = "object",
             ["additionalProperties"] = false,
             ["required"] = new JsonArray("schemaVersion", "id", "name", "description", "version", "icon", "capabilities"),

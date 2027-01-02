@@ -11,7 +11,7 @@ namespace MistyBerry.Kernel.Packages;
 /// <param name="installer">与前台请求共享扫描锁和已核验快照的安装器</param>
 /// <param name="lifetime">停机时及时取消归档解压</param>
 /// <param name="logger">不包含文件内容的诊断日志</param>
-internal sealed class CatalogWarmup(KernelOptions options, SqliteDatabase db, HpkgPackageInstaller installer,
+internal sealed class CatalogWarmup(KernelOptions options, SqliteDatabase db, MbpkgPackageInstaller installer,
     IHostApplicationLifetime lifetime, ILogger<CatalogWarmup> logger) : BackgroundService
 {
     /// <summary>

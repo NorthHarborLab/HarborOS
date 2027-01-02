@@ -28,7 +28,7 @@ const pkg = {
   sizeBytes: 1024,
   sha256: "a".repeat(64),
   iconUrl,
-  downloadUrl: "https://repo.example.org/pool/harbor-photos.hpkg",
+  downloadUrl: "https://repo.example.org/pool/harbor-photos.mbpkg",
 };
 
 async function openStore(page: Page, preferredLocale = "zh-CN", storeVersion?: string) {
@@ -286,7 +286,7 @@ test("verified built-in entries load the shipped icon before installation", asyn
     sourceId: "local-default",
     signatureVerified: true,
     iconUrl: "/store-icons/harbor-photos.svg",
-    downloadUrl: "/api/system/apps/local-repo/harbor-photos.hpkg",
+    downloadUrl: "/api/system/apps/local-repo/harbor-photos.mbpkg",
   };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, { installed: [], catalog: [builtIn], publishers: [], sources: [] }),
@@ -641,7 +641,7 @@ test("local approval keeps the file and manifest together when preflights finish
   });
   let installed: unknown;
   const archive = (letter: string) => ({
-    name: letter + ".hpkg",
+    name: letter + ".mbpkg",
     mimeType: "application/octet-stream",
     buffer: Buffer.from(letter),
   });
@@ -672,7 +672,7 @@ test("local approval keeps the file and manifest together when preflights finish
     return json(route, {}, 201);
   });
   const store = await openStore(page);
-  await store.getByRole("button", { name: "本地安装 .hpkg" }).click();
+  await store.getByRole("button", { name: "本地安装 .mbpkg" }).click();
   const dialog = store.getByRole("dialog");
   const picker = dialog.locator('input[type="file"]');
   await picker.setInputFiles(archive("A"));
@@ -687,7 +687,7 @@ test("local approval keeps the file and manifest together when preflights finish
   await expect
     .poll(() => installed)
     .toEqual({
-      fileName: "B.hpkg",
+      fileName: "B.mbpkg",
       contentBase64: archive("B").buffer.toString("base64"),
       grantedCapabilities: ["B"],
       autoInstallAptDependencies: true,

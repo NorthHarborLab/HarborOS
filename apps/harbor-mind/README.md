@@ -1,6 +1,6 @@
 # MistyBerry Mind（主脑一期）
 
-`harbor-mind` 是 MistyBerry 第一代硅基共生主脑独立全栈 `.hpkg` 软件包（参考 [ADR 0043](../../docs/adr/0043-harbor-mind-phase1-and-voice-symbiosis.md)），采用 **A + C 双态协同界面**：
+`harbor-mind` 是 MistyBerry 第一代硅基共生主脑独立全栈 `.mbpkg` 软件包（参考 [ADR 0043](../../docs/adr/0043-harbor-mind-phase1-and-voice-symbiosis.md)），采用 **A + C 双态协同界面**：
 
 - **形态 C（`:81` 桌面空间伴生态）**：桌面底部悬浮等高线文字/语音对话舱 + 右侧可钉住的云母伴随栏，不抢夺当前代码或终端窗口焦点。
 - **形态 A（`:82` 对话工作台）** 以文字和语音对话为主，左侧栏提供应用连接、运行记录、信号监测、记忆库、成长与资料、历史与复盘、性格与随笔、决策工作台和设置。

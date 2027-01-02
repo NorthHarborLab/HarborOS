@@ -73,10 +73,10 @@ public sealed class Wave2GovernanceAndPulseTests
     }
 
     /// <summary>
-    /// 验证沙箱外签名器可生成合法 .hpkg 并拒绝预置 signature.json 或私钥文件
+    /// 验证沙箱外签名器可生成合法 .mbpkg 并拒绝预置 signature.json 或私钥文件
     /// </summary>
     [Fact]
-    public void ForgePackageSignerPacksValidHpkgAndRejectsForbiddenFiles()
+    public void ForgePackageSignerPacksValidMbpkgAndRejectsForbiddenFiles()
     {
         var temp = Path.Combine(Path.GetTempPath(), $"harbor-forge-sign-{Guid.NewGuid():N}");
         var stage = Path.Combine(temp, "stage");
@@ -101,22 +101,22 @@ public sealed class Wave2GovernanceAndPulseTests
             File.WriteAllText(Path.Combine(stage, "web", "index.html"), "<!doctype html><title>ok</title>", Encoding.UTF8);
 
             var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
-            var hpkg = Path.Combine(temp, "demo-forge-app-0.1.0.hpkg");
-            var (sha, packed) = ForgePackageSigner.PackAndSign(stage, hpkg, privPem, pubPem);
+            var mbpkg = Path.Combine(temp, "demo-forge-app-0.1.0.mbpkg");
+            var (sha, packed) = ForgePackageSigner.PackAndSign(stage, mbpkg, privPem, pubPem);
             Assert.Equal(64, sha.Length);
             Assert.Equal("demo-forge-app", packed.Id);
-            Assert.True(File.Exists(hpkg));
+            Assert.True(File.Exists(mbpkg));
 
-            using (var stream = File.OpenRead(hpkg))
+            using (var stream = File.OpenRead(mbpkg))
             {
-                var (_, sig, verifiedManifest) = HpkgPackageInstaller.ParseAndVerifyArchiveStructure(stream);
+                var (_, sig, verifiedManifest) = MbpkgPackageInstaller.ParseAndVerifyArchiveStructure(stream);
                 Assert.Equal("demo-forge-app", verifiedManifest.Id);
                 Assert.Equal(PackageSigner.ComputeKeyId(pubPem), sig.KeyId);
             }
 
             File.WriteAllText(Path.Combine(stage, "signature.json"), "{}", Encoding.UTF8);
             Assert.Throws<InvalidOperationException>(() =>
-                ForgePackageSigner.PackAndSign(stage, Path.Combine(temp, "bad.hpkg"), privPem, pubPem));
+                ForgePackageSigner.PackAndSign(stage, Path.Combine(temp, "bad.mbpkg"), privPem, pubPem));
         }
         finally
         {
@@ -153,7 +153,7 @@ public sealed class Wave2GovernanceAndPulseTests
             }, bindKestrelPorts: false);
 
             var c = app.Services.GetRequiredService<SqliteDatabase>();
-            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var installer = app.Services.GetRequiredService<MbpkgPackageInstaller>();
             var log = app.Services.GetRequiredService<RollingAuditStore>();
             var keys = app.Services.GetRequiredService<LocalPublisherKeyStore>();
             var catalogDir = Path.Combine(dataDir, "package-repo");
@@ -180,7 +180,7 @@ public sealed class Wave2GovernanceAndPulseTests
                     Path.Combine(stage, "manifest.json"),
                     JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
                 File.WriteAllText(Path.Combine(stage, "web", "index.html"), $"<!doctype html><title>{version}</title>", Encoding.UTF8);
-                var archivePath = Path.Combine(catalogDir, $"demo-maint-app-{version}.hpkg");
+                var archivePath = Path.Combine(catalogDir, $"demo-maint-app-{version}.mbpkg");
                 ForgePackageSigner.PackAndSign(stage, archivePath, privPem, keys.PublicKeyPem);
                 return archivePath;
             }

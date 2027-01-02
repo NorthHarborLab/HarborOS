@@ -9,5 +9,5 @@ tests/obj/
 stage/
 *.pem
 *.key
-*.hpkg
+*.mbpkg
 .stage-*/

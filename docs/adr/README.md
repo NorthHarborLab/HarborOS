@@ -79,6 +79,7 @@
 - [0071 浏览器扩展与多设备协作](0071-browser-connect.md)
 
 - [0072 MistyBerry 品牌迁移](0072-mistyberry-brand-migration.md)
+- [0073 雾莓软件包名称与签名域](0073-mbpkg-package-format.md)
 
 ## 新建记录
 

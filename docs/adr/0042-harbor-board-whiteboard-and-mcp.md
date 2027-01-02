@@ -28,4 +28,4 @@
 
 ## 影响与验证
 
-`McpToolCatalog` 静态工具总数由 37 项更新为 44 项; 新增 `kernel/MistyBerry.Kernel/Packages/SdkMcpBoard.cs`、`tests/MistyBerry.Kernel.Tests/McpBoardTests.cs` 与第 10 款官方独立全栈 `.hpkg` 应用 `apps/harbor-board`, 同步更新工程文档与中英文首页。通过三项 Roslyn/AOT 静态门禁、`MistyBerry.Kernel` Linux x64 Native AOT 发布、内核白板 MCP 端到端单测 (覆盖多行字段、7 项工具路由、防直连绕过、后台委托读写分立、乐观锁冲突映射、256 KiB 溢出保护与白名单裁剪) 以及 `apps/harbor-board` 独立前后端测试与 `forge-sandbox-verify.sh` 无网洁净室验证。
+`McpToolCatalog` 静态工具总数由 37 项更新为 44 项; 新增 `kernel/MistyBerry.Kernel/Packages/SdkMcpBoard.cs`、`tests/MistyBerry.Kernel.Tests/McpBoardTests.cs` 与第 10 款官方独立全栈 `.mbpkg` 应用 `apps/harbor-board`, 同步更新工程文档与中英文首页。通过三项 Roslyn/AOT 静态门禁、`MistyBerry.Kernel` Linux x64 Native AOT 发布、内核白板 MCP 端到端单测 (覆盖多行字段、7 项工具路由、防直连绕过、后台委托读写分立、乐观锁冲突映射、256 KiB 溢出保护与白名单裁剪) 以及 `apps/harbor-board` 独立前后端测试与 `forge-sandbox-verify.sh` 无网洁净室验证。

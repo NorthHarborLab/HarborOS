@@ -501,12 +501,12 @@ export function createBoardPreviewBackend(options?: {
       taskId: "task-forge-pack",
       workspaceId: "ws-inbox",
       sectionId: "sec-blocked",
-      title: "Run airgapped Forge bwrap --unshare-net .hpkg verification",
+      title: "Run airgapped Forge bwrap --unshare-net .mbpkg verification",
       description:
         "Waiting on whiteboard frontend & Native AOT server slices to stage unsigned candidate bundle.",
       status: "blocked",
       priority: "high",
-      tags: ["forge", "hpkg"],
+      tags: ["forge", "mbpkg"],
       checklist: [
         { id: "c10", text: "Stage linux-x64 server + web dist", done: false },
         { id: "c11", text: "Verify zero signature.json in stage", done: false },
@@ -524,7 +524,7 @@ export function createBoardPreviewBackend(options?: {
       width: DEFAULT_TASK_WIDTH,
       height: 182,
       color: "warning",
-      linkedPath: "/srv/workspace/MistyBerry/apps/harbor-board/build-hpkg.sh",
+      linkedPath: "/srv/workspace/MistyBerry/apps/harbor-board/build-mbpkg.sh",
       linkedUrl: null,
       createdBy: "user",
       updatedBy: "mcp:harbor-agent",

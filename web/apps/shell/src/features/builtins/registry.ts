@@ -39,7 +39,7 @@ const definitions = [
     id: "builtin-package-manager",
     name: "软件中心",
     icon: "harbor:builtin-package-manager",
-    description: "安装、升级、审批能力与管理 .hpkg 软件包与包源",
+    description: "安装、升级、审批能力与管理 .mbpkg 软件包与包源",
     width: 1160,
     height: 720,
     minWidth: 760,

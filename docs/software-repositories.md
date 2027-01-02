@@ -1,6 +1,6 @@
 # 软件中心 JSON 包源
 
-软件中心先同步 `index.json`，从中展示名称、描述、版本、图标和安装包地址。用户选择安装或更新后，内核才从该源读取对应的签名 `.hpkg`。宿主机 APT 继续负责包内声明的系统依赖。设计依据见 [ADR 0016](adr/0016-store-json-index.md)。
+软件中心先同步 `index.json`，从中展示名称、描述、版本、图标和安装包地址。用户选择安装或更新后，内核才从该源读取对应的签名 `.mbpkg`。宿主机 APT 继续负责包内声明的系统依赖。设计依据见 [ADR 0016](adr/0016-store-json-index.md)。
 
 ## 订阅和使用
 
@@ -9,7 +9,7 @@
 3. 「发布者受信」表示本机已信任该密钥，归档在安装时验签。「已验签」表示本机扫描过相应归档并完成验签。未信任的包不能从仓库安装。新增信任前通过独立渠道核对公钥。管理包源、安装和更新需要短时提权。
 4. 发布新版本后，在「包源管理」同步对应源。同步失败时，同一地址保留上次成功的列表，可重试。修改地址或类型时丢弃旧索引。停用源后不再列出其中的软件，也不能通过该源安装。已安装应用不受影响。
 
-内置源 `local://package-repo` 根据数据目录下的 `package-repo/*.hpkg` 自动生成索引。登录后可访问 [本机索引接口](#内置源和自定义源)。自定义目录优先使用维护者提供的 `index.json`。目录缺少该文件时扫描顶层包。需要严格控制上架范围时，直接配置 JSON 文件路径，文件丢失即报告同步失败。
+内置源 `local://package-repo` 根据数据目录下的 `package-repo/*.mbpkg` 自动生成索引。登录后可访问 [本机索引接口](#内置源和自定义源)。自定义目录优先使用维护者提供的 `index.json`。目录缺少该文件时扫描顶层包。需要严格控制上架范围时，直接配置 JSON 文件路径，文件丢失即报告同步失败。
 
 ## 发布一个静态仓库
 
@@ -77,8 +77,8 @@ python3 scripts/packaging/mirror-index.py "$REPO" /srv/harbor/offline-01 \
       "version": "0.7.6",
       "icon": "harbor:harbor-photos",
       "iconUrl": "icons/harbor-photos.svg",
-      "fileName": "harbor-photos-0.7.6.hpkg",
-      "downloadUrl": "pool/harbor-photos-0.7.6.hpkg",
+      "fileName": "mistyberry-photos-0.7.6.mbpkg",
+      "downloadUrl": "pool/mistyberry-photos-0.7.6.mbpkg",
       "publisherKeyId": "0123456789abcdef",
       "sizeBytes": 52107155,
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -94,7 +94,7 @@ python3 scripts/packaging/mirror-index.py "$REPO" /srv/harbor/offline-01 \
 | `schemaVersion`、`packages` | 版本为 1。外部索引最多 4 MiB，同一应用 ID 和版本组合在一个索引内唯一 |
 | `name`、`description`、`locales` | 应用名称必填，描述可为空。有对应语言时优先显示本地化名称和描述 |
 | `iconUrl`、`icon` | 图标地址可省略。支持 SVG、PNG、WebP，最多 256 KiB。加载失败回退到符号图标 |
-| `downloadUrl`、`fileName` | 以索引所在目录解析相对路径。省略地址时使用文件名，省略文件名时由地址末段推导。文件名必须是单个 .hpkg 名称 |
+| `downloadUrl`、`fileName` | 以索引所在目录解析相对路径。省略地址时使用文件名，省略文件名时由地址末段推导。文件名必须是单个 .mbpkg 名称 |
 | `publisherKeyId`、`sizeBytes`、`sha256` | 安装包必须提供发布者标识、精确字节数及 64 位十六进制摘要。单个包最多 256 MiB |
 | `capabilities`、`aptDependencies` | 与签名清单一致，缺省视为空集合。安装前比对权限和依赖，防止索引隐去软件实际要求 |
 | 其他元数据 | 生成器保留后端标记、语言、组件和文件处理器。外部源自报的验签状态无效 |

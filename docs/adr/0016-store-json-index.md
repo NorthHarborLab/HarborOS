@@ -8,7 +8,7 @@
 
 ## 备选方案与决定
 
-沿用 `schemaVersion: 1` 和 `packages` 数组。每项保留 `appId`、`version`、`name`、`description`、`downloadUrl`、发布者、大小和摘要，新增 `iconUrl`，保留 `icon` 作为后备。沿用签名的 .hpkg 和系统依赖预检。引入额外的软件分发服务会增加离线部署成本。
+沿用 `schemaVersion: 1` 和 `packages` 数组。每项保留 `appId`、`version`、`name`、`description`、`downloadUrl`、发布者、大小和摘要，新增 `iconUrl`，保留 `icon` 作为后备。沿用签名的 .mbpkg 和系统依赖预检。引入额外的软件分发服务会增加离线部署成本。
 
 内置目录自动生成索引，自定义目录优先读取维护者的 index.json，远程源读取配置的 JSON 地址。列表复用已同步的索引，刷新失败保留上次成功版本。图标和归档地址均需通过源边界校验。桌面只使用内核提供的受控图标地址，安装只传源、应用、版本和授权选择，内核独立核验归档及签名。
 

@@ -195,7 +195,7 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
   return { ...base, ...(presentation[manifest.id] ?? {}) };
 }
 
-describe("seeded system .hpkg manifests", () => {
+describe("seeded system .mbpkg manifests", () => {
   it("parses every system package in the policy plus harbor-ladder", () => {
     const repoRoot = resolve(__dirname, "../../../..");
     const systemRoot = resolve(repoRoot, "apps/system");

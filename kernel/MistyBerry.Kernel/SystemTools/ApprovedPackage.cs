@@ -43,7 +43,7 @@ internal sealed partial class CoreApi
             {
                 var input = await Read(KernelJsonContext.Default.JsonObject);
                 if (input.Count != 2 || input["packageFileName"] is not JsonValue name ||
-                    !name.TryGetValue<string>(out var file) || !HpkgPackageInstaller.ValidPackageName(file) ||
+                    !name.TryGetValue<string>(out var file) || !MbpkgPackageInstaller.ValidPackageName(file) ||
                     input["grantedCapabilities"] is not JsonArray grants ||
                     grants.Any(n => n is not JsonValue v || !v.TryGetValue<string>(out _)))
                 {
@@ -58,7 +58,7 @@ internal sealed partial class CoreApi
                 await using var stream = File.OpenRead(path);
                 if (stream.Length is <= 0 or > PackageLimit)
                 {
-                    return Error(413, "hpkg_invalid_package");
+                    return Error(413, "mbpkg_invalid_package");
                 }
                 var bytes = new byte[(int)stream.Length];
                 await stream.ReadExactlyAsync(bytes, Ct);
@@ -80,7 +80,7 @@ internal sealed partial class CoreApi
             var result = await governance.OperationReceiptAsync(actor, app, id, true, Ct);
             return Results.Json(result, KernelJsonContext.Default.JsonObject);
         }
-        catch (HpkgInstallException ex)
+        catch (MbpkgInstallException ex)
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }

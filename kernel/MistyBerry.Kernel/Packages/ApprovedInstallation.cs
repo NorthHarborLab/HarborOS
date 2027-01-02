@@ -15,7 +15,7 @@ namespace MistyBerry.Kernel.Packages;
 /// <summary>
 /// 对已审批的本地软件变更记录隔离备份与事务内激活凭证
 /// </summary>
-public sealed partial class HpkgPackageInstaller
+public sealed partial class MbpkgPackageInstaller
 {
     /// <summary>
     /// 持有激活所需的最小恢复证据

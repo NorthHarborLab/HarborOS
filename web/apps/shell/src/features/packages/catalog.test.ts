@@ -11,7 +11,7 @@ function photo(
   return {
     appId: active.appId,
     name: "Photos",
-    packageFileName: `photos-${version}.hpkg`,
+    packageFileName: `photos-${version}.mbpkg`,
     description: "",
     version,
     icon: "harbor:harbor-photos",

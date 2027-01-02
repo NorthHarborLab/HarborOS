@@ -14,7 +14,7 @@
 ```bash
 work=$(mktemp -d)
 python3 apps/harbor-browser/connect/pack.py local "$work/harbor-connect.zip"
-HARBOR_STAGE_PARENT="$work" bash apps/harbor-browser/build-hpkg.sh
+HARBOR_STAGE_PARENT="$work" bash apps/harbor-browser/build-mbpkg.sh
 python3 apps/harbor-browser/tests/connect-package.py "$work/harbor-browser"
 cmp "$work/harbor-connect.zip" "$work/harbor-browser/web/harbor-connect.zip"
 ```

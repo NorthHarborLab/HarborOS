@@ -35,9 +35,9 @@ public sealed class OfflineInstall(ITestOutputHelper log)
             foreach (var id in SystemPackageWhitelist.AllowedIds.Order(StringComparer.Ordinal))
             {
                 var source = Path.Combine(stage, id);
-                var path = Path.Combine(packages.FullName, id + ".hpkg");
+                var path = Path.Combine(packages.FullName, id + ".mbpkg");
                 await using var file = File.Create(path);
-                HpkgArchiveBuilder.PackDirectory(source, file, key, publisher.PublicKeyPem);
+                MbpkgArchiveBuilder.PackDirectory(source, file, key, publisher.PublicKeyPem);
                 file.Position = 0;
                 log.WriteLine($"{id} {Convert.ToHexStringLower(await SHA256.HashDataAsync(file))}");
             }

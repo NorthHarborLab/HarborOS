@@ -140,6 +140,11 @@ public static class Program
             {
                 var sourceDir = args[1];
                 var outFile = args[2];
+                if (!outFile.EndsWith(".mbpkg", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Only .mbpkg archives are supported");
+                }
+
                 var privPem = File.ReadAllText(args[3]);
                 var pubPem = File.ReadAllText(args[4]);
                 var outParent = Path.GetDirectoryName(Path.GetFullPath(outFile));
@@ -150,7 +155,7 @@ public static class Program
 
                 using (var fs = File.Create(outFile))
                 {
-                    var manifest = HpkgArchiveBuilder.PackDirectory(sourceDir, fs, privPem, pubPem);
+                    var manifest = MbpkgArchiveBuilder.PackDirectory(sourceDir, fs, privPem, pubPem);
                     Console.WriteLine($"Packed {manifest.Id}@{manifest.Version} -> {outFile}");
                     return 0;
                 }
@@ -158,14 +163,19 @@ public static class Program
 
             if (command == "verify" && args.Length == 3)
             {
-                var hpkgFile = args[1];
+                var mbpkgFile = args[1];
+                if (!mbpkgFile.EndsWith(".mbpkg", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Only .mbpkg archives are supported");
+                }
+
                 var pubPem = File.ReadAllText(args[2]);
-                var tempRoot = Path.Combine(Path.GetTempPath(), "harbor-hpkg-verify-" + Guid.NewGuid().ToString("N"));
+                var tempRoot = Path.Combine(Path.GetTempPath(), "harbor-mbpkg-verify-" + Guid.NewGuid().ToString("N"));
                 try
                 {
-                    using (var fs = File.OpenRead(hpkgFile))
+                    using (var fs = File.OpenRead(mbpkgFile))
                     {
-                        var manifest = HpkgArchiveBuilder.VerifyAndExtractSplit(
+                        var manifest = MbpkgArchiveBuilder.VerifyAndExtractSplit(
                             fs,
                             pubPem,
                             Path.Combine(tempRoot, "public-web"),
@@ -240,7 +250,7 @@ public static class Program
         Console.Error.WriteLine("  harbor-packager verify-index <index.json> <public.pem>");
         Console.Error.WriteLine("  harbor-packager sign-index <index.json> <private.pem>");
         Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
-        Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.hpkg> <private.pem> <public.pem>");
-        Console.Error.WriteLine("  harbor-packager verify <package.hpkg> <public.pem>");
+        Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.mbpkg> <private.pem> <public.pem>");
+        Console.Error.WriteLine("  harbor-packager verify <package.mbpkg> <public.pem>");
     }
 }

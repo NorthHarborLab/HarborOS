@@ -99,7 +99,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证 .hpkg 小组件与文件关联进入桌面目录, 本地仓库索引自动生成以及卸载清理个人缓存
+    /// 验证 .mbpkg 小组件与文件关联进入桌面目录, 本地仓库索引自动生成以及卸载清理个人缓存
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -144,27 +144,27 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
             }
             """);
 
-        var hpkgPath = Path.Combine(repoDir, "widget-demo-1.0.0.hpkg");
-        using (var fs = File.Create(hpkgPath))
+        var mbpkgPath = Path.Combine(repoDir, "widget-demo-1.0.0.mbpkg");
+        using (var fs = File.Create(mbpkgPath))
         {
-            HpkgArchiveBuilder.PackDirectory(stageDir, fs, privPem, pubPem);
+            MbpkgArchiveBuilder.PackDirectory(stageDir, fs, privPem, pubPem);
         }
 
         var icons = Directory.CreateDirectory(Path.Combine(_directory, "shell", "store-icons"));
         await File.WriteAllTextAsync(Path.Combine(icons.FullName, "widget-demo.svg"), DemoSvg);
         var localIndex = await SendJsonAsync("system/apps/local-repo/index.json");
         var item = localIndex.GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("appId").GetString() == "widget-demo");
-        Assert.Equal("widget-demo-1.0.0.hpkg", item.GetProperty("downloadUrl").GetString());
+        Assert.Equal("widget-demo-1.0.0.mbpkg", item.GetProperty("downloadUrl").GetString());
         Assert.Equal("/store-icons/widget-demo.svg", item.GetProperty("iconUrl").GetString());
         var overview = await SendJsonAsync("system/apps/overview");
         Assert.True(overview.GetProperty("catalog")[0].GetProperty("signatureVerified").GetBoolean());
         var again = await SendJsonAsync("system/apps/local-repo/index.json");
         Assert.Equal(localIndex.GetRawText(), again.GetRawText());
-        using var chunk = new HttpRequestMessage(HttpMethod.Get, "system/apps/local-repo/widget-demo-1.0.0.hpkg");
+        using var chunk = new HttpRequestMessage(HttpMethod.Get, "system/apps/local-repo/widget-demo-1.0.0.mbpkg");
         chunk.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(4, 17);
         using var partial = await _client!.SendAsync(chunk);
         Assert.Equal(System.Net.HttpStatusCode.PartialContent, partial.StatusCode);
-        Assert.Equal((await File.ReadAllBytesAsync(hpkgPath))[4..18], await partial.Content.ReadAsByteArrayAsync());
+        Assert.Equal((await File.ReadAllBytesAsync(mbpkgPath))[4..18], await partial.Content.ReadAsByteArrayAsync());
 
         await SendJsonAsync(
             "system/apps/install-source",
@@ -189,7 +189,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证全部 23 项 T0 基础软件纳入软件中心管理, 禁止卸载与降级, 支持 .hpkg 升级及回退至出厂基线
+    /// 验证全部 23 项 T0 基础软件纳入软件中心管理, 禁止卸载与降级, 支持 .mbpkg 升级及回退至出厂基线
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -243,14 +243,14 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
                 }
                 """);
             using var ms = new MemoryStream();
-            HpkgArchiveBuilder.PackDirectory(stage, ms, privPem, pubPem);
+            MbpkgArchiveBuilder.PackDirectory(stage, ms, privPem, pubPem);
             return Convert.ToBase64String(ms.ToArray());
         }
 
         var oldB64 = PackInfoVersion("1.0.0", "<!doctype html><title>Old</title>");
         var downgradeBlocked = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"notification-center-1.0.0.hpkg","contentBase64":"{{oldB64}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"notification-center-1.0.0.mbpkg","contentBase64":"{{oldB64}}","grantedCapabilities":[]}""",
             409);
         Assert.Equal("system_package_downgrade_forbidden", downgradeBlocked.GetProperty("code").GetString());
 
@@ -261,7 +261,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
 
         var updated = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"notification-center-1.0.29.hpkg","contentBase64":"{{newB64}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"notification-center-1.0.29.mbpkg","contentBase64":"{{newB64}}","grantedCapabilities":[]}""",
             201);
         Assert.Equal("1.0.29", updated.GetProperty("activeVersion").GetString());
         Assert.Equal("1.0.28", updated.GetProperty("factoryVersion").GetString());

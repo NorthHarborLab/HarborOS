@@ -70,21 +70,21 @@ public sealed partial class M3PackageRuntimeTests
             Assert.Equal("home", Assert.Single(realPlaces.EnumerateArray()).GetProperty("id").GetString());
             var (pub, key) = PackageSigner.GenerateKeyPair();
             using var archive = new MemoryStream();
-            HpkgArchiveBuilder.PackDirectory(Path.Combine(stage, "harbor-photos"), archive, key, pub);
+            MbpkgArchiveBuilder.PackDirectory(Path.Combine(stage, "harbor-photos"), archive, key, pub);
             await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
                 new TrustPublisherInput("Photos test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
             var baseline = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_BASELINE");
             if (!string.IsNullOrWhiteSpace(baseline))
             {
                 using var previous = new MemoryStream();
-                HpkgArchiveBuilder.PackDirectory(baseline, previous, key, pub);
+                MbpkgArchiveBuilder.PackDirectory(baseline, previous, key, pub);
                 await SendJsonAsync("system/apps/install",
-                    $$"""{"fileName":"harbor-photos.hpkg","contentBase64":"{{Convert.ToBase64String(previous.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+                    $$"""{"fileName":"harbor-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(previous.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
                 var oldSettings = await SendJsonAsync("apps/harbor-photos/settings", """{"quota":67,"flags":0}""");
                 Assert.Equal(67, oldSettings.GetProperty("quota").GetInt32());
             }
             await SendJsonAsync("system/apps/install",
-                $$"""{"fileName":"harbor-photos.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+                $$"""{"fileName":"harbor-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
             if (!string.IsNullOrWhiteSpace(baseline))
             {
                 var migrated = await SendJsonAsync("apps/harbor-photos/settings");

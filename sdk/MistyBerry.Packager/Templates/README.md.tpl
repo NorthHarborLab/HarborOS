@@ -1,6 +1,6 @@
 # __APP_ID__
 
-This fullstack `.hpkg` project consumes the versioned `MistyBerry.AppSdk` NuGet package in `server/vendor/` and `@mistyberry/desktop-sdk` tarball in `web/vendor/`. It requires .NET 11 with Linux x64 Native AOT prerequisites, Node 22.12+, and pnpm 10.26.0.
+This fullstack `.mbpkg` project consumes the versioned `MistyBerry.AppSdk` NuGet package in `server/vendor/` and `@mistyberry/desktop-sdk` tarball in `web/vendor/`. It requires .NET 11 with Linux x64 Native AOT prerequisites, Node 22.12+, and pnpm 10.26.0.
 
 ## Initial Lockfiles
 
@@ -35,7 +35,7 @@ Keep publisher private keys outside the build environment and out of source cont
 1. **Build unsigned candidate into `stage/`** (no private key accepted):
 
 ```bash
-./build-hpkg.sh
+./build-mbpkg.sh
 "${HARBOR_CLI:-harbor-packager}" check stage
 ```
 
@@ -43,6 +43,6 @@ Keep publisher private keys outside the build environment and out of source cont
 
 ```bash
 (umask 077 && "${HARBOR_CLI:-harbor-packager}" keygen private.pem public.pem)
-"${HARBOR_CLI:-harbor-packager}" pack stage __APP_ID__.hpkg private.pem public.pem
-"${HARBOR_CLI:-harbor-packager}" verify __APP_ID__.hpkg public.pem
+"${HARBOR_CLI:-harbor-packager}" pack stage __APP_ID__.mbpkg private.pem public.pem
+"${HARBOR_CLI:-harbor-packager}" verify __APP_ID__.mbpkg public.pem
 ```

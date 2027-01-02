@@ -47,7 +47,7 @@ internal sealed partial class CoreApi
         var packageMap = packages.ToDictionary(p => p.Id, StringComparer.Ordinal);
         var handledIds = new HashSet<string>(StringComparer.Ordinal);
         var items = new List<DesktopCatalogItemDto>();
-        var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory);
+        var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemMbpkgs(options.SystemPackagesDirectory);
 
         if (useLegacyFallback)
         {

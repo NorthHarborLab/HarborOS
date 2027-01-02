@@ -109,7 +109,7 @@ public sealed partial class KernelSdkSocketHost
             var latest = version;
             foreach (var item in candidates)
             {
-                if (HpkgPackageInstaller.IsOlderPackage(latest, item) && !HpkgPackageInstaller.IsOlderPackage(item, latest))
+                if (MbpkgPackageInstaller.IsOlderPackage(latest, item) && !MbpkgPackageInstaller.IsOlderPackage(item, latest))
                 {
                     latest = item;
                 }

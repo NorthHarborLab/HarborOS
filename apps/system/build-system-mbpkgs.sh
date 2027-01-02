@@ -70,14 +70,15 @@ for pkg_dir in "$script_dir"/*/; do
     continue
   fi
 
-  out_file="$out_dir/${app_id}-${app_version}.hpkg"
+  archive_id="${app_id/#harbor-/mistyberry-}"
+  out_file="$out_dir/${archive_id}-${app_version}.mbpkg"
   echo "==> Signing ${app_id}@${app_version} -> ${out_file}"
   [[ "$app_id" == "$(basename "$pkg_dir")" && "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
   [[ ! -e "$out_file" ]] || { echo "拒绝覆盖已有版本 $out_file" >&2; exit 1; }
   cmp "$manifest" "$stage/manifest.json"
   "$packager" check "$stage" --system-id "$(basename "$pkg_dir")"
   bash "$forge" "$stage" --system-id "$app_id"
-  archive="$temp_dir/$app_id.hpkg"
+  archive="$temp_dir/$app_id.mbpkg"
   "$packager" pack "$stage" "$archive" "$priv_key" "$pub_key"
   "$packager" verify "$archive" "$pub_key"
   bash "$forge" "$archive" --system-id "$app_id"
@@ -86,4 +87,4 @@ for pkg_dir in "$script_dir"/*/; do
 done
 
 (( built > 0 ))
-echo "Signed and verified ${built} system .hpkg package(s) into ${out_dir}"
+echo "Signed and verified ${built} system .mbpkg package(s) into ${out_dir}"

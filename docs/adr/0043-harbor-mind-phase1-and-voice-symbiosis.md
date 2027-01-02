@@ -6,7 +6,7 @@
 
 在完成前置事件总线、账号级持久后台只读委托、伴生胶囊与云母浮层骨架、`MistyBerry.McpBridge` 洁净室桥接以及 `harbor-photos` / `harbor-agent` / `harbor-board` / `harbor-browser` 受控静态 MCP 能力后, 系统需要交付第一代主脑 `harbor-mind` (`apps/harbor-mind`), 同时提供 **A + C 组合交互形态** (桌面 `:81` 静谧琥珀全息伴生 HUD 与常驻云母伴随栏 + `:82` 硅基星冕声学共振球体工作台) 并原生支持**文字输入与语音对话双模无缝交流**。架构必须遵守 [AGENT.md](../../AGENT.md) 七大铁律:
 
-1. **同仓物理隔离与锁文件不可变性**: `apps/harbor-mind` 作为第 11 款官方独立全栈 `.hpkg` 应用, 不得加入 `MistyBerry.slnx` 或 `web/pnpm-workspace.yaml`, 仅消费 `.artifacts/sdk/` 已发布版本化制品 (`MistyBerry.AppSdk 0.3.0`, `MistyBerry.Sqlite 0.3.0`, `MistyBerry.Vector 0.2.0`, `@mistyberry/desktop-sdk 1.2.2`), 保持既有 32 项软件包的 SDK 制品归档字节与锁文件零扰动。
+1. **同仓物理隔离与锁文件不可变性**: `apps/harbor-mind` 作为第 11 款官方独立全栈 `.mbpkg` 应用, 不得加入 `MistyBerry.slnx` 或 `web/pnpm-workspace.yaml`, 仅消费 `.artifacts/sdk/` 已发布版本化制品 (`MistyBerry.AppSdk 0.3.0`, `MistyBerry.Sqlite 0.3.0`, `MistyBerry.Vector 0.2.0`, `@mistyberry/desktop-sdk 1.2.2`), 保持既有 32 项软件包的 SDK 制品归档字节与锁文件零扰动。
 2. **断网零模型可用与防空转烧钱**: 主脑常驻进程 (`backend.lifecycle: "daemon"`) 严禁使用定时轮询唤醒大模型; 即使在无网络、未配置任何推理或语音模型时, 仍须确定性消费授权事件、原子推进游标与八大调质积分、执行去重冷却与“电子秤去皮 (Ground/Tare)”并响应文字与本地规则查询。
 3. **内外双语隔离、三源麦克风权限与非安全上下文兼容**: 底层物理状态必须执行硬门控而非仅靠提示词扮演; `:82` 跨源窗口拾音受浏览器 `Permissions-Policy` 限制, 且局域网纯 HTTP (`!window.isSecureContext`) 下 `getUserMedia` 不可用, 必须保证文字交流、TTS 播报与降级提示在纯 HTTP 下零异常运行。
 

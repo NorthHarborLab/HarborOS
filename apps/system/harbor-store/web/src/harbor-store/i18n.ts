@@ -265,11 +265,11 @@ export const t = createTranslator({
     "en-US": "Search publishers by name or key fingerprint…",
   },
   refresh: { "zh-CN": "刷新", "en-US": "Refresh" },
-  upload: { "zh-CN": "本地安装 .hpkg", "en-US": "Install local .hpkg" },
+  upload: { "zh-CN": "本地安装 .mbpkg", "en-US": "Install local .mbpkg" },
   empty: { "zh-CN": "软件仓库暂无可用包", "en-US": "No packages available" },
   emptyHelp: {
-    "zh-CN": "请在包源管理中添加或同步 JSON 索引，也可将 .hpkg 放入内置仓库。",
-    "en-US": "Add or sync a JSON index in Sources, or place a .hpkg in the built-in repository.",
+    "zh-CN": "请在包源管理中添加或同步 JSON 索引，也可将 .mbpkg 放入内置仓库。",
+    "en-US": "Add or sync a JSON index in Sources, or place a .mbpkg in the built-in repository.",
   },
   noMatch: { "zh-CN": "没有符合搜索条件的软件", "en-US": "No matching packages" },
   system: { "zh-CN": "基础软件", "en-US": "System" },
@@ -298,9 +298,9 @@ export const t = createTranslator({
   },
   localHint: {
     "zh-CN":
-      "填写主机上 JSON 文件或目录的绝对路径。目录中优先读取 index.json，缺少索引时扫描 .hpkg。",
+      "填写主机上 JSON 文件或目录的绝对路径。目录中优先读取 index.json，缺少索引时扫描 .mbpkg。",
     "en-US":
-      "Enter the full path of a JSON file or directory on the host. Directories without index.json are scanned for .hpkg files.",
+      "Enter the full path of a JSON file or directory on the host. Directories without index.json are scanned for .mbpkg files.",
   },
   enable: { "zh-CN": "启用此包源", "en-US": "Enable this source" },
   enabled: { "zh-CN": "已启用", "en-US": "Enabled" },
@@ -407,8 +407,8 @@ export const t = createTranslator({
     "en-US": "No matching installed packages",
   },
   emptyInstalledDesc: {
-    "zh-CN": "可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。",
-    "en-US": "Switch filters or visit Repository to install and update .hpkg packages.",
+    "zh-CN": "可切换筛选条件，或前往「软件仓库」安装与更新 .mbpkg 软件包。",
+    "en-US": "Switch filters or visit Repository to install and update .mbpkg packages.",
   },
   emptySourcesTitle: { "zh-CN": "暂无匹配的软件源", "en-US": "No matching sources" },
   emptyPublishersTitle: { "zh-CN": "暂无匹配的发布者", "en-US": "No matching publishers" },
@@ -425,12 +425,12 @@ export const t = createTranslator({
   },
   keyFingerprintCol: { "zh-CN": "公钥指纹", "en-US": "Key fingerprint" },
   uploadModalTitle: {
-    "zh-CN": "安装本地 .hpkg 软件包",
-    "en-US": "Install Local .hpkg Package",
+    "zh-CN": "安装本地 .mbpkg 软件包",
+    "en-US": "Install Local .mbpkg Package",
   },
-  chooseSignedHpkg: {
-    "zh-CN": "选择已签名的 .hpkg 文件",
-    "en-US": "Select a signed .hpkg file",
+  chooseSignedMbpkg: {
+    "zh-CN": "选择已签名的 .mbpkg 文件",
+    "en-US": "Select a signed .mbpkg file",
   },
   trustedSignatureTag: { "zh-CN": "签名可信", "en-US": "Trusted signature" },
   unknownPublisherTag: { "zh-CN": "未知发布者", "en-US": "Unknown publisher" },

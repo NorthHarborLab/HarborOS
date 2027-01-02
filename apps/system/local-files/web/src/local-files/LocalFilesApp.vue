@@ -687,11 +687,11 @@ function openPrimary(entry: DesktopLocalFileEntry): void {
   if (
     !isBucketView.value &&
     entry.entryKind === "file" &&
-    entry.name.toLowerCase().endsWith(".hpkg")
+    entry.name.toLowerCase().endsWith(".mbpkg")
   ) {
     void client.fileHandlers.openWith({
       appId: "builtin-package-manager",
-      handlerId: "sideload-hpkg",
+      handlerId: "sideload-mbpkg",
       path: entry.path,
       isDirectory: false,
     });

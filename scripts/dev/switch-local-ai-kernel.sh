@@ -17,7 +17,7 @@ test ! -L "$root" && test ! -L "$root/system-packages"
 systemctl is-active --quiet harbor-host-agent.service
 systemctl is-active --quiet "$service"
 test -S /run/harbor/host-agent.sock
-test -z "$(find "$root/system-packages" -maxdepth 1 -name 'ai-runtime*.hpkg' -print -quit)"
+test -z "$(find "$root/system-packages" -maxdepth 1 -name 'ai-runtime*.mbpkg' -print -quit)"
 test ! -e "$manual" && test ! -L "$manual"
 test "$(sqlite3 -readonly "$data/system/os_core.db" "SELECT count(*) FROM installed_apps WHERE app_id='ai-runtime'")" = 0
 test "$(df -B1 --output=avail /var/backups | tail -1)" -gt 10737418240
@@ -35,9 +35,9 @@ backup="$(mktemp -d /var/backups/harbor-ai-kernel.XXXXXXXX)"
 echo "恢复目录 $backup"
 stage="$(mktemp -d "$root/.ai-kernel.XXXXXXXX")"
 install -m 755 harbor-kernel "$stage/harbor-kernel"
-install -m 644 ai-runtime.hpkg "$stage/ai-runtime.hpkg"
+install -m 644 ai-runtime.mbpkg "$stage/ai-runtime.mbpkg"
 cmp harbor-kernel "$stage/harbor-kernel"
-cmp ai-runtime.hpkg "$stage/ai-runtime.hpkg"
+cmp ai-runtime.mbpkg "$stage/ai-runtime.mbpkg"
 cp -p "$root/harbor-kernel" "$backup/harbor-kernel"
 cmp "$backup/harbor-kernel" "$root/harbor-kernel"
 health() {
@@ -57,8 +57,8 @@ rollback() {
   systemctl stop "$service"
   install -m 755 "$backup/harbor-kernel" "$stage/restore"
   mv -fT "$stage/restore" "$root/harbor-kernel"
-  if [[ -f "$manual/ai-runtime.hpkg" ]] && cmp -s ai-runtime.hpkg "$manual/ai-runtime.hpkg"; then
-    mv -T "$manual/ai-runtime.hpkg" "$stage/returned.hpkg"
+  if [[ -f "$manual/ai-runtime.mbpkg" ]] && cmp -s ai-runtime.mbpkg "$manual/ai-runtime.mbpkg"; then
+    mv -T "$manual/ai-runtime.mbpkg" "$stage/returned.mbpkg"
     rmdir "$manual"
   fi
   systemctl start "$service"
@@ -70,12 +70,12 @@ systemctl stop "$service"
 tar --acls --xattrs -cpf "$backup/state.tar" -C / var/lib/harbor-os/{system,app-data,private-apps,public-packages} opt/harbor/os/system-packages etc/systemd/system/harbor-kernel.service
 tar --acls --xattrs -df "$backup/state.tar" -C /
 mkdir -m 755 "$manual"
-mv -T "$stage/ai-runtime.hpkg" "$manual/ai-runtime.hpkg"
+mv -T "$stage/ai-runtime.mbpkg" "$manual/ai-runtime.mbpkg"
 mv -fT "$stage/harbor-kernel" "$root/harbor-kernel"
 systemctl start "$service"
 health
 cmp "$root/harbor-kernel" harbor-kernel
-cmp "$manual/ai-runtime.hpkg" ai-runtime.hpkg
+cmp "$manual/ai-runtime.mbpkg" ai-runtime.mbpkg
 systemctl is-active --quiet harbor-host-agent.service
 test "$(sqlite3 -readonly "$data/system/os_core.db" "SELECT count(*) FROM installed_apps WHERE app_id='ai-runtime'")" = 0
 trap - EXIT

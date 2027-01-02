@@ -40,7 +40,7 @@ import {
   createPackageStoreApi,
   fileToBase64,
   type AppStoreOverviewDto,
-  type HpkgPreflightDto,
+  type MbpkgPreflightDto,
   type InstalledAppDto,
   type PackageSourceDto,
   type StoreDesktopClient,
@@ -161,7 +161,7 @@ let pendingFile: File | undefined;
 const upload = shallowRef<{
   file: File;
   base64: string;
-  result: HpkgPreflightDto;
+  result: MbpkgPreflightDto;
   expectedUpdatedAtMs: number;
 }>();
 const preflight = computed(() => upload.value?.result);
@@ -623,7 +623,7 @@ function notifySideloadFile(filePath: unknown) {
 }
 
 const stopIntent = props.client.intents.onReceive((envelope) => {
-  if (envelope.intent === "sideload-hpkg") {
+  if (envelope.intent === "sideload-mbpkg") {
     uploadOpen.value = true;
     if (
       envelope.payload &&
@@ -636,7 +636,7 @@ const stopIntent = props.client.intents.onReceive((envelope) => {
 });
 
 const stopWindowOpened = props.client.onWindowOpened((params) => {
-  if (params?.intent === "sideload-hpkg") {
+  if (params?.intent === "sideload-mbpkg") {
     uploadOpen.value = true;
   }
   notifySideloadFile(params?.filePath);
@@ -671,7 +671,7 @@ const stopNavigation = props.client.navigation.onNavigate((event) => {
 });
 
 onMounted(() => {
-  if (props.context.params?.intent === "sideload-hpkg") {
+  if (props.context.params?.intent === "sideload-mbpkg") {
     uploadOpen.value = true;
   }
   notifySideloadFile(props.context.params?.filePath);
@@ -1413,11 +1413,11 @@ onBeforeUnmount(() => {
     >
       <div class="modal-stack">
         <label class="file-picker">
-          <span>{{ t("chooseSignedHpkg") }}</span>
+          <span>{{ t("chooseSignedMbpkg") }}</span>
           <input
             ref="fileInput"
             type="file"
-            accept=".hpkg"
+            accept=".mbpkg"
             :disabled="busy"
             @change="onFileSelected"
           />

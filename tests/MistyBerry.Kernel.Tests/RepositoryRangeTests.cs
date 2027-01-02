@@ -196,7 +196,7 @@ public sealed partial class DesktopOverhaulApiTests
         {
             var item = entry.DeepClone().AsObject();
             item["appId"] = $"demo-{i}";
-            item["downloadUrl"] = $"demo-{i}.hpkg";
+            item["downloadUrl"] = $"demo-{i}.mbpkg";
             item["sizeBytes"] = 256 * 1024 * 1024;
             packages.Add((JsonNode)item);
         }

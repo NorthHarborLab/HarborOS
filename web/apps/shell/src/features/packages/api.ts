@@ -108,7 +108,7 @@ export interface AppStoreOverviewDto {
   sources: PackageSourceDto[];
 }
 
-export interface HpkgPreflightDto {
+export interface MbpkgPreflightDto {
   appId: string;
   name: string;
   description: string;
@@ -138,7 +138,7 @@ export function fileToBase64(file: File): Promise<string> {
 export const packageStoreApi = {
   overview: () => request<AppStoreOverviewDto>("/api/system/apps/overview"),
   preflight: (contentBase64: string) =>
-    request<HpkgPreflightDto>("/api/system/apps/preflight", {
+    request<MbpkgPreflightDto>("/api/system/apps/preflight", {
       method: "POST",
       body: JSON.stringify({ contentBase64 }),
     }),

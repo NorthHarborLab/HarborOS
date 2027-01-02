@@ -17,7 +17,7 @@ namespace MistyBerry.Kernel.Packages;
 /// <summary>
 /// 表示软件包安装或验签过程中检测到的带机器码异常
 /// </summary>
-public sealed class HpkgInstallException : Exception
+public sealed class MbpkgInstallException : Exception
 {
     /// <summary>
     /// 初始化软件包安装异常
@@ -25,7 +25,7 @@ public sealed class HpkgInstallException : Exception
     /// <param name="statusCode">HTTP 语义状态码</param>
     /// <param name="errorCode">稳定机器错误码</param>
     /// <param name="message">诊断说明</param>
-    public HpkgInstallException(int statusCode, string errorCode, string message)
+    public MbpkgInstallException(int statusCode, string errorCode, string message)
         : base(message)
     {
         StatusCode = statusCode;
@@ -44,9 +44,9 @@ public sealed class HpkgInstallException : Exception
 }
 
 /// <summary>
-/// 负责 .hpkg 全栈软件包的 ECDSA P-256 验签, 宿主机 APT 依赖及版本核验/自动安装, 前后端物理分流解包与卸载清理
+/// 负责 .mbpkg 全栈软件包的 ECDSA P-256 验签, 宿主机 APT 依赖及版本核验/自动安装, 前后端物理分流解包与卸载清理
 /// </summary>
-public sealed partial class HpkgPackageInstaller
+public sealed partial class MbpkgPackageInstaller
 {
     /// <summary>
     /// 保护同一内核中的安装, 回退和应用授权修改
@@ -99,14 +99,14 @@ public sealed partial class HpkgPackageInstaller
     private readonly IHarborHostBridge _hostBridge;
 
     /// <summary>
-    /// 初始化 .hpkg 软件包安装器
+    /// 初始化 .mbpkg 软件包安装器
     /// </summary>
     /// <param name="options">微内核配置</param>
     /// <param name="coreDb">核心数据库</param>
     /// <param name="opsDb">运维数据库</param>
     /// <param name="supervisor">软件后端进程监管器</param>
     /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
-    public HpkgPackageInstaller(
+    public MbpkgPackageInstaller(
         KernelOptions options,
         SqliteDatabase coreDb,
         [FromKeyedServices("Ops")] SqliteDatabase opsDb,
@@ -143,7 +143,7 @@ public sealed partial class HpkgPackageInstaller
         {
             if (!HostAptDependencyProbe.IsValidSpec(spec.Package, spec.MinVersion))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid APT dependency spec: {spec.Package}");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Invalid APT dependency spec: {spec.Package}");
             }
         }
 
@@ -167,18 +167,18 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 对上传的 .hpkg 归档流执行不落盘预检, 返回签名可信度, 能力清单及宿主机 APT 依赖版本核验结果
+    /// 对上传的 .mbpkg 归档流执行不落盘预检, 返回签名可信度, 能力清单及宿主机 APT 依赖版本核验结果
     /// </summary>
-    /// <param name="hpkgStream">可读的 .hpkg 流</param>
+    /// <param name="mbpkgStream">可读的 .mbpkg 流</param>
     /// <param name="locale">请求语言标识</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>预检结果响应</returns>
-    public async Task<HpkgPreflightResponse> PreflightAsync(
-        Stream hpkgStream,
+    public async Task<MbpkgPreflightResponse> PreflightAsync(
+        Stream mbpkgStream,
         string locale,
         CancellationToken ct = default)
     {
-        var (_, sigDoc, manifest) = ParseAndVerifyArchiveStructure(hpkgStream);
+        var (_, sigDoc, manifest) = ParseAndVerifyArchiveStructure(mbpkgStream);
 
         var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
             "SELECT public_key_pem FROM trusted_publishers WHERE key_id = $id",
@@ -201,7 +201,7 @@ public sealed partial class HpkgPackageInstaller
             factoryVersion is not null &&
             HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, factoryVersion) < 0)
         {
-            throw new HpkgInstallException(
+            throw new MbpkgInstallException(
                 409,
                 "system_package_downgrade_forbidden",
                 $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{factoryVersion}'");
@@ -210,7 +210,7 @@ public sealed partial class HpkgPackageInstaller
         var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
         var localized = manifest.Locales?.GetValueOrDefault(locale);
 
-        return new HpkgPreflightResponse(
+        return new MbpkgPreflightResponse(
             manifest.Id,
             localized?.Name ?? manifest.Name,
             localized?.Description ?? manifest.Description,
@@ -230,7 +230,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="name">仓库文件名</param>
     /// <returns>文件名是否安全</returns>
     internal static bool ValidPackageName(string? name) =>
-        !string.IsNullOrWhiteSpace(name) && name.EndsWith(".hpkg", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(name) && name.EndsWith(".mbpkg", StringComparison.OrdinalIgnoreCase) &&
         name.IndexOfAny(['/', '\\', ':', '\0']) < 0 && !name.Contains("..", StringComparison.Ordinal);
 
     /// <summary>
@@ -306,7 +306,7 @@ public sealed partial class HpkgPackageInstaller
                 r => (Id: r.GetString(0), Pem: r.GetString(1)), cancellationToken: ct)).ToDictionary(p => p.Id, p => p.Pem);
         }
 
-        var files = new DirectoryInfo(root).EnumerateFiles("*.hpkg")
+        var files = new DirectoryInfo(root).EnumerateFiles("*.mbpkg")
             .Where(f => f.LinkTarget == null && ValidPackageName(f.Name))
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .Select(f => (Path: f.FullName, Size: f.Length, Modified: f.LastWriteTimeUtc.Ticks)).ToArray();
@@ -354,7 +354,7 @@ public sealed partial class HpkgPackageInstaller
                     manifest.Capabilities.ToArray(), manifest.AptDependencies?.ToArray() ?? [],
                     manifest.Widgets?.ToArray() ?? [], manifest.FileHandlers?.ToArray() ?? [], manifest.Locales, "apps", iconUrl);
             }
-            catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or
+            catch (Exception ex) when (ex is MbpkgInstallException or IOException or InvalidDataException or
                 UnauthorizedAccessException or FormatException or CryptographicException)
             {
                 // 单个损坏的归档不应阻断其他软件包的同步
@@ -364,7 +364,7 @@ public sealed partial class HpkgPackageInstaller
         var packages = items.OfType<HarborRepositoryPackageItemDto>().ToArray();
         var trusted = items.Where((item, i) => item != null && verified[i])
             .Select(item => item!.FileName).ToHashSet(StringComparer.Ordinal);
-        var index = new HarborRepositoryIndexDto(1, "Harbor", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages);
+        var index = new HarborRepositoryIndexDto(1, "MistyBerry", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages);
         if (directory == null)
         {
             var temp = Path.Combine(root, Path.GetRandomFileName());
@@ -517,7 +517,7 @@ public sealed partial class HpkgPackageInstaller
     /// <summary>
     /// 验签并核验或自动通过 APT 安装系统依赖包后, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
     /// </summary>
-    /// <param name="hpkgStream">可读的 .hpkg 归档流</param>
+    /// <param name="mbpkgStream">可读的 .mbpkg 归档流</param>
     /// <param name="grantedCapabilities">管理员批准授予的能力集合</param>
     /// <param name="autoInstallAptDependencies">存在未满足 APT 依赖时是否自动触发 APT 安装升级</param>
     /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
@@ -528,7 +528,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="ct">取消令牌</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
     public Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
-        Stream hpkgStream,
+        Stream mbpkgStream,
         string[] grantedCapabilities,
         bool autoInstallAptDependencies,
         long actorAccountId,
@@ -537,13 +537,13 @@ public sealed partial class HpkgPackageInstaller
         HarborRepositoryPackageItemDto? expected = null,
         bool allowDowngrade = false,
         long? expectedUpdatedAtMs = null) =>
-        InstallCoreAsync(hpkgStream, grantedCapabilities, autoInstallAptDependencies, actorAccountId, actorUsername,
+        InstallCoreAsync(mbpkgStream, grantedCapabilities, autoInstallAptDependencies, actorAccountId, actorUsername,
             null, ct, expected, allowDowngrade, expectedUpdatedAtMs);
 
     /// <summary>
     /// 验签并核验或自动通过 APT 安装系统依赖包后, 将前端与后端物理分流落盘并更新数据库元数据与能力授权
     /// </summary>
-    /// <param name="hpkgStream">可读的 .hpkg 归档流</param>
+    /// <param name="mbpkgStream">可读的 .mbpkg 归档流</param>
     /// <param name="grantedCapabilities">管理员批准授予的能力集合</param>
     /// <param name="autoInstallAptDependencies">存在未满足 APT 依赖时是否自动触发 APT 安装升级</param>
     /// <param name="actorAccountId">执行安装的管理员账号雪花 ID</param>
@@ -555,7 +555,7 @@ public sealed partial class HpkgPackageInstaller
     /// <param name="change">已认领并持有应用停机锁的审批变更</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
     private async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallCoreAsync(
-        Stream hpkgStream,
+        Stream mbpkgStream,
         string[] grantedCapabilities,
         bool autoInstallAptDependencies,
         long actorAccountId,
@@ -566,13 +566,13 @@ public sealed partial class HpkgPackageInstaller
         bool allowDowngrade = false,
         long? expectedUpdatedAtMs = null)
     {
-        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
+        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(mbpkgStream);
         if (expected != null && (manifest.Id != expected.AppId || manifest.Version != expected.Version ||
             sigDoc.KeyId != expected.PublisherKeyId ||
             !manifest.Capabilities.ToHashSet(StringComparer.Ordinal).SetEquals(expected.Capabilities) ||
             !(manifest.AptDependencies ?? []).ToHashSet().SetEquals(expected.AptDependencies)))
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Repository metadata mismatch");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Repository metadata mismatch");
         }
 
         var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
@@ -582,13 +582,13 @@ public sealed partial class HpkgPackageInstaller
             ct);
         if (string.IsNullOrWhiteSpace(trustedPem))
         {
-            throw new HpkgInstallException(403, "hpkg_untrusted_publisher", $"Untrusted publisher keyId: {sigDoc.KeyId}");
+            throw new MbpkgInstallException(403, "mbpkg_untrusted_publisher", $"Untrusted publisher keyId: {sigDoc.KeyId}");
         }
 
         if (!string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) ||
             !PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem))
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Cryptographic signature verification failed");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Cryptographic signature verification failed");
         }
 
         var isSystem = SystemPackageWhitelist.IsSystemPackage(manifest.Id);
@@ -601,23 +601,23 @@ public sealed partial class HpkgPackageInstaller
         if (manifest.Id == AppProcessSupervisor.RuntimeId && !existing.System &&
             (existing.Active is not null || !MatchesRuntimeBaseline(sigDoc.KeyId, trustedPem)))
         {
-            throw new HpkgInstallException(403, "ai_runtime_seed_required", "Install the trusted system seed first");
+            throw new MbpkgInstallException(403, "ai_runtime_seed_required", "Install the trusted system seed first");
         }
         if (expectedUpdatedAtMs.HasValue && expectedUpdatedAtMs != existing.Revision)
         {
-            throw new HpkgInstallException(409, "state_changed", "Review current version and permissions");
+            throw new MbpkgInstallException(409, "state_changed", "Review current version and permissions");
         }
 
         if (existing.Active != null)
         {
             if (existing.Publisher != sigDoc.KeyId)
             {
-                throw new HpkgInstallException(409, "hpkg_untrusted_publisher", "Publisher change requires explicit removal");
+                throw new MbpkgInstallException(409, "mbpkg_untrusted_publisher", "Publisher change requires explicit removal");
             }
 
             if (!allowDowngrade && IsOlderPackage(manifest.Version, existing.Active))
             {
-                throw new HpkgInstallException(409, "hpkg_downgrade_confirmation_required", "Confirm rollback first");
+                throw new MbpkgInstallException(409, "mbpkg_downgrade_confirmation_required", "Confirm rollback first");
             }
         }
 
@@ -626,7 +626,7 @@ public sealed partial class HpkgPackageInstaller
             factoryVersion is not null &&
             HostAptDependencyProbe.CompareDebianVersionPure(manifest.Version, factoryVersion) < 0)
         {
-            throw new HpkgInstallException(
+            throw new MbpkgInstallException(
                 409,
                 "system_package_downgrade_forbidden",
                 $"Base package '{manifest.Id}' version '{manifest.Version}' is older than factory version '{factoryVersion}'");
@@ -640,15 +640,15 @@ public sealed partial class HpkgPackageInstaller
             {
                 if (!autoInstallAptDependencies)
                 {
-                    throw new HpkgInstallException(
+                    throw new MbpkgInstallException(
                         StatusCodes.Status424FailedDependency,
-                        "hpkg_apt_dependency_unsatisfied",
+                        "mbpkg_apt_dependency_unsatisfied",
                         "Required APT dependencies or minimum versions are unsatisfied");
                 }
 
                 if (!_hostBridge.IsSocketPresent)
                 {
-                    throw new HpkgInstallException(
+                    throw new MbpkgInstallException(
                         StatusCodes.Status503ServiceUnavailable,
                         "host_bridge_unavailable",
                         "HostAgent privilege daemon is required to auto-install APT dependencies");
@@ -670,9 +670,9 @@ public sealed partial class HpkgPackageInstaller
                 }
                 catch (HostBridgeException ex)
                 {
-                    throw new HpkgInstallException(
+                    throw new MbpkgInstallException(
                         StatusCodes.Status424FailedDependency,
-                        "hpkg_apt_dependency_unsatisfied",
+                        "mbpkg_apt_dependency_unsatisfied",
                         ex.Message);
                 }
 
@@ -687,7 +687,7 @@ public sealed partial class HpkgPackageInstaller
                     p =>
                     {
                         p.AddWithValue("$id", logId);
-                        p.AddWithValue("$action", $"hpkg-deps:{manifest.Id}");
+                        p.AddWithValue("$action", $"mbpkg-deps:{manifest.Id}");
                         p.AddWithValue("$pkg", string.Join(',', satisfy.InstalledOrUpgradedPackages));
                         p.AddWithValue("$actor", actorUsername);
                         p.AddWithValue("$exit", satisfy.ExitCode);
@@ -700,9 +700,9 @@ public sealed partial class HpkgPackageInstaller
 
                 if (!satisfy.AllSatisfied)
                 {
-                    throw new HpkgInstallException(
+                    throw new MbpkgInstallException(
                         StatusCodes.Status424FailedDependency,
-                        "hpkg_apt_dependency_unsatisfied",
+                        "mbpkg_apt_dependency_unsatisfied",
                         satisfy.Output);
                 }
 
@@ -849,21 +849,21 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 在微内核初始化或出厂回退阶段自动安装白名单内的受信任系统 .hpkg 并授予其清单声明的全部能力
+    /// 在微内核初始化或出厂回退阶段自动安装白名单内的受信任系统 .mbpkg 并授予其清单声明的全部能力
     /// </summary>
-    /// <param name="hpkgStream">可读的系统 .hpkg 归档流</param>
+    /// <param name="mbpkgStream">可读的系统 .mbpkg 归档流</param>
     /// <param name="ct">取消令牌</param>
     /// <param name="checkAptDependencies">是否在安装前强制核验宿主机 APT 依赖并拒绝缺失依赖的种子包</param>
     /// <returns>安装后的软件清单与发布者指纹</returns>
     public async Task<(HarborPackageManifest Manifest, string PublisherKeyId)> InstallSystemSeedAsync(
-        Stream hpkgStream,
+        Stream mbpkgStream,
         CancellationToken ct = default,
         bool checkAptDependencies = false)
     {
-        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
+        var (entries, sigDoc, manifest, isHeadless) = ParseAndVerifyArchiveStructureWithMetadata(mbpkgStream);
         if (!SystemPackageWhitelist.IsSystemPackage(manifest.Id))
         {
-            throw new HpkgInstallException(403, "hpkg_invalid_package", $"App '{manifest.Id}' is not in SystemPackageWhitelist");
+            throw new MbpkgInstallException(403, "mbpkg_invalid_package", $"App '{manifest.Id}' is not in SystemPackageWhitelist");
         }
 
         var trustedPem = await _coreDb.QuerySingleOrDefaultAsync(
@@ -875,7 +875,7 @@ public sealed partial class HpkgPackageInstaller
             !string.Equals(PackageSigner.ComputeKeyId(trustedPem), sigDoc.KeyId, StringComparison.Ordinal) ||
             !PackageSigner.VerifyDetached(BuildCanonicalDigestPayload(sigDoc.Files), sigDoc.Signature, trustedPem))
         {
-            throw new HpkgInstallException(403, "hpkg_untrusted_publisher", $"Untrusted system package publisher keyId: {sigDoc.KeyId}");
+            throw new MbpkgInstallException(403, "mbpkg_untrusted_publisher", $"Untrusted system package publisher keyId: {sigDoc.KeyId}");
         }
 
         if (checkAptDependencies && manifest.AptDependencies is { Count: > 0 })
@@ -883,9 +883,9 @@ public sealed partial class HpkgPackageInstaller
             var aptStatuses = await CheckAptDependenciesAsync(manifest.AptDependencies, ct);
             if (aptStatuses.Any(s => !s.Satisfied))
             {
-                throw new HpkgInstallException(
+                throw new MbpkgInstallException(
                     StatusCodes.Status424FailedDependency,
-                    "hpkg_apt_dependency_unsatisfied",
+                    "mbpkg_apt_dependency_unsatisfied",
                     "Required host APT dependencies for system seed package are unsatisfied");
             }
         }
@@ -1011,7 +1011,7 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 解析受保护系统软件包的出厂基线版本 (依次检查预置 .hpkg, 数据库记录与无预置包时的最小回退目录)
+    /// 解析受保护系统软件包的出厂基线版本 (依次检查预置 .mbpkg, 数据库记录与无预置包时的最小回退目录)
     /// </summary>
     /// <param name="appId">系统应用标识</param>
     /// <param name="storedFactoryVersion">数据库已记录的出厂基线版本</param>
@@ -1029,7 +1029,7 @@ public sealed partial class HpkgPackageInstaller
             return storedFactoryVersion;
         }
 
-        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(_options.SystemPackagesDirectory))
+        if (!SystemPackageWhitelist.HasBundledSystemMbpkgs(_options.SystemPackagesDirectory))
         {
             return SystemPackageWhitelist.FindLegacyFallback(appId)?.Version;
         }
@@ -1052,7 +1052,7 @@ public sealed partial class HpkgPackageInstaller
 
         if (SystemPackageWhitelist.IsSystemPackage(appId))
         {
-            throw new HpkgInstallException(
+            throw new MbpkgInstallException(
                 StatusCodes.Status409Conflict,
                 "system_package_uninstall_forbidden",
                 $"System package '{appId}' cannot be uninstalled");
@@ -1099,7 +1099,7 @@ public sealed partial class HpkgPackageInstaller
     }
 
     /// <summary>
-    /// 将已更新的受保护系统软件包回退至系统预置 .hpkg 基线版本, 保留用户授权与桌面存储
+    /// 将已更新的受保护系统软件包回退至系统预置 .mbpkg 基线版本, 保留用户授权与桌面存储
     /// </summary>
     /// <param name="appId">系统基础软件包标识</param>
     /// <param name="ct">取消令牌</param>
@@ -1117,7 +1117,7 @@ public sealed partial class HpkgPackageInstaller
             if (!SystemPackageSeeder.TryFindBundledSystemPackage(_options.SystemPackagesDirectory, appId, out var path, out _) ||
                 string.IsNullOrWhiteSpace(path))
             {
-                throw new HpkgInstallException(409, "ai_runtime_seed_required", "Factory package unavailable");
+                throw new MbpkgInstallException(409, "ai_runtime_seed_required", "Factory package unavailable");
             }
             await using var seed = File.OpenRead(path);
             await InstallSystemSeedAsync(seed, ct);
@@ -1174,33 +1174,33 @@ public sealed partial class HpkgPackageInstaller
     /// <summary>
     /// 解压并核验归档结构, 单文件哈希清单及 manifest 字段合法性
     /// </summary>
-    /// <param name="hpkgStream">归档流</param>
+    /// <param name="mbpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象与清单对象元组</returns>
     internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
-        ParseAndVerifyArchiveStructure(Stream hpkgStream)
+        ParseAndVerifyArchiveStructure(Stream mbpkgStream)
     {
-        var (entries, sig, manifest, _) = ParseAndVerifyArchiveStructureWithMetadata(hpkgStream);
+        var (entries, sig, manifest, _) = ParseAndVerifyArchiveStructureWithMetadata(mbpkgStream);
         return (entries, sig, manifest);
     }
 
     /// <summary>
     /// 解压并核验归档结构, 同时识别清单中声明的无头后台服务标记
     /// </summary>
-    /// <param name="hpkgStream">归档流</param>
+    /// <param name="mbpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象, 清单对象与无头服务标记元组</returns>
     internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest, bool IsHeadless)
-        ParseAndVerifyArchiveStructureWithMetadata(Stream hpkgStream) =>
-        VerifyArchive(hpkgStream, true, CancellationToken.None);
+        ParseAndVerifyArchiveStructureWithMetadata(Stream mbpkgStream) =>
+        VerifyArchive(mbpkgStream, true, CancellationToken.None);
 
     /// <summary>
     /// 安装和目录扫描共用路径, 长度, 摘要及清单校验, 扫描只保留两个元数据文件
     /// </summary>
-    /// <param name="hpkgStream">归档输入流</param>
+    /// <param name="mbpkgStream">归档输入流</param>
     /// <param name="extract">安装时保留完整文件内容</param>
     /// <param name="ct">目录扫描取消信号</param>
     /// <returns>保留的文件, 签名, 清单与无头标记</returns>
     private static (SortedDictionary<string, byte[]>, HarborPackageSignature, HarborPackageManifest, bool)
-        VerifyArchive(Stream hpkgStream, bool extract, CancellationToken ct)
+        VerifyArchive(Stream mbpkgStream, bool extract, CancellationToken ct)
     {
         var digests = new Dictionary<string, (long Length, string Hash)>(StringComparer.Ordinal);
         SortedDictionary<string, byte[]> entries;
@@ -1210,10 +1210,10 @@ public sealed partial class HpkgPackageInstaller
 
         try
         {
-            using var archive = new ZipArchive(hpkgStream, ZipArchiveMode.Read, leaveOpen: true);
+            using var archive = new ZipArchive(mbpkgStream, ZipArchiveMode.Read, leaveOpen: true);
             if (archive.Entries.Count == 0 || archive.Entries.Count > MaxEntryCount + 1)
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid entry count");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid entry count");
             }
 
             entries = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
@@ -1227,7 +1227,7 @@ public sealed partial class HpkgPackageInstaller
                 if (entry.Length < 0 || entry.Length > MaxSingleFileBytes || digests.ContainsKey(entry.FullName) ||
                     (totalBytes += entry.Length) > MaxTotalBytes)
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid entry: {entry.FullName}");
+                    throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Invalid entry: {entry.FullName}");
                 }
 
                 using var es = entry.Open();
@@ -1265,25 +1265,25 @@ public sealed partial class HpkgPackageInstaller
             if (!entries.TryGetValue("signature.json", out var sigBytes) ||
                 !entries.TryGetValue("manifest.json", out var manifestBytes))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Missing manifest.json or signature.json");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Missing manifest.json or signature.json");
             }
 
             sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
-                     ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed signature.json");
+                     ?? throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Malformed signature.json");
             manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
-                       ?? throw new HpkgInstallException(400, "hpkg_invalid_package", "Malformed manifest.json");
+                       ?? throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Malformed manifest.json");
             isHeadless = ReadHeadlessFlag(manifestBytes);
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or JsonException)
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", ex.Message);
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", ex.Message);
         }
 
         if (!string.Equals(sigDoc.Algorithm, "ecdsa-p256-sha256", StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(sigDoc.KeyId) || string.IsNullOrWhiteSpace(sigDoc.Signature) ||
             sigDoc.Files == null || sigDoc.Files.Count != digests.Count - 1)
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Signature metadata mismatch");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Signature metadata mismatch");
         }
 
         var covered = new HashSet<string>(StringComparer.Ordinal);
@@ -1294,7 +1294,7 @@ public sealed partial class HpkgPackageInstaller
                 actual.Length != digest.SizeBytes ||
                 !string.Equals(actual.Hash, digest.Sha256, StringComparison.Ordinal))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Digest mismatch: {digest?.Path}");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Digest mismatch: {digest?.Path}");
             }
         }
 
@@ -1377,7 +1377,7 @@ public sealed partial class HpkgPackageInstaller
             manifest.Version.Contains("..", StringComparison.Ordinal) ||
             manifest.Version.IndexOfAny(['/', '\\']) >= 0)
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid manifest metadata");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid manifest metadata");
         }
 
         if (manifest.Id == AppProcessSupervisor.RuntimeId &&
@@ -1385,26 +1385,26 @@ public sealed partial class HpkgPackageInstaller
              !string.IsNullOrEmpty(manifest.WebEntry) || manifest.Capabilities.Count > 0 || manifest.Services is { Count: > 0 } ||
              manifest.AptDependencies is { Count: > 0 }))
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid AI runtime backend or privileges");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid AI runtime backend or privileges");
         }
 
         if (isHeadless)
         {
             if (manifest.Backend is null)
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Headless package must declare a backend");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Headless package must declare a backend");
             }
 
             if (manifest.DefaultSize is not null &&
                 (manifest.DefaultSize.Width < 240 || manifest.DefaultSize.Height < 180))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid defaultSize");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid defaultSize");
             }
 
             if (manifest.MinSize is not null &&
                 (manifest.MinSize.Width < 200 || manifest.MinSize.Height < 150))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid minSize");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid minSize");
             }
 
             if (!string.IsNullOrWhiteSpace(manifest.WebEntry))
@@ -1412,7 +1412,7 @@ public sealed partial class HpkgPackageInstaller
                 var optionalWebEntry = "web/" + manifest.WebEntry.TrimStart('/');
                 if (!entries.ContainsKey(optionalWebEntry))
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Missing webEntry {optionalWebEntry}");
+                    throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Missing webEntry {optionalWebEntry}");
                 }
             }
         }
@@ -1426,13 +1426,13 @@ public sealed partial class HpkgPackageInstaller
                 manifest.MinSize.Width < 200 ||
                 manifest.MinSize.Height < 150)
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid manifest metadata");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid manifest metadata");
             }
 
             var webEntry = "web/" + manifest.WebEntry.TrimStart('/');
             if (!entries.ContainsKey(webEntry))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Missing webEntry {webEntry}");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Missing webEntry {webEntry}");
             }
         }
 
@@ -1441,11 +1441,11 @@ public sealed partial class HpkgPackageInstaller
             var ep = manifest.Backend.Entrypoint;
             if (!entries.TryGetValue("server/linux-x64/" + ep, out var binary) || binary.Length == 0)
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Missing backend executable");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Missing backend executable");
             }
             if (string.IsNullOrWhiteSpace(ep) || ep.Contains('/', StringComparison.Ordinal) || ep.Contains('\\', StringComparison.Ordinal))
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", "Invalid backend entrypoint");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Invalid backend entrypoint");
             }
         }
 
@@ -1460,7 +1460,7 @@ public sealed partial class HpkgPackageInstaller
                     !serviceIds.Add(service.Id) ||
                     !KernelSdkSocketHost.TryRewriteServicePath(service.PathPrefix, null, out _))
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid services entry: '{service?.Id}'");
+                    throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Invalid services entry: '{service?.Id}'");
                 }
             }
         }
@@ -1471,7 +1471,7 @@ public sealed partial class HpkgPackageInstaller
             {
                 if (dep is null || !HostAptDependencyProbe.IsValidSpec(dep.Package, dep.MinVersion))
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid aptDependencies entry: '{dep?.Package}'");
+                    throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Invalid aptDependencies entry: '{dep?.Package}'");
                 }
             }
         }
@@ -1488,14 +1488,14 @@ public sealed partial class HpkgPackageInstaller
             entryPath.EndsWith('/') ||
             entryPath.Contains('\\', StringComparison.Ordinal))
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", $"Invalid path: {entryPath}");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Invalid path: {entryPath}");
         }
 
         foreach (var seg in entryPath.Split('/'))
         {
             if (seg.Length == 0 || seg is "." or "..")
             {
-                throw new HpkgInstallException(400, "hpkg_invalid_package", $"Path traversal segment in {entryPath}");
+                throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Path traversal segment in {entryPath}");
             }
         }
     }
@@ -1513,7 +1513,7 @@ public sealed partial class HpkgPackageInstaller
         var fullTarget = Path.GetFullPath(Path.Combine(baseRoot, relativePath));
         if (!fullTarget.StartsWith(rootWithSep, StringComparison.Ordinal))
         {
-            throw new HpkgInstallException(400, "hpkg_invalid_package", "Target path escaped root");
+            throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Target path escaped root");
         }
 
         var dir = Path.GetDirectoryName(fullTarget);
@@ -1542,7 +1542,7 @@ public sealed partial class HpkgPackageInstaller
     internal static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
     {
         var sb = new StringBuilder();
-        sb.Append("harbor-hpkg-v1\n");
+        sb.Append("mistyberry-mbpkg-v1\n");
         foreach (var item in digests.OrderBy(d => d.Path, StringComparer.Ordinal))
         {
             sb.Append(item.Path)
@@ -1660,7 +1660,7 @@ public sealed partial class HpkgPackageInstaller
                 }
                 else
                 {
-                    throw new HpkgInstallException(400, "hpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
+                    throw new MbpkgInstallException(400, "mbpkg_invalid_package", $"Unexpected entry prefix: {entryPath}");
                 }
             }
 

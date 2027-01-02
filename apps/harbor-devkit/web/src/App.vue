@@ -124,8 +124,8 @@ const t = createTranslator({
     "en-US": "MistyBerry DevKit Notification",
   },
   notificationPayloadBody: {
-    "zh-CN": "来自独立全栈 .hpkg 后端的 SDK 通知测试",
-    "en-US": "Test notification delivered from the Native AOT .hpkg backend via kernel-sdk.sock",
+    "zh-CN": "来自独立全栈 .mbpkg 后端的 SDK 通知测试",
+    "en-US": "Test notification delivered from the Native AOT .mbpkg backend via kernel-sdk.sock",
   },
   notificationSentTip: {
     "zh-CN": "已通过 kernel-sdk.sock 投递系统通知",

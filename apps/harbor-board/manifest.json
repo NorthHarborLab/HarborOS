@@ -3,7 +3,7 @@
   "id": "harbor-board",
   "name": "个人白板",
   "description": "面向个人任务规划与主脑协同的交互式状态泳道白板，支持拖拽流转状态、图片附件、时间提醒与受控 MCP 任务编排",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "icon": "lucide:kanban",
   "webEntry": "index.html",
   "defaultSize": { "width": 1280, "height": 820 },

@@ -476,18 +476,18 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
 });
 
 describe("MistyBerry Net package metadata & compact action column layout", () => {
-  it("keeps MistyBerry Net desktop and web versions in sync with the hpkg manifest", () => {
+  it("keeps MistyBerry Net desktop and web versions in sync with the mbpkg manifest", () => {
     const appRoot = fileURLToPath(new URL("..", import.meta.url));
     const manifest = JSON.parse(readFileSync(resolve(appRoot, "desktop-package.jsonc"), "utf8"));
-    const hpkgManifest = JSON.parse(readFileSync(resolve(appRoot, "../manifest.json"), "utf8"));
+    const mbpkgManifest = JSON.parse(readFileSync(resolve(appRoot, "../manifest.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(resolve(appRoot, "package.json"), "utf8"));
     const indexHtml = readFileSync(resolve(appRoot, "index.html"), "utf8");
 
     expect(manifest.id).toBe("host-ports");
     expect(manifest.name).toBe("MistyBerry Net");
-    expect(hpkgManifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(manifest.version).toBe(hpkgManifest.version);
-    expect(pkg.version).toBe(hpkgManifest.version);
+    expect(mbpkgManifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.version).toBe(mbpkgManifest.version);
+    expect(pkg.version).toBe(mbpkgManifest.version);
     expect(indexHtml).toContain("<title>MistyBerry Net</title>");
   });
 

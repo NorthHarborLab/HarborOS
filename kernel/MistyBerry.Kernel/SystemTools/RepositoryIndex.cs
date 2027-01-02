@@ -172,13 +172,13 @@ internal sealed partial class CoreApi
         for (var i = 0; i < index.Packages.Length; i++)
         {
             var item = index.Packages[i];
-            if (item == null || !HpkgPackageInstaller.ValidCatalogId(item.AppId) ||
+            if (item == null || !MbpkgPackageInstaller.ValidCatalogId(item.AppId) ||
                 string.IsNullOrWhiteSpace(item.Version) || !ids.Add((item.AppId, item.Version)) ||
                 string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.PublisherKeyId) ||
                 item.SizeBytes is <= 0 or > PackageLimit || item.Sha256 is not { Length: 64 } hash ||
                 !hash.All(char.IsAsciiHexDigit) || item.Capabilities?.Any(string.IsNullOrWhiteSpace) == true ||
                 item.AptDependencies?.Any(d => d == null || !HostAptDependencyProbe.IsValidSpec(d.Package, d.MinVersion)) == true ||
-                !HpkgPackageInstaller.ValidExtensions(item.Widgets, item.FileHandlers))
+                !MbpkgPackageInstaller.ValidExtensions(item.Widgets, item.FileHandlers))
             {
                 throw new InvalidDataException();
             }
@@ -189,7 +189,7 @@ internal sealed partial class CoreApi
             var file = url == null ? Path.GetFileName(SourcePath(source, link))
                 : Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath));
             var name = item.FileName ?? file;
-            if (!HpkgPackageInstaller.ValidPackageName(name) || (url == null && file != name))
+            if (!MbpkgPackageInstaller.ValidPackageName(name) || (url == null && file != name))
             {
                 throw new InvalidDataException();
             }

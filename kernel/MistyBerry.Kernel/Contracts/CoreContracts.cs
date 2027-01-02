@@ -198,7 +198,7 @@ public sealed record AppNavigationDto(
 /// <param name="HostLogs">是否具备系统日志能力</param>
 /// <param name="HostBackup">是否具备备份能力</param>
 /// <param name="HostDisks">是否具备磁盘管理能力</param>
-/// <param name="HpkgBackend">是否为包含按需唤醒后端的 .hpkg 软件包</param>
+/// <param name="HpkgBackend">是否为包含按需唤醒后端的 .mbpkg 软件包</param>
 /// <param name="Intents">注册的跨应用意图列表</param>
 /// <param name="Commands">软件声明的静态桌面命令列表</param>
 /// <param name="Services">软件向内核注册的跨应用服务列表</param>

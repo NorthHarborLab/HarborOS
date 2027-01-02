@@ -3,7 +3,7 @@
   "id": "system-audit",
   "name": "系统审计",
   "description": "检索按月归档的系统与操作审计事件",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "icon": "harbor:system-audit",
   "webEntry": "index.html",
   "defaultSize": {

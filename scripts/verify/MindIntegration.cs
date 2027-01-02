@@ -481,9 +481,9 @@ public sealed partial class M3PackageRuntimeTests
                 await File.WriteAllTextAsync(Path.Combine(stage, path), text);
             }
             using var archive = new MemoryStream();
-            HpkgArchiveBuilder.PackDirectory(stage, archive, key, pub);
+            MbpkgArchiveBuilder.PackDirectory(stage, archive, key, pub);
             var package = $$"""
-                {"fileName":"mind-checklist.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":[],"allowDowngrade":false}
+                {"fileName":"mind-checklist.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":[],"allowDowngrade":false}
                 """;
             var installed = await SendJsonAsync("system/apps/install", package, 201);
             Assert.Equal("1.0." + patch, installed.GetProperty("activeVersion").GetString());
@@ -557,9 +557,9 @@ public sealed partial class M3PackageRuntimeTests
             Assert.Equal(id, manifest.RootElement.GetProperty("id").GetString());
             var caps = manifest.RootElement.GetProperty("capabilities").GetRawText();
             using var archive = new MemoryStream();
-            HpkgArchiveBuilder.PackDirectory(source, archive, key, pub);
+            MbpkgArchiveBuilder.PackDirectory(source, archive, key, pub);
             await SendJsonAsync("system/apps/install",
-                $$"""{"fileName":"{{id}}.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":{{caps}}}""", 201);
+                $$"""{"fileName":"{{id}}.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":{{caps}}}""", 201);
         }
     }
 

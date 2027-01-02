@@ -145,7 +145,7 @@ public static class KernelApplication
             sp.GetRequiredService<KernelEventBus>(),
             sp.GetRequiredService<ILogger<SystemHealthEventMonitor>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemHealthEventMonitor>());
-        builder.Services.AddSingleton<HpkgPackageInstaller>();
+        builder.Services.AddSingleton<MbpkgPackageInstaller>();
         if (bindKestrelPorts)
         {
             builder.Services.AddHostedService<CatalogWarmup>();
@@ -447,7 +447,7 @@ public static class KernelApplication
             parts[0].Contains("..", StringComparison.Ordinal) ||
             parts[1].Contains("..", StringComparison.Ordinal) ||
             parts[2].Contains('\\', StringComparison.Ordinal) ||
-            (prefix == systemPrefix && parts[2].EndsWith(".hpkg", StringComparison.OrdinalIgnoreCase)))
+            (prefix == systemPrefix && parts[2].EndsWith(".mbpkg", StringComparison.OrdinalIgnoreCase)))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;

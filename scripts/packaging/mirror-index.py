@@ -160,7 +160,7 @@ def resources(index):
         name = item.get("fileName")
         link = item.get("downloadUrl")
         parts = components(quote(name, safe="") if link is None else link)
-        if (name is not None and parts[-1] != name or not parts[-1].lower().endswith(".hpkg")
+        if (name is not None and parts[-1] != name or not parts[-1].lower().endswith(".mbpkg")
                 or ".." in parts[-1] or parts in files):
             raise ValueError("软件包名称不匹配或路径重复")
         files[parts] = (size, digest)

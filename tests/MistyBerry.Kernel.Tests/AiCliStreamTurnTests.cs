@@ -348,7 +348,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
             var opts = app.Services.GetRequiredService<KernelOptions>();
             var supervisor = app.Services.GetRequiredService<AppProcessSupervisor>();
             var aiCli = app.Services.GetRequiredService<AiCliService>();
-            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var installer = app.Services.GetRequiredService<MbpkgPackageInstaller>();
             var kernelPid = Environment.ProcessId;
             await AiRuntimeFixture.InstallAsync(app.Services);
             var runtime = await supervisor.EnsureRunningAsync("ai-runtime");
@@ -667,7 +667,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                 events.Add(evt.Kind);
                                 if (evt.Kind == "question")
                                 {
-                                    var busy = await Assert.ThrowsAsync<HpkgInstallException>(() =>
+                                    var busy = await Assert.ThrowsAsync<MbpkgInstallException>(() =>
                                         installer.InstallAsync(upgrade, [], false, 301, "alice", timeout.Token));
                                     Assert.Equal(409, busy.StatusCode);
                                     Assert.Equal("ai_runtime_busy", busy.ErrorCode);

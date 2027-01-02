@@ -4,7 +4,7 @@ import type { StoreCatalogPackageDto } from "./api";
 
 function makeCatalogPkg(overrides: Partial<StoreCatalogPackageDto> = {}): StoreCatalogPackageDto {
   return {
-    packageFileName: "demo-1.1.0.hpkg",
+    packageFileName: "demo-1.1.0.mbpkg",
     appId: "demo-app",
     name: "Demo App",
     description: "Demo package",
@@ -18,7 +18,7 @@ function makeCatalogPkg(overrides: Partial<StoreCatalogPackageDto> = {}): StoreC
     installedVersion: "1.0.0",
     sourceId: "official",
     sourceName: "Official",
-    downloadUrl: "https://repo.example.org/demo-1.1.0.hpkg",
+    downloadUrl: "https://repo.example.org/demo-1.1.0.mbpkg",
     sizeBytes: 4096,
     sha256: "abc123",
     widgets: [],

@@ -9,9 +9,9 @@ mkdir -p native/system packages
 publisher=/tmp/native/system/local-publisher
 /packager keygen "$publisher-private.pem" "$publisher-public.pem"
 while read -r id version dependencies; do
-  /packager pack "/factory/$id" "packages/$id.hpkg" "$publisher-private.pem" "$publisher-public.pem"
+  /packager pack "/factory/$id" "packages/$id.mbpkg" "$publisher-private.pem" "$publisher-public.pem"
 done </records/dependencies.log
-sha256sum packages/*.hpkg > /records/native-packages.sha256
+sha256sum packages/*.mbpkg > /records/native-packages.sha256
 export Harbor__DataDirectory=/tmp/native Harbor__SystemPackagesDirectory=/tmp/packages
 export Harbor__WebRootDirectory=/kernel/wwwroot Harbor__BindAddress=127.0.0.1
 export Harbor__ShellPort=18081 Harbor__PackagePort=18082 Harbor__DevPreviewPort=18083
@@ -26,10 +26,10 @@ kernel_request() {
 install_probe() {
   local version=$1 allow_downgrade=${2:-false}
   jq --arg value "$version" '.version=$value' /probe/manifest.json > probe/manifest.json
-  /packager pack probe "probe-$version.hpkg" "$publisher-private.pem" "$publisher-public.pem"
+  /packager pack probe "probe-$version.mbpkg" "$publisher-private.pem" "$publisher-public.pem"
   {
-    printf '{"fileName":"photo-probe-%s.hpkg","contentBase64":"' "$version"
-    base64 -w0 "probe-$version.hpkg"
+    printf '{"fileName":"photo-probe-%s.mbpkg","contentBase64":"' "$version"
+    base64 -w0 "probe-$version.mbpkg"
     printf '","grantedCapabilities":[],"allowDowngrade":%s}' "$allow_downgrade"
   } > install.json
   kernel_request system/apps/install --data-binary @install.json > /tmp/receipt

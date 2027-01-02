@@ -1,6 +1,6 @@
 # MistyBerry 工程开发与运维手册
 
-本手册是 [AGENT.md](../AGENT.md) 的配套操作指南，面向 AI 代理与开发者提供可直接执行的架构索引、编码规范、`.hpkg`/SDK 锁文件流程、安全防线清单、前端兼容性规范与生产部署步骤。
+本手册是 [AGENT.md](../AGENT.md) 的配套操作指南，面向 AI 代理与开发者提供可直接执行的架构索引、编码规范、`.mbpkg`/SDK 锁文件流程、安全防线清单、前端兼容性规范与生产部署步骤。
 
 ---
 
@@ -29,9 +29,9 @@ pnpm --version
 | `kernel/MistyBerry.Sqlite` | 统一嵌入式 SQLite（WAL）访问层与写门控 | 唯一允许直接实例化 `SqliteConnection` / `SqliteCommand` 的工程 |
 | `kernel/MistyBerry.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
 | `sdk/MistyBerry.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
-| `sdk/MistyBerry.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
-| `apps/system/` | 24 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `MistyBerry.slnx` 与 `web/pnpm-workspace.yaml` |
-| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [MistyBerry Browser](../apps/harbor-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
+| `sdk/MistyBerry.Packager` | `.mbpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
+| `apps/system/` | 24 项受保护系统 `.mbpkg` 软件包源码与 `build-system-mbpkgs.sh` | **禁止**加入 `MistyBerry.slnx` 与 `web/pnpm-workspace.yaml` |
+| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-mbpkg-生态)，含 [MistyBerry Browser](../apps/harbor-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
 | `tests/MistyBerry.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
@@ -112,7 +112,7 @@ bash scripts/verify/aot-boundary.sh
 
 ---
 
-## 3. `.hpkg` 打包、`MistyBerry.AppSdk` 制品与锁文件同步
+## 3. `.mbpkg` 打包、`MistyBerry.AppSdk` 制品与锁文件同步
 
 ### 3.1 构建、锁定与更新
 
@@ -149,7 +149,7 @@ MistyBerry.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的�
 系统包代码或清单变更必须递增 `manifest.json` 中的 `version`。按[软件包生命周期](packaging.md)核对依赖、签名、能力变更和回退。以下命令分别用于可信开发包演练和候选包无网静态复核。首次发布省略 `--baseline`。开发密钥与生产密钥必须隔离。
 
 ```bash
-bash apps/system/build-system-hpkgs.sh "$TEST_PRIVATE_PEM" "$TEST_PUBLIC_PEM" "$OUT_DIR" --only host-backup
+bash apps/system/build-system-mbpkgs.sh "$TEST_PRIVATE_PEM" "$TEST_PUBLIC_PEM" "$OUT_DIR" --only host-backup
 bash scripts/verify/forge-sandbox-verify.sh "$CANDIDATE" --mode fullstack \
   --baseline "$OLD_MANIFEST" --report "$REPORT_DIR/forge.json"
 ```
@@ -163,7 +163,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 1. **`HostAgent` 双重校验与凭据隔离**
    - `harbor-host-agent` 通过 `--socket /run/harbor/host-agent.sock --allow-uid <内核服务UID> --auth-token-file /run/harbor/host-agent.token` 启动，强制同时校验 `SO_PEERCRED` UID 与共享鉴权令牌。
    - `/run/harbor/host-agent.token` 权限固定 `0600 root:root`，仅经 `systemd` `LoadCredential=host-agent-token:/run/harbor/host-agent.token` 注入 `harbor-kernel.service` 的 `%d/host-agent-token`。
-   - `AppProcessSupervisor` 拉起任何 `.hpkg` 子进程时必须剥离该凭据及相关内核敏感环境变量。
+   - `AppProcessSupervisor` 拉起任何 `.mbpkg` 子进程时必须剥离该凭据及相关内核敏感环境变量。
 2. **进程隔离与资源控制**
    - 使用 `cgroup v2`（`systemd-run --scope`）实施内存/CPU/进程数限制；使用 `bwrap` 运行无网或受限文件系统任务；配合 `TidalExecutionGate` 与 `host.process.control`（`SIGSTOP`/`SIGCONT`/`SIGKILL`）实现资源退让与强制止损。
 3. **零隐式调用方身份（Zero Ambient Authority）**

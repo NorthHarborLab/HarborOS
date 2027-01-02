@@ -9,7 +9,7 @@ using MistyBerry.Sqlite;
 namespace MistyBerry.Kernel.Packages;
 
 /// <summary>
-/// 描述微内核启动时自动扫描并安装系统 .hpkg 的执行统计结果
+/// 描述微内核启动时自动扫描并安装系统 .mbpkg 的执行统计结果
 /// </summary>
 /// <param name="InstalledCount">首次自动安装的系统包数量</param>
 /// <param name="UpgradedCount">随系统出厂版本升级的系统包数量</param>
@@ -22,7 +22,7 @@ public sealed record SystemPackageSeedResult(
     IReadOnlyList<string> RejectedFiles);
 
 /// <summary>
-/// 在内核初始化阶段扫描系统软件包目录并自动安装受白名单保护且已通过签名的系统 .hpkg
+/// 在内核初始化阶段扫描系统软件包目录并自动安装受白名单保护且已通过签名的系统 .mbpkg
 /// </summary>
 public sealed class SystemPackageSeeder
 {
@@ -39,7 +39,7 @@ public sealed class SystemPackageSeeder
     /// <summary>
     /// 软件包安装器
     /// </summary>
-    private readonly HpkgPackageInstaller _installer;
+    private readonly MbpkgPackageInstaller _installer;
 
     /// <summary>
     /// 记录系统软件包初始化和更新失败的原因
@@ -56,7 +56,7 @@ public sealed class SystemPackageSeeder
     public SystemPackageSeeder(
         KernelOptions options,
         SqliteDatabase coreDb,
-        HpkgPackageInstaller installer,
+        MbpkgPackageInstaller installer,
         ILogger<SystemPackageSeeder> logger)
     {
         _options = options;
@@ -95,11 +95,11 @@ public sealed class SystemPackageSeeder
     }
 
     /// <summary>
-    /// 在系统软件包目录中查找指定系统应用标识对应的最高版本合法 .hpkg 归档
+    /// 在系统软件包目录中查找指定系统应用标识对应的最高版本合法 .mbpkg 归档
     /// </summary>
     /// <param name="systemPackagesDirectory">系统软件包目录路径</param>
     /// <param name="appId">目标系统应用标识</param>
-    /// <param name="filePath">匹配到的 .hpkg 文件绝对路径</param>
+    /// <param name="filePath">匹配到的 .mbpkg 文件绝对路径</param>
     /// <param name="manifest">解析后的软件包清单</param>
     /// <returns>找到合法匹配归档时返回真</returns>
     public static bool TryFindBundledSystemPackage(
@@ -119,9 +119,9 @@ public sealed class SystemPackageSeeder
 
         string? bestPath = null;
         HarborPackageManifest? bestManifest = null;
-        IEnumerable<string> paths = Directory.EnumerateFiles(systemPackagesDirectory, "*.hpkg").Order(StringComparer.Ordinal);
+        IEnumerable<string> paths = Directory.EnumerateFiles(systemPackagesDirectory, "*.mbpkg").Order(StringComparer.Ordinal);
         var manual = Path.Combine(systemPackagesDirectory, "manual");
-        var baseline = Path.Combine(manual, "ai-runtime.hpkg");
+        var baseline = Path.Combine(manual, "ai-runtime.mbpkg");
         if (appId == AppProcessSupervisor.RuntimeId && Directory.Exists(manual) &&
             new DirectoryInfo(manual).LinkTarget is null && File.Exists(baseline))
         {
@@ -131,7 +131,7 @@ public sealed class SystemPackageSeeder
         foreach (var path in paths)
         {
             var name = Path.GetFileName(path);
-            if (!HpkgPackageInstaller.ValidPackageName(name) || File.ResolveLinkTarget(path, false) is not null)
+            if (!MbpkgPackageInstaller.ValidPackageName(name) || File.ResolveLinkTarget(path, false) is not null)
             {
                 continue;
             }
@@ -139,7 +139,7 @@ public sealed class SystemPackageSeeder
             try
             {
                 using var fs = File.OpenRead(path);
-                var (_, _, parsed) = HpkgPackageInstaller.ParseAndVerifyArchiveStructure(fs);
+                var (_, _, parsed) = MbpkgPackageInstaller.ParseAndVerifyArchiveStructure(fs);
                 if (!string.Equals(parsed.Id, appId, StringComparison.Ordinal))
                 {
                     continue;
@@ -152,7 +152,7 @@ public sealed class SystemPackageSeeder
                     bestManifest = parsed;
                 }
             }
-            catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is MbpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 // 跳过损坏的归档继续扫描其余候选文件
             }
@@ -164,7 +164,7 @@ public sealed class SystemPackageSeeder
     }
 
     /// <summary>
-    /// 扫描系统软件包目录中的 *.hpkg 归档并为白名单内的可信系统包执行首次安装或出厂版本升级
+    /// 扫描系统软件包目录中的 *.mbpkg 归档并为白名单内的可信系统包执行首次安装或出厂版本升级
     /// </summary>
     /// <param name="ct">取消令牌</param>
     /// <returns>自动播种统计结果</returns>
@@ -186,11 +186,11 @@ public sealed class SystemPackageSeeder
         var candidates = new Dictionary<string, (string Path, HarborPackageManifest Manifest)>(StringComparer.Ordinal);
         var rejected = new List<string>();
 
-        foreach (var path in Directory.EnumerateFiles(root, "*.hpkg").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.EnumerateFiles(root, "*.mbpkg").Order(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(path);
-            if (!HpkgPackageInstaller.ValidPackageName(fileName) || File.ResolveLinkTarget(path, false) is not null)
+            if (!MbpkgPackageInstaller.ValidPackageName(fileName) || File.ResolveLinkTarget(path, false) is not null)
             {
                 rejected.Add(fileName);
                 continue;
@@ -199,7 +199,7 @@ public sealed class SystemPackageSeeder
             try
             {
                 await using var fs = File.OpenRead(path);
-                var (_, sig, manifest) = HpkgPackageInstaller.ParseAndVerifyArchiveStructure(fs);
+                var (_, sig, manifest) = MbpkgPackageInstaller.ParseAndVerifyArchiveStructure(fs);
                 if (!SystemPackageWhitelist.IsSystemPackage(manifest.Id))
                 {
                     _logger.LogWarning("Rejected non-whitelisted system package archive {FileName} ({AppId})", fileName, manifest.Id);
@@ -209,7 +209,7 @@ public sealed class SystemPackageSeeder
 
                 if (!publishers.TryGetValue(sig.KeyId, out var pem) ||
                     !string.Equals(PackageSigner.ComputeKeyId(pem), sig.KeyId, StringComparison.Ordinal) ||
-                    !PackageSigner.VerifyDetached(HpkgPackageInstaller.BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem))
+                    !PackageSigner.VerifyDetached(MbpkgPackageInstaller.BuildCanonicalDigestPayload(sig.Files), sig.Signature, pem))
                 {
                     _logger.LogWarning("Rejected untrusted or invalid signature system package archive {FileName} ({AppId})", fileName, manifest.Id);
                     rejected.Add(fileName);
@@ -222,7 +222,7 @@ public sealed class SystemPackageSeeder
                     candidates[manifest.Id] = (path, manifest);
                 }
             }
-            catch (Exception ex) when (ex is HpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException or FormatException)
+            catch (Exception ex) when (ex is MbpkgInstallException or IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException or FormatException)
             {
                 _logger.LogWarning(ex, "Rejected malformed system package archive {FileName}", fileName);
                 rejected.Add(fileName);

@@ -38,7 +38,7 @@ import {
   fileToBase64,
   packageStoreApi,
   type AppStoreOverviewDto,
-  type HpkgPreflightDto,
+  type MbpkgPreflightDto,
   type InstalledAppDto,
   type PackageSourceDto,
 } from "./api";
@@ -182,7 +182,7 @@ let pendingFile: File | undefined;
 const upload = shallowRef<{
   file: File;
   base64: string;
-  result: HpkgPreflightDto;
+  result: MbpkgPreflightDto;
   expectedUpdatedAtMs: number;
 }>();
 const preflight = computed(() => upload.value?.result);
@@ -312,7 +312,7 @@ watch([uploadOpen, sourceModalOpen, publisherModalOpen, busy, reviewing, saving]
 watch(
   () => props.initialIntent,
   (intent) => {
-    if (intent === "sideload-hpkg") {
+    if (intent === "sideload-mbpkg") {
       uploadOpen.value = true;
     }
   },
@@ -1002,7 +1002,7 @@ onMounted(() => {
           <div v-else-if="!filteredInstalled.length" class="store-empty">
             <PackageOpen :size="38" />
             <strong>当前筛选下暂无软件包</strong>
-            <span>可切换筛选条件，或前往「软件仓库」安装与更新 .hpkg 软件包。</span>
+            <span>可切换筛选条件，或前往「软件仓库」安装与更新 .mbpkg 软件包。</span>
           </div>
 
           <div v-else class="card-grid">
@@ -1310,7 +1310,7 @@ onMounted(() => {
 
     <FormModal
       :open="uploadOpen"
-      title="安装本地 .hpkg 软件包"
+      title="安装本地 .mbpkg 软件包"
       :busy="busy"
       :confirm-disabled="disabled || !preflight?.signatureTrusted || !uploadDecision?.action"
       :confirm-text="t(uploadDecision?.action === 'downgrade' ? 'approveDowngrade' : 'approve')"
@@ -1321,11 +1321,11 @@ onMounted(() => {
     >
       <div class="modal-stack">
         <label class="file-picker">
-          <span>选择已签名的 .hpkg 文件</span>
+          <span>选择已签名的 .mbpkg 文件</span>
           <input
             ref="fileInput"
             type="file"
-            accept=".hpkg"
+            accept=".mbpkg"
             :disabled="busy"
             @change="onFileSelected"
           />

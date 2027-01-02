@@ -4,5 +4,5 @@ server/bin/
 server/obj/
 stage/
 *.pem
-*.hpkg
+*.mbpkg
 .stage-*/

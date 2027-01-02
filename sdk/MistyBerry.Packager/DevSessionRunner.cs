@@ -22,10 +22,10 @@ internal static class DevSessionRunner
     internal static async Task RunAsync(string projectDirectory, IReadOnlyDictionary<string, string> options)
     {
         var manifest = JsonSerializer.Deserialize(
-            await File.ReadAllBytesAsync(Path.Combine(projectDirectory, HpkgArchiveBuilder.ManifestEntryPath)),
+            await File.ReadAllBytesAsync(Path.Combine(projectDirectory, MbpkgArchiveBuilder.ManifestEntryPath)),
             HarborAppSdkJsonContext.Default.HarborPackageManifest)
             ?? throw new InvalidDataException("Empty manifest.json");
-        HpkgArchiveBuilder.ValidateManifest(manifest);
+        MbpkgArchiveBuilder.ValidateManifest(manifest);
 
         if (!int.TryParse(options.GetValueOrDefault("--frontend-port", "5173"), out var port) || port is < 1 or > 65535)
         {

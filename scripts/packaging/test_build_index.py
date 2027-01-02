@@ -53,8 +53,8 @@ class RepositoryTests(unittest.TestCase):
             archive.writestr("signature.json", json.dumps(signature))
 
     def test_static_index_preserves_metadata_and_versions(self):
-        self.pack("demo-1.hpkg")
-        self.pack("demo-2 候选.hpkg", "2.0.0")
+        self.pack("demo-1.mbpkg")
+        self.pack("demo-2 候选.mbpkg", "2.0.0")
         index = self.build()
         self.assertEqual(index["schemaVersion"], 1)
         self.assertEqual(index["name"], "实验仓库")
@@ -68,14 +68,21 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(item["aptDependencies"][0]["package"], "ffmpeg")
         self.assertIsNone(item["iconUrl"])
         self.assertNotIn(" ", item["downloadUrl"])
-        self.assertEqual(unquote(item["downloadUrl"]), "demo-2 候选.hpkg")
+        self.assertEqual(unquote(item["downloadUrl"]), "demo-2 候选.mbpkg")
         content = (self.root / item["fileName"]).read_bytes()
         self.assertEqual(item["sizeBytes"], len(content))
         self.assertEqual(item["sha256"], hashlib.sha256(content).hexdigest())
 
+    def test_new_suffix_excludes_legacy_archives(self):
+        self.pack("legacy.hpkg", "1.0.0")
+        self.pack("current.mbpkg", "2.0.0")
+        items = self.build()["packages"]
+        self.assertEqual([item["fileName"] for item in items], ["current.mbpkg"])
+        self.assertEqual(items[0]["sha256"], hashlib.sha256((self.root / "current.mbpkg").read_bytes()).hexdigest())
+
     def test_icons_are_relative_and_maintainer_can_override(self):
         data = b"\x89PNG\r\n\x1a\ntest"
-        self.pack("demo.hpkg", icon="assets/logo.png", data=data)
+        self.pack("demo.mbpkg", icon="assets/logo.png", data=data)
         item = self.build()["packages"][0]
         self.assertRegex(item["iconUrl"], r"^icons/demo-[a-f0-9]{16}\.png$")
         self.assertEqual((self.root / item["iconUrl"]).read_bytes(), data)
@@ -83,19 +90,19 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(self.build()["packages"][0]["iconUrl"], "icons/demo.svg")
 
     def test_bad_package_or_duplicate_preserves_previous_index(self):
-        self.pack("first.hpkg")
+        self.pack("first.mbpkg")
         self.build()
         previous = self.index.read_bytes()
-        self.pack("second.hpkg")
+        self.pack("second.mbpkg")
         self.build(success=False)
-        self.pack("second.hpkg", "2.0.0", tamper=True)
+        self.pack("second.mbpkg", "2.0.0", tamper=True)
         self.build(success=False)
-        (self.root / "second.hpkg").write_bytes(b"malformed")
+        (self.root / "second.mbpkg").write_bytes(b"malformed")
         self.build(success=False)
         self.assertEqual(self.index.read_bytes(), previous)
 
     def test_only_maintainer_and_shell_can_supply_svg(self):
-        self.pack("demo.hpkg", icon="custom.svg", data=b"<svg/>")
+        self.pack("demo.mbpkg", icon="custom.svg", data=b"<svg/>")
         self.assertIsNone(self.build()["packages"][0]["iconUrl"])
         shell = self.root / "store-icons"
         shell.mkdir()
@@ -110,14 +117,14 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(self.build(icons_dir=shell)["packages"][0]["iconUrl"], "icons/demo.svg")
 
     def test_rejects_links_unsafe_paths_and_oversized_icons(self):
-        self.pack("demo.hpkg", icon="../unsafe.png")
+        self.pack("demo.mbpkg", icon="../unsafe.png")
         self.build(success=False)
-        self.pack("demo.hpkg", icon="icon.png", data=b"A" * 262145)
+        self.pack("demo.mbpkg", icon="icon.png", data=b"A" * 262145)
         self.build(success=False)
-        self.pack("demo.hpkg")
-        (self.root / "link.hpkg").symlink_to("demo.hpkg")
+        self.pack("demo.mbpkg")
+        (self.root / "link.mbpkg").symlink_to("demo.mbpkg")
         self.build(success=False)
-        (self.root / "link.hpkg").unlink()
+        (self.root / "link.mbpkg").unlink()
         (self.root / "icons").symlink_to(self.root)
         self.build(success=False)
         self.assertFalse(self.index.exists())

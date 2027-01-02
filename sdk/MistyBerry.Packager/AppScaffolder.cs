@@ -121,7 +121,7 @@ public static class AppScaffolder
     /// <param name="name">应用显示名称</param>
     /// <param name="daemon">后端是否常驻运行</param>
     /// <param name="headless">是否仅生成无窗口后台服务工程</param>
-    /// <param name="frontendOnly">是否生成无后端的纯前端 .hpkg 工程</param>
+    /// <param name="frontendOnly">是否生成无后端的纯前端 .mbpkg 工程</param>
     /// <param name="withSqlite">是否为后端自动引入 MistyBerry.Sqlite 与嵌入式迁移示例</param>
     public static void Create(
         string id,
@@ -138,7 +138,7 @@ public static class AppScaffolder
         }
 
         var manifest = CreateManifest(id, name, daemon, headless, frontendOnly);
-        HpkgArchiveBuilder.ValidateManifest(manifest);
+        MbpkgArchiveBuilder.ValidateManifest(manifest);
 
         var root = Path.GetFullPath(directory);
         if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
@@ -190,7 +190,7 @@ public static class AppScaffolder
         }
 
         File.WriteAllBytes(
-            Path.Combine(root, HpkgArchiveBuilder.ManifestEntryPath),
+            Path.Combine(root, MbpkgArchiveBuilder.ManifestEntryPath),
             JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
 
         var sqliteProjectItems = withSqlite && sqliteSdk is not null
@@ -215,7 +215,7 @@ public static class AppScaffolder
             "web/src/App.vue",
             "server/Server.csproj",
             "server/Program.cs",
-            "build-hpkg.sh",
+            "build-mbpkg.sh",
             "README.md",
             ".gitignore",
         ];
@@ -244,7 +244,7 @@ public static class AppScaffolder
 
         if (!OperatingSystem.IsWindows())
         {
-            var script = Path.Combine(root, "build-hpkg.sh");
+            var script = Path.Combine(root, "build-mbpkg.sh");
             File.SetUnixFileMode(script, File.GetUnixFileMode(script) | UnixFileMode.UserExecute);
         }
 
@@ -271,12 +271,12 @@ public static class AppScaffolder
         }
 
         var baseName = Path.GetFileName(relativeFile);
-        if (headless && relativeFile is "build-hpkg.sh" or "README.md")
+        if (headless && relativeFile is "build-mbpkg.sh" or "README.md")
         {
             return "headless-" + baseName;
         }
 
-        if (frontendOnly && relativeFile is "web/src/App.vue" or "build-hpkg.sh" or "README.md")
+        if (frontendOnly && relativeFile is "web/src/App.vue" or "build-mbpkg.sh" or "README.md")
         {
             return "frontend-" + baseName;
         }

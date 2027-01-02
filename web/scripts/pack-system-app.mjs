@@ -73,7 +73,7 @@ try {
   writeFileSync(resolve(stageDir, "manifest.json"), JSON.stringify(pkgManifest, null, 2));
 
   mkdirSync(outDir, { recursive: true });
-  const targetPath = resolve(outDir, `${appId}-${manifestVersion}.hpkg`);
+  const targetPath = resolve(outDir, `${appId.replace(/^harbor-/, "mistyberry-")}-${manifestVersion}.mbpkg`);
   execFileSync(packager, ["pack", stageDir, targetPath, privKey, pubKey], { stdio: "inherit" });
   execFileSync(packager, ["verify", targetPath, pubKey], { stdio: "inherit" });
   console.log(`Ready in repo: ${targetPath}`);

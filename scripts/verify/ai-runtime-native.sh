@@ -35,10 +35,10 @@ publisher=/tmp/native/system/local-publisher
 pack() {
   /packager pack "$1" "$2" "$publisher-private.pem" "$publisher-public.pem"
 }
-pack /factory packages/ai-runtime.hpkg
+pack /factory packages/ai-runtime.mbpkg
 if [[ "$MODE" = manual ]]; then
   mkdir packages/manual
-  mv packages/ai-runtime.hpkg packages/manual/
+  mv packages/ai-runtime.mbpkg packages/manual/
 fi
 base=$(jq -r .version /factory/manifest.json)
 if [[ -d /upgrade ]]; then
@@ -48,16 +48,16 @@ if [[ -d /upgrade ]]; then
     echo '跨版本验证需要不同的原生程序' >&2
     exit 1
   fi
-  pack /upgrade next.hpkg
+  pack /upgrade next.mbpkg
 else
   cp -R /factory update
   next="${base%.*}.$((${base##*.}+1))"
   jq --arg next "$next" '.version=$next' /factory/manifest.json > update/manifest.json
-  pack update next.hpkg
+  pack update next.mbpkg
 fi
 {
-  printf '{"fileName":"ai-runtime-%s.hpkg","contentBase64":"' "$next"
-  base64 -w0 next.hpkg
+  printf '{"fileName":"ai-runtime-%s.mbpkg","contentBase64":"' "$next"
+  base64 -w0 next.mbpkg
   printf '","grantedCapabilities":[]}'
 } > install.json
 
@@ -118,8 +118,8 @@ request auth/sudo -d "{\"password\":\"$password\"}" >/dev/null
 if [[ "$MODE" = manual ]]; then
   test "$(sqlite3 -readonly native/system/os_core.db "select count(*) from installed_apps where app_id='ai-runtime';")" = 0
   {
-    printf '{"fileName":"ai-runtime.hpkg","contentBase64":"'
-    base64 -w0 packages/manual/ai-runtime.hpkg
+    printf '{"fileName":"ai-runtime.mbpkg","contentBase64":"'
+    base64 -w0 packages/manual/ai-runtime.mbpkg
     printf '","grantedCapabilities":[]}'
   } > activate.json
   request system/apps/install --data-binary @activate.json >/dev/null

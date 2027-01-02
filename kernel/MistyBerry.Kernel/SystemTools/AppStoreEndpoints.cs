@@ -10,14 +10,14 @@ using MistyBerry.Sqlite;
 namespace MistyBerry.Kernel.Core;
 
 /// <summary>
-/// 承载 MistyBerry Store (.hpkg 软件中心) 签名与 APT 依赖预检, 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
+/// 承载 MistyBerry Store (.mbpkg 软件中心) 签名与 APT 依赖预检, 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
 /// </summary>
 internal sealed partial class CoreApi
 {
     /// <summary>
     /// 获取软件包安装器服务
     /// </summary>
-    private HpkgPackageInstaller Installer => context.RequestServices.GetRequiredService<HpkgPackageInstaller>();
+    private MbpkgPackageInstaller Installer => context.RequestServices.GetRequiredService<MbpkgPackageInstaller>();
 
     /// <summary>
     /// 获取软件包按需唤醒进程监管器
@@ -55,16 +55,16 @@ internal sealed partial class CoreApi
             api.WithAccess("app-store", async () =>
             {
                 api.AllowLargePackageBody();
-                return await api.PreflightUploadedPackage(await api.Read(KernelJsonContext.Default.HpkgPreflightInput));
+                return await api.PreflightUploadedPackage(await api.Read(KernelJsonContext.Default.MbpkgPreflightInput));
             })));
         routes.MapPost("/system/apps/install", invoke(api =>
             api.WithSudoAccess("app-store", async () =>
             {
                 api.AllowLargePackageBody();
-                return await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallHpkgUploadInput));
+                return await api.InstallUploadedPackage(await api.Read(KernelJsonContext.Default.InstallMbpkgUploadInput));
             }, "apps.install")));
         routes.MapPost("/system/apps/install-catalog", invoke(api =>
-            api.WithSudoAccess("app-store", async () => await api.InstallCatalogPackage(await api.Read(KernelJsonContext.Default.InstallCatalogHpkgInput)), "apps.install-catalog")));
+            api.WithSudoAccess("app-store", async () => await api.InstallCatalogPackage(await api.Read(KernelJsonContext.Default.InstallCatalogMbpkgInput)), "apps.install-catalog")));
         routes.MapPut("/system/apps/{appId}", invoke(api =>
             api.WithSudoAccess("app-store", () => api.WithPackageChange(async () =>
                 await api.UpdateInstalledApp(await api.Read(KernelJsonContext.Default.UpdateInstalledAppInput))), "apps.update")));
@@ -134,11 +134,11 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 对前端上传的 Base64 .hpkg 执行不落盘签名与宿主机 APT 依赖版本预检
+    /// 对前端上传的 Base64 .mbpkg 执行不落盘签名与宿主机 APT 依赖版本预检
     /// </summary>
     /// <param name="input">预检请求体</param>
     /// <returns>预检结果响应</returns>
-    private async Task<IResult> PreflightUploadedPackage(HpkgPreflightInput input)
+    private async Task<IResult> PreflightUploadedPackage(MbpkgPreflightInput input)
     {
         if (string.IsNullOrWhiteSpace(input.ContentBase64))
         {
@@ -159,9 +159,9 @@ internal sealed partial class CoreApi
         {
             using var ms = new MemoryStream(rawBytes, writable: false);
             var preflight = await Installer.PreflightAsync(ms, KernelLocalizer.Locale(context), Ct);
-            return Results.Json(preflight, KernelJsonContext.Default.HpkgPreflightResponse);
+            return Results.Json(preflight, KernelJsonContext.Default.MbpkgPreflightResponse);
         }
-        catch (HpkgInstallException ex)
+        catch (MbpkgInstallException ex)
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }
@@ -235,7 +235,7 @@ internal sealed partial class CoreApi
 
         var aptLookup = await Installer.BatchCheckSpecsLookupAsync(distinctSpecs.Values.ToArray(), Ct);
         var rowMap = parsedRows.ToDictionary(entry => rows[entry.Index].AppId, entry => (Row: rows[entry.Index], entry.Manifest), StringComparer.Ordinal);
-        var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory);
+        var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemMbpkgs(options.SystemPackagesDirectory);
         var handledIds = new HashSet<string>(StringComparer.Ordinal);
         var list = new List<InstalledAppDto>(rows.Count + (useLegacyFallback ? 21 : 0));
         var defaultPublisherName = locale == "en-US" ? "MistyBerry System" : "MistyBerry 系统";
@@ -255,7 +255,7 @@ internal sealed partial class CoreApi
                     var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
                     var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
                     var state = !row.HasBackend ? "system" : session is not null ? "running" : "stopped";
-                    var aptStatuses = HpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
+                    var aptStatuses = MbpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
                     var pubName = row.PublisherKeyId == "harbor-os"
                         ? defaultPublisherName
                         : names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId);
@@ -333,7 +333,7 @@ internal sealed partial class CoreApi
             var grants = JsonSerializer.Deserialize(row.GrantsJson, KernelJsonContext.Default.StringArray) ?? [];
             var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
             var state = !row.HasBackend ? (isSystem ? "system" : "static") : session is not null ? "running" : "stopped";
-            var aptStatuses = HpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
+            var aptStatuses = MbpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
             var pubName = row.PublisherKeyId == "harbor-os"
                 ? defaultPublisherName
                 : names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId);
@@ -370,13 +370,13 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 接收前端上传的 Base64 .hpkg 归档并完成验签, APT 依赖核验补齐与分流安装
+    /// 接收前端上传的 Base64 .mbpkg 归档并完成验签, APT 依赖核验补齐与分流安装
     /// </summary>
     /// <param name="input">上传安装请求</param>
     /// <returns>安装后的软件 DTO</returns>
-    private async Task<IResult> InstallUploadedPackage(InstallHpkgUploadInput input)
+    private async Task<IResult> InstallUploadedPackage(InstallMbpkgUploadInput input)
     {
-        if (string.IsNullOrWhiteSpace(input.ContentBase64))
+        if (!MbpkgPackageInstaller.ValidPackageName(input.FileName) || string.IsNullOrWhiteSpace(input.ContentBase64))
         {
             return Error();
         }
@@ -397,13 +397,13 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 从本地软件源仓库目录一键安装指定的 .hpkg 包文件 (自动检查并按需安装 APT 依赖包)
+    /// 从本地软件源仓库目录一键安装指定的 .mbpkg 包文件 (自动检查并按需安装 APT 依赖包)
     /// </summary>
     /// <param name="input">软件源安装请求</param>
     /// <returns>安装后的软件 DTO</returns>
-    private async Task<IResult> InstallCatalogPackage(InstallCatalogHpkgInput input)
+    private async Task<IResult> InstallCatalogPackage(InstallCatalogMbpkgInput input)
     {
-        if (!HpkgPackageInstaller.ValidPackageName(input.PackageFileName))
+        if (!MbpkgPackageInstaller.ValidPackageName(input.PackageFileName))
         {
             return Error();
         }
@@ -418,7 +418,7 @@ internal sealed partial class CoreApi
         await using var fs = File.OpenRead(fullFile);
         if (fs.Length > PackageLimit)
         {
-            return Error(413, "hpkg_invalid_package");
+            return Error(413, "mbpkg_invalid_package");
         }
 
         return await ExecuteInstallStreamAsync(fs, input.GrantedCapabilities ?? [], input.AutoInstallAptDependencies,
@@ -476,7 +476,7 @@ internal sealed partial class CoreApi
             var item = all.First(a => a.AppId == manifest.Id) with { AptInstallLog = aptLog };
             return Results.Json(item, KernelJsonContext.Default.InstalledAppDto, statusCode: StatusCodes.Status201Created);
         }
-        catch (HpkgInstallException ex)
+        catch (MbpkgInstallException ex)
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }
@@ -503,7 +503,7 @@ internal sealed partial class CoreApi
         var now = Now;
         if (manifestJson is null)
         {
-            var sysItem = !SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory)
+            var sysItem = !SystemPackageWhitelist.HasBundledSystemMbpkgs(options.SystemPackagesDirectory)
                 ? SystemPackageWhitelist.FindLegacyFallback(appId, KernelLocalizer.Locale(context))
                 : null;
             if (sysItem is null)
@@ -652,7 +652,7 @@ internal sealed partial class CoreApi
             var ok = await Installer.UninstallAsync(appId, Ct);
             return ok ? Results.NoContent() : Error(404, "not_found");
         }
-        catch (HpkgInstallException ex)
+        catch (MbpkgInstallException ex)
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }
@@ -674,7 +674,7 @@ internal sealed partial class CoreApi
         {
             await Installer.RollbackSystemPackageAsync(appId, Ct);
         }
-        catch (HpkgInstallException ex)
+        catch (MbpkgInstallException ex)
         {
             return Error(ex.StatusCode, ex.ErrorCode);
         }
@@ -961,7 +961,7 @@ internal sealed partial class CoreApi
             request.Headers["Sec-Fetch-User"].ToString() == "?1" || request.Headers.Range.Count > 0);
 
     /// <summary>
-    /// 验证用户软件访问授权后按需唤醒 .hpkg 后端进程并将 HTTP 请求经专属 Unix 域套接字转发
+    /// 验证用户软件访问授权后按需唤醒 .mbpkg 后端进程并将 HTTP 请求经专属 Unix 域套接字转发
     /// </summary>
     /// <param name="http">当前 HTTP 上下文</param>
     /// <returns>异步代理任务</returns>

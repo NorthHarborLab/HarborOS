@@ -6,7 +6,7 @@ using MistyBerry.Sqlite;
 namespace MistyBerry.Kernel.Packages;
 
 /// <summary>
-/// 管理本机默认 .hpkg 开发者签名密钥对并在核心数据库中自动注册内置受信任发布者
+/// 管理本机默认 .mbpkg 开发者签名密钥对并在核心数据库中自动注册内置受信任发布者
 /// </summary>
 public sealed class LocalPublisherKeyStore
 {

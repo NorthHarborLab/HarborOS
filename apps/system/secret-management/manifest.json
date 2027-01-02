@@ -3,7 +3,7 @@
   "id": "secret-management",
   "name": "密钥管理",
   "description": "管理加密密钥、单次解密与软件包借用白名单",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "icon": "harbor:secret-management",
   "webEntry": "index.html",
   "defaultSize": {

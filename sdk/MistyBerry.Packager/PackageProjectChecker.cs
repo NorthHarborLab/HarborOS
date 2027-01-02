@@ -16,7 +16,7 @@ public sealed record PackageCheckReport(
     IReadOnlyList<string> Warnings);
 
 /// <summary>
-/// 提供零反射的 .hpkg 应用工程与暂存目录静态合规性检查器, 覆盖清单契约, 入口文件, 锁文件与架构红线违规项
+/// 提供零反射的 .mbpkg 应用工程与暂存目录静态合规性检查器, 覆盖清单契约, 入口文件, 锁文件与架构红线违规项
 /// </summary>
 public static partial class PackageProjectChecker
 {
@@ -73,10 +73,10 @@ public static partial class PackageProjectChecker
             return new PackageCheckReport(false, errors, warnings);
         }
 
-        var manifestPath = Path.Combine(root, HpkgArchiveBuilder.ManifestEntryPath);
+        var manifestPath = Path.Combine(root, MbpkgArchiveBuilder.ManifestEntryPath);
         if (!File.Exists(manifestPath))
         {
-            errors.Add($"Missing {HpkgArchiveBuilder.ManifestEntryPath} in {root}");
+            errors.Add($"Missing {MbpkgArchiveBuilder.ManifestEntryPath} in {root}");
             return new PackageCheckReport(false, errors, warnings);
         }
 
@@ -92,7 +92,7 @@ public static partial class PackageProjectChecker
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
             var manifest = document.RootElement.Deserialize(HarborAppSdkJsonContext.Default.HarborPackageManifest)
                 ?? throw new InvalidOperationException("manifest.json deserialized to null");
-            HpkgArchiveBuilder.ValidateManifest(manifest);
+            MbpkgArchiveBuilder.ValidateManifest(manifest);
             if (manifest.Capabilities is null || manifest.Capabilities.Any(string.IsNullOrWhiteSpace))
             {
                 throw new InvalidOperationException("Invalid capability list");

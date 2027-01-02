@@ -4,7 +4,7 @@
 
 ## 背景和约束
 
-在完成微内核三源隔离、显式请求身份、静态零反射 MCP 网关与主脑前置能力收口（[ADR 0035](0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)）后，全仓 22 项受保护系统 `.hpkg` 软件包与 8 款官方独立全栈应用在长期演进中暴露出四类跨层工程缺口：
+在完成微内核三源隔离、显式请求身份、静态零反射 MCP 网关与主脑前置能力收口（[ADR 0035](0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)）后，全仓 22 项受保护系统 `.mbpkg` 软件包与 8 款官方独立全栈应用在长期演进中暴露出四类跨层工程缺口：
 
 1. **前端布局碎片化、重复双标题、页内散落提示条与过渡反馈不一致**：各应用各自手写左右分栏、顶部标签或主从双栏骨架，部分窗口内部仍渲染与宿主 `WindowFrame` 标题栏重复的顶部 `<h1>` 应用名横幅，或在页面 DOM 内手写错误/成功提示横幅（`.banner` / `.alert` / 常驻完成提示条）与自建弹窗；窄窗下缺少统一的可收缩仅图标侧栏（Collapsible Icon-Only Rail）与键盘方向键无障碍导航；视图切换与异步请求缺少统一的 GSAP 合成层页面切换过渡和并发防闪烁加载态。
 2. **前端 SDK 门面边界、强类型通信与预览调试体验不足**：完整 `createDesktopClient()` 同时暴露供系统管理包调用的 20 余项系统私有管理接口，缺少面向第三方应用的精简公开门面；`client.appBackend` 缺少结构化异常、超时/取消信号、二进制负载收发、强类型 JSON 方法与 `GET`/`POST` 流式 SSE 解析器；`createTranslator` 不支持命名参数插值；`startDesktopPreview` 缺少交互式双模、强调色、语言与窗口/小组件形态热切换工具条。
@@ -63,9 +63,9 @@
   - 配套提供 `HttpContext.GetHarborCaller()`、`RequireHarborAdmin()`、`RequireHarborSudo()`、`MapHarborLifecycleHooks(...)` 与强类型文件库端点扩展 `MapHarborFileLibrary(...)`（`HarborFileLibraryRoot` 已注册入 `HarborAppSdkJsonContext`）。
 - **`HarborMcpCanonicalizer` 与零反射内存测试桩**：
   - `HarborMcpCanonicalizer` 零反射实现 `JsonObject` 按键递归字典序紧凑 JSON 序列化与小写十六进制 SHA-256 计算（`ComputeArgumentDigest`、`BuildSingleToolScopeJson`），并提供单次票据便捷调用 `CallSingleTicketMcpToolAsync`。
-  - 在 `MistyBerry.AppSdk.Testing` 命名空间内置 `FakeHarborKernelSdkClient` 与测试请求头注入辅助，支持在不启动内核套接字的纯内存环境下对 `.hpkg` 后端执行单元测试。
+  - 在 `MistyBerry.AppSdk.Testing` 命名空间内置 `FakeHarborKernelSdkClient` 与测试请求头注入辅助，支持在不启动内核套接字的纯内存环境下对 `.mbpkg` 后端执行单元测试。
 - **`MistyBerry.Packager` 动态版本发现、Schema 导出与静态预检**：
-  - 修复 `AppScaffolder` 旧版本号硬编码，动态从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 解析最新 SDK 制品版本并渲染脚手架模板，模板默认采用新布局、加载态、`AddHarborApp` + `UseHarborGateway`、三行中文 XML 注释与无私钥 `build-hpkg.sh`。
+  - 修复 `AppScaffolder` 旧版本号硬编码，动态从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 解析最新 SDK 制品版本并渲染脚手架模板，模板默认采用新布局、加载态、`AddHarborApp` + `UseHarborGateway`、三行中文 XML 注释与无私钥 `build-mbpkg.sh`。
   - `harbor-packager new` 新增 `--frontend-only`（生成 `backend: null` 纯前端包）与 `--with-sqlite`（自动引入 `MistyBerry.Sqlite 0.3.0` 与嵌入式迁移骨架）。
   - 新增 `harbor-packager schema <output-file>`（生成 Draft 2020-12 清单 JSON Schema 并落盘至 `docs/schemas/manifest.schema.json`）与 `harbor-packager check <project-dir>`（静态核验清单合法性、入口文件、锁文件存在性与常见违规项）。
 
@@ -80,8 +80,8 @@
 - **迁移顺序与回退策略**：
   1. 第一阶段：完成前后端 SDK 与 `MistyBerry.Packager` 升级，通过全部静态门禁与单元测试后运行 `bash scripts/sdk/export-sdk-artifacts.sh`，在保留 `.artifacts/sdk/` 既有历史归档包的前提下导出 `1.2.0` / `0.3.0` / `0.2.0` 新制品。
   2. 第二阶段：分批升级 22 项系统包与 8 款独立应用，刷新锁文件、递增中间版本号（`X.(Y+1).0`），执行无私钥 `stage/` 构建、`forge-sandbox-verify.sh` 离线校验与独立签名验签。
-  3. 回退方案：由于历史 SDK 制品与线协议完全向后兼容，单个应用升级异常时可独立回退至上一签名 `.hpkg` 版本与对应备份快照；生产部署严禁触碰 `/opt/harbor/ladder/` 独立运行目录。
+  3. 回退方案：由于历史 SDK 制品与线协议完全向后兼容，单个应用升级异常时可独立回退至上一签名 `.mbpkg` 版本与对应备份快照；生产部署严禁触碰 `/opt/harbor/ladder/` 独立运行目录。
 - **验证要求**：
   - C# 门禁：`csharp-xml-comments.sh`、`csharp-style.sh`、`aot-boundary.sh` 零违规，`dotnet test MistyBerry.slnx -c Release`（含 `AppSdkOverhaulTests`）全绿，`MistyBerry.Kernel` 与 `MistyBerry.Packager` `linux-x64` Native AOT 发布零警告。
   - 前端门禁：`pnpm typecheck`、`pnpm lint`（0 警告）、`pnpm test`、`pnpm check:ui-messages`、`pnpm build:shell` 与 `pnpm test:sdk` 全绿。
-  - 脚手架与软件包验收：`harbor-packager new` 四种模板组合（默认全栈、`--frontend-only`、`--with-sqlite`、`--headless --daemon`）、`harbor-packager schema`、`harbor-packager check` 及全量 30 款候选 `.hpkg` 的离线洁净室与验签校验全部通过。
+  - 脚手架与软件包验收：`harbor-packager new` 四种模板组合（默认全栈、`--frontend-only`、`--with-sqlite`、`--headless --daemon`）、`harbor-packager schema`、`harbor-packager check` 及全量 30 款候选 `.mbpkg` 的离线洁净室与验签校验全部通过。

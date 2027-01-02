@@ -30,16 +30,16 @@ mkdir -p native/system packages web
 echo '<!doctype html>' > web/index.html
 publisher=/tmp/native/system/local-publisher
 /packager keygen "$publisher-private.pem" "$publisher-public.pem"
-/packager pack /runtime packages/ai-runtime.hpkg "$publisher-private.pem" "$publisher-public.pem"
+/packager pack /runtime packages/ai-runtime.mbpkg "$publisher-private.pem" "$publisher-public.pem"
 for version in factory candidate; do
-  /packager pack "/$version" "$version.hpkg" "$publisher-private.pem" "$publisher-public.pem"
-  /packager verify "$version.hpkg" "$publisher-public.pem"
+  /packager pack "/$version" "$version.mbpkg" "$publisher-private.pem" "$publisher-public.pem"
+  /packager verify "$version.mbpkg" "$publisher-public.pem"
 done
 install_agent() {
   local version=$1 downgrade=$2
   {
-    printf '{"fileName":"harbor-agent.hpkg","contentBase64":"'
-    base64 -w0 "$version.hpkg"
+    printf '{"fileName":"harbor-agent.mbpkg","contentBase64":"'
+    base64 -w0 "$version.mbpkg"
     printf '","grantedCapabilities":%s,"autoInstallAptDependencies":false,"allowDowngrade":%s}' \
       "$(jq -c .capabilities "/$version/manifest.json")" "$downgrade"
   } > install.json

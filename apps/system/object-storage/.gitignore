@@ -1,5 +1,5 @@
 stage/
-*.hpkg
+*.mbpkg
 web/node_modules/
 web/dist/
 server/bin/

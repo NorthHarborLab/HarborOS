@@ -107,7 +107,7 @@ MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌�
 bash scripts/verify/csharp-xml-comments.sh --roots apps/harbor-agent/server
 bash scripts/verify/csharp-style.sh --roots apps/harbor-agent/server
 bash scripts/verify/aot-boundary.sh --roots apps/harbor-agent/server
-bash apps/harbor-agent/build-hpkg.sh
+bash apps/harbor-agent/build-mbpkg.sh
 node apps/harbor-agent/tests/smoke.mjs
 pnpm --dir apps/harbor-agent/web test
 ```

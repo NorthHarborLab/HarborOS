@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""为已独立验签的 .hpkg 生成软件中心 v1 静态索引。只读取发布元数据，不授予发布者信任。"""
+"""为已独立验签的 .mbpkg 生成软件中心 v1 静态索引。只读取发布元数据，不授予发布者信任。"""
 
 import argparse
 import hashlib
@@ -152,7 +152,7 @@ def package(path, icons_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="仅存放发布文件的仓库目录")
-    parser.add_argument("--name", default="Harbor", help="仓库名称")
+    parser.add_argument("--name", default="MistyBerry", help="仓库名称")
     parser.add_argument("--description", default="", help="仓库说明")
     parser.add_argument("--icons-dir", type=Path, help="受信任的 Shell 构建产物 store-icons 目录")
     parser.add_argument("--valid-days", type=int, default=30, help="索引有效天数，1 到 90 天")
@@ -169,7 +169,7 @@ def main():
     try:
         entries = []
         seen = set()
-        for current in sorted(p for p in root.iterdir() if p.name.endswith(".hpkg")):
+        for current in sorted(p for p in root.iterdir() if p.name.endswith(".mbpkg")):
             item = package(current, args.icons_dir)
             key = item["appId"], item["version"]
             if key in seen:

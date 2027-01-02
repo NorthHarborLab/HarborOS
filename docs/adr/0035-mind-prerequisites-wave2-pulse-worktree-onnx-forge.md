@@ -34,7 +34,7 @@
 6. **Autopoiesis 沙箱外签名与治理安装/回滚 (`Core/0022_forge_builds.sql`)**:
    - 新增 `governance_forge_builds` 表与 `/api/governance/forge/{verify,builds,builds/{id}/sign-and-install,builds/{id}/rollback}` 端点。
    - `forge-sandbox-verify.sh` 增加 `--stage-out <dir>` 导出未签名产物; 校验其不含 `signature.json` 后创建 `forge.install` 审批票据。
-   - 仅当审批票据为 `approved` 且管理员具备有效 Sudo 会话时, 才由内核进程在沙箱外读取 `LocalPublisherKeyStore` 调用 `HpkgArchiveBuilder.PackDirectory` 签名并通过 `HpkgPackageInstaller.InstallAsync` 安装; 回滚仅恢复旧版本已签名 `.hpkg` 或卸载首次安装应用。
+   - 仅当审批票据为 `approved` 且管理员具备有效 Sudo 会话时, 才由内核进程在沙箱外读取 `LocalPublisherKeyStore` 调用 `MbpkgArchiveBuilder.PackDirectory` 签名并通过 `MbpkgPackageInstaller.InstallAsync` 安装; 回滚仅恢复旧版本已签名 `.mbpkg` 或卸载首次安装应用。
 
 ## 影响与验证
 

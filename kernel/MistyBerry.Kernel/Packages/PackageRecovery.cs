@@ -6,7 +6,7 @@ namespace MistyBerry.Kernel.Packages;
 /// <summary>
 /// 对已激活的软件核验版本和配套数据, 只回退未被再次编辑的目标
 /// </summary>
-public sealed partial class HpkgPackageInstaller
+public sealed partial class MbpkgPackageInstaller
 {
     /// <summary>
     /// 依据与激活同事务提交的凭证对账, 不重新投递未知结果

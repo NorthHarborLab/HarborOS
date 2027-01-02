@@ -17,7 +17,7 @@ using Xunit;
 namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
-/// 验证微内核三源动态 IP 派生, HTTP 非安全上下文 Cookie 自适应, .hpkg 前后端物理分流与 HostAgent UDS 通信
+/// 验证微内核三源动态 IP 派生, HTTP 非安全上下文 Cookie 自适应, .mbpkg 前后端物理分流与 HostAgent UDS 通信
 /// </summary>
 public sealed class KernelOriginAndBridgeTests
 {
@@ -91,11 +91,11 @@ public sealed class KernelOriginAndBridgeTests
     }
 
     /// <summary>
-    /// 验证 .hpkg 签名打包与物理分流解包后 :82 仅提供前端静态资产且物理隔离后端可执行程序
+    /// 验证 .mbpkg 签名打包与物理分流解包后 :82 仅提供前端静态资产且物理隔离后端可执行程序
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
-    public async Task HpkgPhysicalSplitServesFrontendOn82AndIsolatesBackendBinary()
+    public async Task MbpkgPhysicalSplitServesFrontendOn82AndIsolatesBackendBinary()
     {
         var tempDir = CreateTempDirectory();
         try
@@ -128,13 +128,13 @@ public sealed class KernelOriginAndBridgeTests
                 "ELF-FAKE-NATIVE-AOT-BINARY");
 
             var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
-            using var hpkgStream = new MemoryStream();
-            HpkgArchiveBuilder.PackDirectory(srcDir, hpkgStream, privPem, pubPem);
-            hpkgStream.Position = 0;
+            using var mbpkgStream = new MemoryStream();
+            MbpkgArchiveBuilder.PackDirectory(srcDir, mbpkgStream, privPem, pubPem);
+            mbpkgStream.Position = 0;
 
             var dataDir = Path.Combine(tempDir, "kernel-data");
-            var verified = HpkgArchiveBuilder.VerifyAndExtractSplit(
-                hpkgStream,
+            var verified = MbpkgArchiveBuilder.VerifyAndExtractSplit(
+                mbpkgStream,
                 pubPem,
                 Path.Combine(dataDir, "public-packages", "harbor-apiman", "1.0.0"),
                 Path.Combine(dataDir, "private-apps", "harbor-apiman", "1.0.0"));

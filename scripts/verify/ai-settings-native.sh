@@ -26,11 +26,11 @@ mkdir -p native/system packages web
 echo '<!doctype html>' > web/index.html
 publisher=/tmp/native/system/local-publisher
 /packager keygen "$publisher-private.pem" "$publisher-public.pem"
-/packager pack /factory packages/ai-settings.hpkg "$publisher-private.pem" "$publisher-public.pem"
-/packager pack /candidate update.hpkg "$publisher-private.pem" "$publisher-public.pem"
+/packager pack /factory packages/ai-settings.mbpkg "$publisher-private.pem" "$publisher-public.pem"
+/packager pack /candidate update.mbpkg "$publisher-private.pem" "$publisher-public.pem"
 {
-  printf '{"fileName":"ai-settings.hpkg","contentBase64":"'
-  base64 -w0 update.hpkg
+  printf '{"fileName":"ai-settings.mbpkg","contentBase64":"'
+  base64 -w0 update.mbpkg
   printf '","grantedCapabilities":%s}' "$(jq -c .capabilities /candidate/manifest.json)"
 } > install.json
 export Harbor__DataDirectory=/tmp/native Harbor__SystemPackagesDirectory=/tmp/packages

@@ -888,7 +888,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 r => r.GetString(0));
             Assert.Equal(["ai_budget_policies", "mcp_capability_tickets", "os_event_log"], tables);
 
-            // 启动一个轻量测试脚本作为真实后端进程以获得有效实例令牌 (无需完整 .hpkg)
+            // 启动一个轻量测试脚本作为真实后端进程以获得有效实例令牌 (无需完整 .mbpkg)
             var appId = "sdk-e2e-app";
             var serverDir = Path.Combine(opts.PrivateAppsDirectory, appId, "1.0.0", "server", "linux-x64");
             Directory.CreateDirectory(serverDir);

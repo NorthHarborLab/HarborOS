@@ -45,7 +45,7 @@ internal sealed partial class CoreApi
         var policy = await Read(KernelJsonContext.Default.AiCandidatePolicy);
         var catalog = await CandidateHost.CandidateChannelsAsync(Ct);
         var approvals = policy.Online ?? [];
-        if (!AiCandidateRouter.Key(policy.AppId) || !HpkgPackageInstaller.ValidCatalogId(policy.AppId) ||
+        if (!AiCandidateRouter.Key(policy.AppId) || !MbpkgPackageInstaller.ValidCatalogId(policy.AppId) ||
             !AiCandidateRouter.Key(policy.Purpose) || policy.Capability is not ("decision" or "rerank") ||
             !long.TryParse(policy.AccountId, NumberStyles.None, CultureInfo.InvariantCulture, out var account) ||
             account <= 0 || account.ToString(CultureInfo.InvariantCulture) != policy.AccountId ||

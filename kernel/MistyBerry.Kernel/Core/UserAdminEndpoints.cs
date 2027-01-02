@@ -51,7 +51,7 @@ internal sealed partial class CoreApi
         var users = await db.QueryListAsync(ProfileSql + "ORDER BY a.id", row => MapAccount(row).Profile, cancellationToken: Ct);
         var locale = KernelLocalizer.Locale(context);
         var map = new Dictionary<string, AssignableAppOptionDto>(StringComparer.Ordinal);
-        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory))
+        if (!SystemPackageWhitelist.HasBundledSystemMbpkgs(options.SystemPackagesDirectory))
         {
             foreach (var sysItem in SystemPackageWhitelist.LegacyFallbackItems(locale))
             {
@@ -176,7 +176,7 @@ internal sealed partial class CoreApi
             .Where(i => !i.AlwaysAllowed)
             .Select(i => i.Id)
             .ToHashSet(StringComparer.Ordinal);
-        if (!SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory))
+        if (!SystemPackageWhitelist.HasBundledSystemMbpkgs(options.SystemPackagesDirectory))
         {
             foreach (var sysItem in SystemPackageWhitelist.LegacyFallbackItems("zh-CN"))
             {

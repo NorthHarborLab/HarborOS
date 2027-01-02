@@ -36,7 +36,7 @@
   1. **高频宿主机监控遥测**：统一调用 `client.hostMonitor.subscribe(...)` 消费 Shell 转发的 `event: monitor` 帧；切换频率或开关窗口时由 Shell 调用 `POST /api/desktop/events/subscription` 原位更新，不重连 SSE，亦不发起周期性 HTTP 快照轮询（仅在兼容旧内核缺少 `monitor` 能力头时自动降级）。
   2. **站内信与角标**：由 Shell 统一接收 `event: notification` 帧并更新收件箱与未读数，应用通过 SDK 通知订阅接口监听。
   3. **业务数据与小组件状态刷新**：订阅 `client.on("data-invalidated", ...)`（消费内核推送的 `data.changed` 与纯内存节流 `event: invalidate` 帧）：
-     - 独立 `.hpkg` 后端通过 `/api/apps/<appId>/...` 完成 2xx 写请求（`POST`/`PUT`/`PATCH`/`DELETE`）后，内核写代理自动按账号隔离并节流推送 `app.<appId>.changed`；小组件监听 `resource.startsWith("app.<appId>")` 即可按需同步，无需额外声明 `events.bus` 能力；
+     - 独立 `.mbpkg` 后端通过 `/api/apps/<appId>/...` 完成 2xx 写请求（`POST`/`PUT`/`PATCH`/`DELETE`）后，内核写代理自动按账号隔离并节流推送 `app.<appId>.changed`；小组件监听 `resource.startsWith("app.<appId>")` 即可按需同步，无需额外声明 `events.bus` 能力；
      - AI 调用与配额变动由内核按 2 秒合并窗口推送 `ai.usage`；其他跨应用持久化事件按 `KernelEventBus` 授权主题推送。
 - **可见性感知与卸载清理**：小组件与实时视图必须同时监听 `client.widgets.onVisibilityChange`（小组件场景）与 `document.visibilitychange`，在隐藏期间抑制自动刷新，恢复可见时按需同步一次；在 `onBeforeUnmount` 中释放全部事件监听与异步请求。
 

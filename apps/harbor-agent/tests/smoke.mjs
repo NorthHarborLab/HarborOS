@@ -1,4 +1,4 @@
-// Run after build-hpkg.sh. Keep the kernel, account data and Git fixture isolated.
+// Run after build-mbpkg.sh. Keep the kernel, account data and Git fixture isolated.
 import { verifyHarness } from "./harness.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";

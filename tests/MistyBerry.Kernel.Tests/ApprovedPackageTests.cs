@@ -45,8 +45,8 @@ public sealed partial class M3PackageRuntimeTests
                 }
                 """);
             var dir = Directory.CreateDirectory(Path.Combine(_tempDir, "package-repo"));
-            using var archive = File.Create(Path.Combine(dir.FullName, $"demo-{version}.hpkg"));
-            HpkgArchiveBuilder.PackDirectory(root.FullName, archive, key, pub);
+            using var archive = File.Create(Path.Combine(dir.FullName, $"demo-{version}.mbpkg"));
+            MbpkgArchiveBuilder.PackDirectory(root.FullName, archive, key, pub);
         }
         return db;
     }
@@ -75,7 +75,7 @@ public sealed partial class M3PackageRuntimeTests
     public async Task ApprovedPackageRejectsChangedInputsAndReconcilesCommittedInstallation()
     {
         var db = await StartApprovedPackageAsync();
-        const string input = """{"packageFileName":"demo-1.0.0.hpkg","grantedCapabilities":[]}""";
+        const string input = """{"packageFileName":"demo-1.0.0.mbpkg","grantedCapabilities":[]}""";
         var rejected = $"governance/packages/{Guid.NewGuid():N}/";
         await DecidePackageAsync(rejected, input, "reject");
         await SendJsonAsync(rejected + "apply", input, 409);
@@ -113,8 +113,8 @@ public sealed partial class M3PackageRuntimeTests
     public async Task ApprovedPackageRestoresUnchangedUpgradeOnly(string edit)
     {
         var db = await StartApprovedPackageAsync();
-        const string first = """{"packageFileName":"demo-1.0.0.hpkg","grantedCapabilities":["notifications.send"]}""";
-        const string next = """{"packageFileName":"demo-2.0.0.hpkg","grantedCapabilities":[]}""";
+        const string first = """{"packageFileName":"demo-1.0.0.mbpkg","grantedCapabilities":["notifications.send"]}""";
+        const string next = """{"packageFileName":"demo-2.0.0.mbpkg","grantedCapabilities":[]}""";
         var install = $"governance/packages/{Guid.NewGuid():N}/";
         await DecidePackageAsync(install, first);
         await SendJsonAsync(install + "apply", first);
@@ -167,8 +167,8 @@ public sealed partial class M3PackageRuntimeTests
     public async Task ApprovedPackageActivationFailureKeepsOldState(bool modified)
     {
         var db = await StartApprovedPackageAsync();
-        const string first = """{"packageFileName":"demo-1.0.0.hpkg","grantedCapabilities":["notifications.send"]}""";
-        const string next = """{"packageFileName":"demo-2.0.0.hpkg","grantedCapabilities":[]}""";
+        const string first = """{"packageFileName":"demo-1.0.0.mbpkg","grantedCapabilities":["notifications.send"]}""";
+        const string next = """{"packageFileName":"demo-2.0.0.mbpkg","grantedCapabilities":[]}""";
         var install = $"governance/packages/{Guid.NewGuid():N}/";
         await DecidePackageAsync(install, first);
         await SendJsonAsync(install + "apply", first);

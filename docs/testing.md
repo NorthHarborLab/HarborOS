@@ -409,7 +409,7 @@ python3 scripts/verify/mind-candidate.py "$HARBOR_MIND_FIXTURES/candidate-1.json
 ```bash
 export HARBOR_STAGE_PARENT="${HARBOR_STAGE_PARENT:-$(mktemp -d)}"
 for app in harbor-board harbor-photos harbor-mind harbor-agent system/local-files; do
-  bash "apps/$app/build-hpkg.sh" || exit 1
+  bash "apps/$app/build-mbpkg.sh" || exit 1
 done
 printf 'root:x:0:0:root:/root:/bin/false\nmindfixture:x:54999:54999:Fixture:/tmp:/bin/false\n' > "$HARBOR_STAGE_PARENT/passwd"
 printf 'mindrunner:x:%s:%s:Runner:/tmp:/bin/false\n' "$(id -u)" "$(id -g)" >> "$HARBOR_STAGE_PARENT/passwd"

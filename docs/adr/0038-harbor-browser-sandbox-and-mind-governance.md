@@ -4,7 +4,7 @@
 
 ## 背景和约束
 
-`MistyBerry Browser` (`apps/harbor-browser`) 需要以独立全栈 `.hpkg` 软件包形态提供人机同屏真实有头浏览器与面向主脑的受控网页自动化服务, 同时严格满足 `AGENT.md` 七项架构铁律:
+`MistyBerry Browser` (`apps/harbor-browser`) 需要以独立全栈 `.mbpkg` 软件包形态提供人机同屏真实有头浏览器与面向主脑的受控网页自动化服务, 同时严格满足 `AGENT.md` 七项架构铁律:
 
 1. **Ubuntu AppArmor `bwrap` 与 Chromium 内置沙箱双重内核锁死**:
    - 在开启 `kernel.apparmor_restrict_unprivileged_userns = 1` 的 Ubuntu 26.04 LTS 宿主机上, 非 setuid 的 `/usr/bin/bwrap` 依赖 `/etc/apparmor.d/bwrap-userns-restrict` 获取创建用户命名空间权限, 并强制把全部子进程栈式叠加到 `&bwrap//&unpriv_bwrap`。

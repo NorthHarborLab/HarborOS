@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://harboros.local/schemas/manifest.schema.json",
   "title": "MistyBerry Package Manifest",
-  "description": "Authoritative installation manifest contract (manifest.json) for MistyBerry .hpkg packages",
+  "description": "Authoritative installation manifest contract (manifest.json) for MistyBerry .mbpkg packages",
   "type": "object",
   "additionalProperties": false,
   "required": [

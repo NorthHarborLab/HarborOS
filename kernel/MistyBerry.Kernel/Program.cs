@@ -46,13 +46,14 @@ public static class Program
     /// <summary>
     /// 在不监听端口的情况下对已安装且权限未扩大的应用执行官方验签升级并刷新本地源缓存
     /// </summary>
-    /// <param name="packagePath">待安装的已签名 .hpkg 路径</param>
+    /// <param name="packagePath">待安装的已签名 .mbpkg 路径</param>
     /// <param name="args">原始启动参数</param>
     /// <returns>退出码 (0 成功, 2 参数或未安装, 3 存在新增能力需人工审批)</returns>
     private static async Task<int> RunMaintenanceUpgradeAsync(string packagePath, string[] args)
     {
         var fullPath = Path.GetFullPath(packagePath);
-        if (!File.Exists(fullPath) || File.ResolveLinkTarget(fullPath, false) is not null)
+        if (!MbpkgPackageInstaller.ValidPackageName(Path.GetFileName(fullPath)) ||
+            !File.Exists(fullPath) || File.ResolveLinkTarget(fullPath, false) is not null)
         {
             Console.Error.WriteLine($"Package archive not found or symlink rejected: {fullPath}");
             return 2;
@@ -61,7 +62,7 @@ public static class Program
         await using (var app = await KernelApplication.BuildInitializedAsync(args, bindKestrelPorts: false).ConfigureAwait(false))
         {
             var db = app.Services.GetRequiredService<SqliteDatabase>();
-            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var installer = app.Services.GetRequiredService<MbpkgPackageInstaller>();
             var audit = app.Services.GetRequiredService<RollingAuditStore>();
             var (exitCode, message) = await ExecuteMaintenanceUpgradeAsync(db, installer, audit, fullPath, CancellationToken.None).ConfigureAwait(false);
             if (exitCode == 0)
@@ -83,12 +84,12 @@ public static class Program
     /// <param name="db">核心数据库</param>
     /// <param name="installer">软件包安装器</param>
     /// <param name="audit">防篡改审计存储</param>
-    /// <param name="fullPath">已校验非符号链接的 .hpkg 绝对路径</param>
+    /// <param name="fullPath">已校验非符号链接的 .mbpkg 绝对路径</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>退出码与结果消息</returns>
     internal static async Task<(int ExitCode, string Message)> ExecuteMaintenanceUpgradeAsync(
         SqliteDatabase db,
-        HpkgPackageInstaller installer,
+        MbpkgPackageInstaller installer,
         RollingAuditStore audit,
         string fullPath,
         CancellationToken ct = default)
@@ -98,7 +99,7 @@ public static class Program
         string[] declaredCaps;
         await using (var inspectStream = File.OpenRead(fullPath))
         {
-            var (_, _, manifest) = HpkgPackageInstaller.ParseAndVerifyArchiveStructure(inspectStream);
+            var (_, _, manifest) = MbpkgPackageInstaller.ParseAndVerifyArchiveStructure(inspectStream);
             appId = manifest.Id;
             targetVersion = manifest.Version;
             declaredCaps = manifest.Capabilities.ToArray();

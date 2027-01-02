@@ -4,7 +4,7 @@ using MistyBerry.Kernel.Contracts;
 namespace MistyBerry.Kernel.Core;
 
 /// <summary>
-/// 维护受操作系统保护的系统 .hpkg 白名单, 桌面分类呈现元信息及无预置 .hpkg 时的最小回退目录
+/// 维护受操作系统保护的系统 .mbpkg 白名单, 桌面分类呈现元信息及无预置 .mbpkg 时的最小回退目录
 /// </summary>
 public static class SystemPackageWhitelist
 {
@@ -61,18 +61,18 @@ public static class SystemPackageWhitelist
         string.Equals(appId, "notification-center", StringComparison.Ordinal);
 
     /// <summary>
-    /// 检查系统软件包目录中是否存在至少一个预置 .hpkg 归档文件
+    /// 检查系统软件包目录中是否存在至少一个预置 .mbpkg 归档文件
     /// </summary>
     /// <param name="systemPackagesDirectory">系统软件包目录路径</param>
-    /// <returns>存在预置 .hpkg 归档时返回真</returns>
-    public static bool HasBundledSystemHpkgs(string? systemPackagesDirectory)
+    /// <returns>存在预置 .mbpkg 归档时返回真</returns>
+    public static bool HasBundledSystemMbpkgs(string? systemPackagesDirectory)
     {
         if (string.IsNullOrWhiteSpace(systemPackagesDirectory) || !Directory.Exists(systemPackagesDirectory))
         {
             return false;
         }
 
-        foreach (var path in Directory.EnumerateFiles(systemPackagesDirectory, "*.hpkg"))
+        foreach (var path in Directory.EnumerateFiles(systemPackagesDirectory, "*.mbpkg"))
         {
             if (File.ResolveLinkTarget(path, false) is null)
             {
@@ -307,7 +307,7 @@ public static class SystemPackageWhitelist
     }
 
     /// <summary>
-    /// 仅在系统软件包目录尚未包含预置 .hpkg 文件时提供最小回退目录以兼容离线单测
+    /// 仅在系统软件包目录尚未包含预置 .mbpkg 文件时提供最小回退目录以兼容离线单测
     /// </summary>
     /// <param name="locale">有效语言</param>
     /// <returns>最小回退系统应用目录</returns>

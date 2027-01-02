@@ -148,7 +148,7 @@ public sealed partial class AiCliStreamTurnTests
         {
             var services = app.Services;
             var supervisor = services.GetRequiredService<AppProcessSupervisor>();
-            var installer = services.GetRequiredService<HpkgPackageInstaller>();
+            var installer = services.GetRequiredService<MbpkgPackageInstaller>();
             using var archive = await AiRuntimeFixture.PackAsync(services);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
             var ct = deadline.Token;
@@ -166,7 +166,7 @@ public sealed partial class AiCliStreamTurnTests
 
             await Assert.ThrowsAsync<InvalidOperationException>(InvokeAsync);
             Assert.Equal(0, dispatched);
-            var unseeded = await Assert.ThrowsAsync<HpkgInstallException>(() => installer.InstallAsync(archive, [], false, 1, "test", ct));
+            var unseeded = await Assert.ThrowsAsync<MbpkgInstallException>(() => installer.InstallAsync(archive, [], false, 1, "test", ct));
             Assert.Equal("ai_runtime_seed_required", unseeded.ErrorCode);
             archive.Position = 0;
             await installer.InstallSystemSeedAsync(archive, ct);
@@ -197,13 +197,13 @@ public sealed partial class AiCliStreamTurnTests
             await Assert.ThrowsAsync<ArgumentException>(() => supervisor.InvokeRuntimeAsync(unknown, null, ct));
             var restarted = await supervisor.EnsureRunningAsync("ai-runtime", ct);
             Assert.NotEqual(before.Pid, restarted.Pid);
-            var missing = await Assert.ThrowsAsync<HpkgInstallException>(() => installer.RollbackSystemPackageAsync("ai-runtime", ct));
+            var missing = await Assert.ThrowsAsync<MbpkgInstallException>(() => installer.RollbackSystemPackageAsync("ai-runtime", ct));
             Assert.Equal("ai_runtime_seed_required", missing.ErrorCode);
             Assert.Equal(restarted.Pid, (await supervisor.EnsureRunningAsync("ai-runtime", ct)).Pid);
 
             var factory = Directory.CreateDirectory(Path.Combine(_tempDir, "empty"));
             archive.Position = 0;
-            await using (var bundle = File.Create(Path.Combine(factory.FullName, "ai-runtime.hpkg")))
+            await using (var bundle = File.Create(Path.Combine(factory.FullName, "ai-runtime.mbpkg")))
             {
                 await archive.CopyToAsync(bundle, ct);
             }

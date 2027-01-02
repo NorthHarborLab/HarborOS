@@ -663,7 +663,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         Assert.Contains("createTranslator", fullAppVue, StringComparison.Ordinal);
         Assert.DoesNotContain("<h1", fullAppVue, StringComparison.OrdinalIgnoreCase);
 
-        var fullBuildSh = await File.ReadAllTextAsync(Path.Combine(fullDir, "build-hpkg.sh"));
+        var fullBuildSh = await File.ReadAllTextAsync(Path.Combine(fullDir, "build-mbpkg.sh"));
         Assert.Contains("--locked-mode", fullBuildSh, StringComparison.Ordinal);
         Assert.Contains("--frozen-lockfile", fullBuildSh, StringComparison.Ordinal);
         Assert.DoesNotContain("private.pem", fullBuildSh, StringComparison.Ordinal);

@@ -178,7 +178,7 @@ internal sealed class DefaultForgeSandboxRunner(KernelOptions options) : IForgeS
 }
 
 /// <summary>
-/// 在沙箱外部内核进程中将已验证的未签名候选目录打包并签名成标准 .hpkg 归档
+/// 在沙箱外部内核进程中将已验证的未签名候选目录打包并签名成标准 .mbpkg 归档
 /// </summary>
 internal static class ForgePackageSigner
 {
@@ -186,7 +186,7 @@ internal static class ForgePackageSigner
     /// 打包 manifest.json 及 web/server 声明文件并写入 ECDSA P-256 签名文件
     /// </summary>
     /// <param name="stagedDirectory">无网沙箱导出的未签名产物目录</param>
-    /// <param name="outputPackagePath">目标签名 .hpkg 文件路径</param>
+    /// <param name="outputPackagePath">目标签名 .mbpkg 文件路径</param>
     /// <param name="privateKeyPem">沙箱外发布者私钥 PEM</param>
     /// <param name="publicKeyPem">配套发布者公钥 PEM</param>
     /// <returns>归档文件 SHA-256 小写十六进制摘要与清单对象</returns>
@@ -232,7 +232,7 @@ internal static class ForgePackageSigner
             digests.Add(new HarborPackageFileDigest(entryPath, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes))));
         }
 
-        var canonical = HpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
+        var canonical = MbpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
         var signature = PackageSigner.SignDetached(canonical, privateKeyPem);
         if (!PackageSigner.VerifyDetached(canonical, signature, publicKeyPem))
         {
@@ -401,7 +401,7 @@ internal sealed partial class CoreApi
             {
                 result = api.Error();
             }
-            catch (HpkgInstallException ex)
+            catch (MbpkgInstallException ex)
             {
                 result = Results.Json(
                     new KernelErrorResponse(ex.ErrorCode, ex.Message),
@@ -656,15 +656,15 @@ internal sealed partial class CoreApi
 
         var keyStore = context.RequestServices.GetRequiredService<LocalPublisherKeyStore>();
         var privateKeyPem = await File.ReadAllTextAsync(keyStore.PrivateKeyPath, Ct).ConfigureAwait(false);
-        var packagePath = Path.Combine(options.PackagesCatalogDirectory, $"{row.AppId}-{row.Version}.hpkg");
+        var packagePath = Path.Combine(options.PackagesCatalogDirectory, $"{ArchivePackageId(row.AppId)}-{row.Version}.mbpkg");
         if (File.Exists(packagePath))
         {
-            packagePath = Path.Combine(Path.GetFullPath(options.DataDirectory), "forge-builds", $"{row.AppId}-{row.Version}-{buildId}.hpkg");
+            packagePath = Path.Combine(Path.GetFullPath(options.DataDirectory), "forge-builds", $"{ArchivePackageId(row.AppId)}-{row.Version}-{buildId}.mbpkg");
         }
 
         var (packageSha, manifest) = ForgePackageSigner.PackAndSign(row.StagedDir, packagePath, privateKeyPem, keyStore.PublicKeyPem);
         var grantedCaps = request.GrantedCapabilities ?? manifest.Capabilities.ToArray();
-        var installer = context.RequestServices.GetRequiredService<HpkgPackageInstaller>();
+        var installer = context.RequestServices.GetRequiredService<MbpkgPackageInstaller>();
         var actorId = SnowflakeId.Parse(User.Profile.Id);
         await using (var pkgStream = File.OpenRead(packagePath))
         {
@@ -759,11 +759,11 @@ internal sealed partial class CoreApi
                 statusCode: 409);
         }
 
-        var installer = context.RequestServices.GetRequiredService<HpkgPackageInstaller>();
+        var installer = context.RequestServices.GetRequiredService<MbpkgPackageInstaller>();
         var actorId = SnowflakeId.Parse(User.Profile.Id);
         if (!string.IsNullOrWhiteSpace(row.PreviousVersion))
         {
-            var prevPkg = Path.Combine(options.PackagesCatalogDirectory, $"{row.AppId}-{row.PreviousVersion}.hpkg");
+            var prevPkg = Path.Combine(options.PackagesCatalogDirectory, $"{ArchivePackageId(row.AppId)}-{row.PreviousVersion}.mbpkg");
             if (!File.Exists(prevPkg))
             {
                 return Results.Json(
@@ -815,4 +815,13 @@ internal sealed partial class CoreApi
                 nowMs),
             KernelJsonContext.Default.ForgeBuildDto);
     }
+
+    /// <summary>
+    /// 将旧品牌的应用标识转成雾莓发行文件名, 不改变清单应用标识
+    /// </summary>
+    /// <param name="appId">已经验证的应用标识</param>
+    /// <returns>归档文件名前缀</returns>
+    private static string ArchivePackageId(string appId) =>
+        appId.StartsWith("harbor-", StringComparison.Ordinal) ? "mistyberry-" + appId["harbor-".Length..] : appId;
+
 }

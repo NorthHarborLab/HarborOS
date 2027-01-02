@@ -116,13 +116,13 @@ public sealed partial class DesktopOverhaulApiTests
         }
 
         using var stream = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(stage, stream, priv, pub);
+        MbpkgArchiveBuilder.PackDirectory(stage, stream, priv, pub);
         var archive = stream.ToArray();
         var entry = new JsonObject
         {
             ["appId"] = "index-demo", ["name"] = "索引示例", ["description"] = "仓库安装", ["version"] = "1.2.3",
             ["publisherKeyId"] = PackageSigner.ComputeKeyId(pub), ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(archive)),
-            ["sizeBytes"] = archive.Length, ["downloadUrl"] = "pool/demo.hpkg", ["iconUrl"] = "icons/demo.svg",
+            ["sizeBytes"] = archive.Length, ["downloadUrl"] = "pool/demo.mbpkg", ["iconUrl"] = "icons/demo.svg",
             ["signatureVerified"] = true
         };
         return (new JsonObject { ["schemaVersion"] = 1, ["name"] = "Test", ["packages"] = new JsonArray(entry) }, archive);
@@ -139,26 +139,26 @@ public sealed partial class DesktopOverhaulApiTests
         var (metadata, archive) = await CreateRepositoryAsync();
         var key = metadata["packages"]![0]!["publisherKeyId"]!.GetValue<string>();
         var root = Directory.CreateDirectory(Path.Combine(_directory, "package-repo")).FullName;
-        foreach (var file in new[] { "z.hpkg", "a.hpkg", "bad.hpkg" })
+        foreach (var file in new[] { "z.mbpkg", "a.mbpkg", "bad.mbpkg" })
         {
             await File.WriteAllBytesAsync(Path.Combine(root, file), archive);
         }
 
-        using (var edited = ZipFile.Open(Path.Combine(root, "bad.hpkg"), ZipArchiveMode.Update))
+        using (var edited = ZipFile.Open(Path.Combine(root, "bad.mbpkg"), ZipArchiveMode.Update))
         {
             var entry = edited.GetEntry("web/index.html")!;
             using var content = entry.Open();
             content.WriteByte((byte)'!');
         }
 
-        var installer = _app!.Services.GetRequiredService<HpkgPackageInstaller>();
+        var installer = _app!.Services.GetRequiredService<MbpkgPackageInstaller>();
         var scans = await Task.WhenAll(Enumerable.Range(0, 6)
             .Select(_ => installer.ScanCatalogPackagesAsync(null, null, default)));
         foreach (var scan in scans)
         {
             Assert.Same(scans[0].Index, scan.Index);
-            Assert.Equal(["a.hpkg", "z.hpkg"], scan.Index.Packages.Select(item => item.FileName));
-            Assert.True(scan.Trusted.SetEquals(["a.hpkg", "z.hpkg"]));
+            Assert.Equal(["a.mbpkg", "z.mbpkg"], scan.Index.Packages.Select(item => item.FileName));
+            Assert.True(scan.Trusted.SetEquals(["a.mbpkg", "z.mbpkg"]));
         }
 
         var (other, _) = PackageSigner.GenerateKeyPair();
@@ -173,8 +173,8 @@ public sealed partial class DesktopOverhaulApiTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             installer.ScanCatalogPackagesAsync(null, null, cancelled.Token, force: true));
         Assert.Same(forced.Index, (await installer.ScanCatalogPackagesAsync(null, null, default)).Index);
-        File.Delete(Path.Combine(root, "a.hpkg"));
-        Assert.Equal("z.hpkg", Assert.Single((await installer.ScanCatalogPackagesAsync(null, null, default)).Index.Packages).FileName);
+        File.Delete(Path.Combine(root, "a.mbpkg"));
+        Assert.Equal("z.mbpkg", Assert.Single((await installer.ScanCatalogPackagesAsync(null, null, default)).Index.Packages).FileName);
     }
 
     /// <summary>
@@ -202,7 +202,7 @@ public sealed partial class DesktopOverhaulApiTests
     {
         ["sourceId"] = source, ["appId"] = "index-demo", ["version"] = "1.2.3",
         ["sha256"] = entry["sha256"]!.GetValue<string>(), ["publisherKeyId"] = entry["publisherKeyId"]!.GetValue<string>(),
-        ["grantedCapabilities"] = new JsonArray(), ["downloadUrl"] = "https://ignored.example/demo.hpkg"
+        ["grantedCapabilities"] = new JsonArray(), ["downloadUrl"] = "https://ignored.example/demo.mbpkg"
     }.ToJsonString();
 
     /// <summary>
@@ -225,7 +225,7 @@ public sealed partial class DesktopOverhaulApiTests
         Assert.Single(upstream.Requests);
         Assert.Equal("索引示例", card.GetProperty("name").GetString());
         Assert.Equal("仓库安装", card.GetProperty("description").GetString());
-        Assert.Equal(root + "pool/demo.hpkg", card.GetProperty("downloadUrl").GetString());
+        Assert.Equal(root + "pool/demo.mbpkg", card.GetProperty("downloadUrl").GetString());
         Assert.True(card.GetProperty("signatureTrusted").GetBoolean());
         Assert.False(card.GetProperty("signatureVerified").GetBoolean());
         var icon = card.GetProperty("iconUrl").GetString()!;
@@ -244,7 +244,7 @@ public sealed partial class DesktopOverhaulApiTests
         foreach (var key in new[] { "downloadUrl", "iconUrl" })
         {
             var bad = index.DeepClone();
-            bad["packages"]![0]![key] = key == "downloadUrl" ? "//other.example/demo.hpkg" : "http://repo.example/demo.svg";
+            bad["packages"]![0]![key] = key == "downloadUrl" ? "//other.example/demo.mbpkg" : "http://repo.example/demo.svg";
             upstream.Files[root + "index.json"] = Encoding.UTF8.GetBytes(bad.ToJsonString());
             await SendJsonAsync($"system/apps/sources/{id}/refresh", "{}", 502);
         }
@@ -254,9 +254,9 @@ public sealed partial class DesktopOverhaulApiTests
         var selection = InstallSelection(id, item);
         var changed = archive.ToArray();
         changed[^1] ^= 1;
-        upstream.Files[root + "pool/demo.hpkg"] = changed;
+        upstream.Files[root + "pool/demo.mbpkg"] = changed;
         await SendJsonAsync("system/apps/install-source", selection, 400);
-        upstream.Files[root + "pool/demo.hpkg"] = archive;
+        upstream.Files[root + "pool/demo.mbpkg"] = archive;
         var altered = index.DeepClone();
         altered["packages"]![0]!["capabilities"] = new JsonArray("tasks.write");
         upstream.Files[root + "index.json"] = Encoding.UTF8.GetBytes(altered.ToJsonString());
@@ -283,18 +283,18 @@ public sealed partial class DesktopOverhaulApiTests
         var dir = Path.Combine(_directory, "published");
         Directory.CreateDirectory(Path.Combine(dir, "pool"));
         Directory.CreateDirectory(Path.Combine(dir, "icons"));
-        await File.WriteAllBytesAsync(Path.Combine(dir, "hidden.hpkg"), archive);
-        await File.WriteAllBytesAsync(Path.Combine(dir, "pool", "demo.hpkg"), archive);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "hidden.mbpkg"), archive);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "pool", "demo.mbpkg"), archive);
         await File.WriteAllTextAsync(Path.Combine(dir, "icons", "demo.svg"), DemoSvg);
         var file = Path.Combine(dir, "index.json");
         await File.WriteAllTextAsync(file, index.ToJsonString());
         var id = await RegisterSourceAsync(dir, "local");
         var cards = (await SendJsonAsync("system/apps/overview")).GetProperty("catalog");
-        Assert.Equal("pool/demo.hpkg", Assert.Single(cards.EnumerateArray()).GetProperty("downloadUrl").GetString());
+        Assert.Equal("pool/demo.mbpkg", Assert.Single(cards.EnumerateArray()).GetProperty("downloadUrl").GetString());
         var icon = cards[0].GetProperty("iconUrl").GetString()!;
         Assert.Equal(DemoSvg, await _client!.GetStringAsync(icon));
         Directory.CreateSymbolicLink(Path.Combine(dir, "alias"), Path.Combine(dir, "pool"));
-        foreach (var url in new[] { "%2e%2e/hidden.hpkg", "/absolute.hpkg", "alias/demo.hpkg", "a%2fhidden.hpkg" })
+        foreach (var url in new[] { "%2e%2e/hidden.mbpkg", "/absolute.mbpkg", "alias/demo.mbpkg", "a%2fhidden.mbpkg" })
         {
             var bad = index.DeepClone();
             bad["packages"]![0]!["downloadUrl"] = url;
@@ -377,7 +377,7 @@ public sealed partial class DesktopOverhaulApiTests
         await StartAsync(upstream);
         var (index, archive) = await CreateRepositoryAsync(true);
         const string root = "https://resume.example/";
-        const string package = root + "pool/demo.hpkg";
+        const string package = root + "pool/demo.mbpkg";
         upstream.Files[root + "index.json"] = Encoding.UTF8.GetBytes(index.ToJsonString());
         upstream.Files[package] = archive;
         var id = await RegisterSourceAsync(root + "index.json", "http");

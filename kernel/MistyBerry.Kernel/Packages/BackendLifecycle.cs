@@ -210,7 +210,7 @@ public sealed partial class AppProcessSupervisor
         {
             if (appId == RuntimeId && (runtimeCalls > 0 || paused.ContainsKey(appId)))
             {
-                throw new HpkgInstallException(409, "ai_runtime_busy", "AI runtime is processing requests");
+                throw new MbpkgInstallException(409, "ai_runtime_busy", "AI runtime is processing requests");
             }
             paused[appId] = 1;
         }

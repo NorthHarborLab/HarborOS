@@ -13,7 +13,7 @@
 
 | 位置 | 约束 |
 | --- | --- |
-| `/opt/harbor/os/` | 同一发布集的 `harbor-kernel`、`harbor-mcp-bridge`、`libe_sqlite3.so`、`wwwroot/` 与已签名 `system-packages/*.hpkg` |
+| `/opt/harbor/os/` | 同一发布集的 `harbor-kernel`、`harbor-mcp-bridge`、`libe_sqlite3.so`、`wwwroot/` 与已签名 `system-packages/*.mbpkg` |
 | `/opt/harbor/host-agent/` | 受控的 `harbor-host-agent` 原生程序 |
 | `/opt/harbor/ladder/` | **独立运行目录，任何安装、更新、清理、回退均严禁删除或覆盖** |
 | `/var/lib/harbor-os/` | 持久化库、私有应用、数据和本地发布者材料，禁止随程序目录替换 |
@@ -53,9 +53,9 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 
 ## 已有主机手动激活 AI Runtime
 
-首次迁移时，若要求用户自行安装，把已验证的基线置于 `/opt/harbor/os/system-packages/manual/ai-runtime.hpkg`，由 root 管理。保留其余系统包。将同一发布者签署的候选放入内置仓库，等待内核切换成功再由管理员从软件中心安装。此间依赖 Runtime 的调用不可用。先确认 `ai-runtime` 作为系统包运行，再更新 MistyBerry Agent。请勿手动编辑仓库索引、授权表或数据库。后续兼容的协议更新只需安装较新版本的 Runtime。
+首次迁移时，若要求用户自行安装，把已验证的基线置于 `/opt/harbor/os/system-packages/manual/ai-runtime.mbpkg`，由 root 管理。保留其余系统包。将同一发布者签署的候选放入内置仓库，等待内核切换成功再由管理员从软件中心安装。此间依赖 Runtime 的调用不可用。先确认 `ai-runtime` 作为系统包运行，再更新 MistyBerry Agent。请勿手动编辑仓库索引、授权表或数据库。后续兼容的协议更新只需安装较新版本的 Runtime。
 
-[本机切换脚本](../scripts/dev/switch-local-ai-kernel.sh)仅适用于已有的 hope 用户和指定目录布局。由发布负责人在独立、受保护的目录准备脚本副本 `switch-kernel.sh`、`harbor-kernel`、`ai-runtime.hpkg` 和依据可信制品生成的 `release.sha256`。校验清单应绑定这三个文件及本机旧内核、SQLite 动态库。先使用 `--check`，在维护窗口核实备份空间和回退条件。切换时暂停内核，保存并比对数据归档和旧程序。服务就绪失败时恢复旧程序，保留数据恢复点。此脚本不替代常规整机备份、证书管理和不可逆迁移的独立恢复演练。
+[本机切换脚本](../scripts/dev/switch-local-ai-kernel.sh)仅适用于已有的 hope 用户和指定目录布局。由发布负责人在独立、受保护的目录准备脚本副本 `switch-kernel.sh`、`harbor-kernel`、`ai-runtime.mbpkg` 和依据可信制品生成的 `release.sha256`。校验清单应绑定这三个文件及本机旧内核、SQLite 动态库。先使用 `--check`，在维护窗口核实备份空间和回退条件。切换时暂停内核，保存并比对数据归档和旧程序。服务就绪失败时恢复旧程序，保留数据恢复点。此脚本不替代常规整机备份、证书管理和不可逆迁移的独立恢复演练。
 
 ## 第六阶段引擎升级
 
@@ -83,7 +83,7 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 3. **手动升级应用。** 将验签后的包放入本地源，刷新软件中心。建议先更新 MistyBerry AI Runtime，再更新 AI 配置。保留 `ai.settings/read`、`ai.settings/edit` 与已有模型授权，核准新增的 `audit.write`。同一管理库版本下，两个软件包可以分别更新。
 4. **检查首次同步。** 使用与后端 Linux 身份相同的非 root 管理员打开「AI 配置 → 跨平台同步」。检查原有托管项和撤回列表，确认要保留的项目均在清单内，再按[使用说明](../apps/system/ai-settings/web/README.md#首次同步)确认写入。只检查升级结果时可停在预览页面。
 
-**使用本机维护脚本时**，仅限 `hope` 服务账号及脚本中的默认目录布局。将验签后的 `ai-settings-1.2.0.hpkg` 放在内置仓库的 `pending-ai-settings-1.2.0/` 子目录。发布负责人在受保护的发布目录准备候选 `harbor-kernel` 和[脚本](../scripts/dev/switch-ai-settings-kernel.sh)副本 `switch-kernel.sh`。`baseline.sha256` 记录原内核的绝对路径及摘要，`release.sha256` 记录候选程序、脚本、基线文件及待启用归档的摘要。根据可信构建记录核对所有文件，确认备份空间足够后，在该发布目录执行预检。
+**使用本机维护脚本时**，仅限 `hope` 服务账号及脚本中的默认目录布局。将验签后的 `ai-settings-1.2.0.mbpkg` 放在内置仓库的 `pending-ai-settings-1.2.0/` 子目录。发布负责人在受保护的发布目录准备候选 `harbor-kernel` 和[脚本](../scripts/dev/switch-ai-settings-kernel.sh)副本 `switch-kernel.sh`。`baseline.sha256` 记录原内核的绝对路径及摘要，`release.sha256` 记录候选程序、脚本、基线文件及待启用归档的摘要。根据可信构建记录核对所有文件，确认备份空间足够后，在该发布目录执行预检。
 
 ```bash
 bash switch-kernel.sh --check
@@ -218,7 +218,7 @@ bash switch-kernel.sh --check
 - 端侧通用中文文本向量模型通过 `bash scripts/inference/prepare-bge-small-zh.sh /var/lib/harbor-os/models/bge-small-zh-v1.5` 外置装配（MIT 许可 `Xenova/bge-small-zh-v1.5`，固定提交与 SHA-256 校验，零 Python 依赖）；**严禁将模型权重纳入 Git 仓库**。
 - `harbor-agent 1.5.0` 上架至 `/var/lib/harbor-os/package-repo/` 后刷新 `index.json`，保持已安装的 `harbor-photos 0.8.0` / `harbor-agent 1.1.0` 与现有授权不变。
 - 非 root 内核服务通过 `AppProcessSupervisor` 启动声明了配额的常驻后端时，会为 `systemd-run --user --scope` 临时提供用户总线地址并在子进程入口立即剥离；无活跃用户会话时自动降级为 `nice -n 10` 软限额。
-- 停机维护窗口中如需升级权限未扩大的已安装应用，可先停止 `harbor-kernel.service`，再以内核账号运行 `harbor-kernel --upgrade-installed-package <已签名.hpkg>`（请求新增能力时返回退出码 `3` 并拒绝自动授权，必须改由软件中心人工逐项审批），完成后重启服务。
+- 停机维护窗口中如需升级权限未扩大的已安装应用，可先停止 `harbor-kernel.service`，再以内核账号运行 `harbor-kernel --upgrade-installed-package <已签名.mbpkg>`（请求新增能力时返回退出码 `3` 并拒绝自动授权，必须改由软件中心人工逐项审批），完成后重启服务。
 
 ## 回退与灾难恢复
 

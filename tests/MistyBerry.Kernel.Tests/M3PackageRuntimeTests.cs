@@ -15,7 +15,7 @@ using Xunit;
 namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
-/// 验证 M3 .hpkg 签名校验安装, :82 静态沙箱隔离, 双 UDS 按需冷启动唤醒, 系统能力网关动态授权与卸载闭环
+/// 验证 M3 .mbpkg 签名校验安装, :82 静态沙箱隔离, 双 UDS 按需冷启动唤醒, 系统能力网关动态授权与卸载闭环
 /// </summary>
 public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
 {
@@ -99,11 +99,11 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         await StartKernelAsync();
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         var (pub, priv) = PackageSigner.GenerateKeyPair();
-        var archive = Convert.ToBase64String(BuildPythonUdsFullStackHpkg(priv, pub));
+        var archive = Convert.ToBase64String(BuildPythonUdsFullStackMbpkg(priv, pub));
         await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
             new TrustPublisherInput("Shutdown Test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
         await SendJsonAsync("system/apps/install",
-            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{archive}}","grantedCapabilities":["notifications.send"]}""", 201);
+            $$"""{"fileName":"hello-uds-1.0.0.mbpkg","contentBase64":"{{archive}}","grantedCapabilities":["notifications.send"]}""", 201);
         var supervisor = _app!.Services.GetRequiredService<AppProcessSupervisor>();
         var session = await supervisor.EnsureRunningAsync("hello-uds");
         using var child = System.Diagnostics.Process.GetProcessById(session.Pid);
@@ -119,11 +119,11 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 验证未信任签名拦截, 信任发布者后安装全栈 .hpkg, 按需唤醒 UDS 后端, 借用 kernel-sdk.sock 能力与动态撤权/授权及干净卸载
+    /// 验证未信任签名拦截, 信任发布者后安装全栈 .mbpkg, 按需唤醒 UDS 后端, 借用 kernel-sdk.sock 能力与动态撤权/授权及干净卸载
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
-    public async Task FullStackHpkgInstallOnDemandWakeDualUdsCapabilitiesAndUninstallWorkEndToEnd()
+    public async Task FullStackMbpkgInstallOnDemandWakeDualUdsCapabilitiesAndUninstallWorkEndToEnd()
     {
         await StartKernelAsync();
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
@@ -134,14 +134,17 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             201);
 
         var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
-        var hpkgBytes = BuildPythonUdsFullStackHpkg(privPem, pubPem);
-        var base64Hpkg = Convert.ToBase64String(hpkgBytes);
+        var mbpkgBytes = BuildPythonUdsFullStackMbpkg(privPem, pubPem);
+        var base64Mbpkg = Convert.ToBase64String(mbpkgBytes);
+        await SendJsonAsync("system/apps/install",
+            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{base64Mbpkg}}","grantedCapabilities":["notifications.send"]}""", 400);
+
 
         var untrusted = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{base64Hpkg}}","grantedCapabilities":["notifications.send"]}""",
+            $$"""{"fileName":"hello-uds-1.0.0.mbpkg","contentBase64":"{{base64Mbpkg}}","grantedCapabilities":["notifications.send"]}""",
             403);
-        Assert.Equal("hpkg_untrusted_publisher", untrusted.GetProperty("code").GetString());
+        Assert.Equal("mbpkg_untrusted_publisher", untrusted.GetProperty("code").GetString());
 
         var trustedPub = await SendJsonAsync(
             "system/apps/publishers",
@@ -153,7 +156,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
 
         var installed = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{base64Hpkg}}","grantedCapabilities":["notifications.send"]}""",
+            $$"""{"fileName":"hello-uds-1.0.0.mbpkg","contentBase64":"{{base64Mbpkg}}","grantedCapabilities":["notifications.send"]}""",
             201);
         Assert.Equal("hello-uds", installed.GetProperty("appId").GetString());
         Assert.Equal("stopped", installed.GetProperty("runtimeState").GetString());
@@ -307,11 +310,11 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     public async Task SignedDaemonWithoutWebIsManagedButHidden()
     {
         var (pub, key) = PackageSigner.GenerateKeyPair();
-        BuildPythonUdsFullStackHpkg(key, pub);
+        BuildPythonUdsFullStackMbpkg(key, pub);
         var root = Path.Combine(_tempDir, "pkg-src");
         Directory.Delete(Path.Combine(root, "web"), true);
         using var archive = new MemoryStream();
-        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.PackDirectory(root, archive, key, pub));
+        Assert.Throws<InvalidOperationException>(() => MbpkgArchiveBuilder.PackDirectory(root, archive, key, pub));
         var manifest = Path.Combine(root, "manifest.json");
         var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
         node.Remove("webEntry");
@@ -325,18 +328,18 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         };
         File.WriteAllText(manifest, node.ToJsonString());
         archive.SetLength(0);
-        HpkgArchiveBuilder.PackDirectory(root, archive, key, pub);
+        MbpkgArchiveBuilder.PackDirectory(root, archive, key, pub);
         archive.Position = 0;
-        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.VerifyAndExtractSplit(
+        Assert.Throws<InvalidOperationException>(() => MbpkgArchiveBuilder.VerifyAndExtractSplit(
             archive, PackageSigner.GenerateKeyPair().Item1, Path.Combine(root, "public"), Path.Combine(root, "private")));
         archive.Position = 0;
-        HpkgArchiveBuilder.VerifyAndExtractSplit(archive, pub, Path.Combine(_tempDir, "public"), Path.Combine(_tempDir, "private"));
+        MbpkgArchiveBuilder.VerifyAndExtractSplit(archive, pub, Path.Combine(_tempDir, "public"), Path.Combine(_tempDir, "private"));
         node["version"] = "1.1.0";
         File.WriteAllText(manifest, node.ToJsonString());
         using var update = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(root, update, key, pub);
+        MbpkgArchiveBuilder.PackDirectory(root, update, key, pub);
         File.Delete(Path.Combine(root, "server", "linux-x64", "hello-server"));
-        Assert.Throws<InvalidOperationException>(() => HpkgArchiveBuilder.PackDirectory(root, Stream.Null, key, pub));
+        Assert.Throws<InvalidOperationException>(() => MbpkgArchiveBuilder.PackDirectory(root, Stream.Null, key, pub));
 
         await StartKernelAsync();
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
@@ -344,7 +347,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             new MistyBerry.Kernel.Contracts.TrustPublisherInput("Lab", pub),
             MistyBerry.Kernel.Contracts.KernelJsonContext.Default.TrustPublisherInput), 201);
         await SendJsonAsync("system/apps/install",
-            $$"""{"fileName":"hello-uds-1.0.0.hpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["notifications.send"]}""", 201);
+            $$"""{"fileName":"hello-uds-1.0.0.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["notifications.send"]}""", 201);
         var catalog = await SendJsonAsync("desktop/catalog");
         Assert.DoesNotContain(catalog.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetString() == "hello-uds");
         await StartKernelAsync(restart: true);
@@ -354,17 +357,17 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         Assert.Equal("admin", (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("caller").GetString());
         foreach (var (version, source) in new[] { ("1.1.0", update), ("1.0.0", archive) })
         {
-            var request = new InstallHpkgUploadInput($"hello-uds-{version}.hpkg",
+            var request = new InstallMbpkgUploadInput($"hello-uds-{version}.mbpkg",
                 Convert.ToBase64String(source.ToArray()), ["notifications.send"]);
             if (version == "1.0.0")
             {
                 await SendJsonAsync("system/apps/install", JsonSerializer.Serialize(
-                    request, KernelJsonContext.Default.InstallHpkgUploadInput), 409);
+                    request, KernelJsonContext.Default.InstallMbpkgUploadInput), 409);
                 request = request with { AllowDowngrade = true };
             }
 
             await SendJsonAsync("system/apps/install", JsonSerializer.Serialize(
-                request, KernelJsonContext.Default.InstallHpkgUploadInput), 201);
+                request, KernelJsonContext.Default.InstallMbpkgUploadInput), 201);
             var context = (await SendJsonAsync("apps/hello-uds/echo")).GetProperty("sdkContext");
             Assert.Equal(version, context.GetProperty("version").GetString());
         }
@@ -385,11 +388,11 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 验证 Debian 版本比较器与 .hpkg 安装前的宿主机 APT 包及版本核验, 未满足拦截以及自动触发 APT 补齐并记录运维日志
+    /// 验证 Debian 版本比较器与 .mbpkg 安装前的宿主机 APT 包及版本核验, 未满足拦截以及自动触发 APT 补齐并记录运维日志
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
-    public async Task HpkgAptDependencyAndVersionCheckAutoInstallsMissingPackagesDuringSetup()
+    public async Task MbpkgAptDependencyAndVersionCheckAutoInstallsMissingPackagesDuringSetup()
     {
         Assert.True(HostAptDependencyProbe.CompareDebianVersionPure("1:2.0.0-1", "9.9.9-1") > 0);
         Assert.True(HostAptDependencyProbe.CompareDebianVersionPure("2.40~rc1-1", "2.40-1") < 0);
@@ -403,7 +406,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         var privPem = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
         var pubPem = localPub.PublicKeyPem;
 
-        var hpkgBytes = BuildStaticHpkgWithAptDeps(
+        var mbpkgBytes = BuildStaticMbpkgWithAptDeps(
             privPem,
             pubPem,
             """
@@ -412,7 +415,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
               { "package": "ripgrep", "minVersion": "14.1" }
             ]
             """);
-        var base64 = Convert.ToBase64String(hpkgBytes);
+        var base64 = Convert.ToBase64String(mbpkgBytes);
 
         var preflight = await SendJsonAsync(
             "system/apps/preflight",
@@ -423,14 +426,14 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
 
         var rejectedNoAuto = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"apt-demo.hpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":false}""",
+            $$"""{"fileName":"apt-demo.mbpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":false}""",
             424);
-        Assert.Equal("hpkg_apt_dependency_unsatisfied", rejectedNoAuto.GetProperty("code").GetString());
+        Assert.Equal("mbpkg_apt_dependency_unsatisfied", rejectedNoAuto.GetProperty("code").GetString());
         Assert.Equal(0, fakeHost.SatisfyCallCount);
 
         var autoInstalled = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"apt-demo.hpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":true}""",
+            $$"""{"fileName":"apt-demo.mbpkg","contentBase64":"{{base64}}","grantedCapabilities":[],"autoInstallAptDependencies":true}""",
             201);
         Assert.Equal(1, fakeHost.SatisfyCallCount);
         Assert.Contains("Setting up ripgrep (14.1.0-1)", autoInstalled.GetProperty("aptInstallLog").GetString(), StringComparison.Ordinal);
@@ -441,7 +444,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         var aptHistory = await SendJsonAsync("system/host/apt/history");
         Assert.Contains(
             aptHistory.GetProperty("items").EnumerateArray(),
-            item => item.GetProperty("action").GetString() == "hpkg-deps:apt-demo" &&
+            item => item.GetProperty("action").GetString() == "mbpkg-deps:apt-demo" &&
                     item.GetProperty("packageName").GetString() == "ripgrep");
     }
 
@@ -544,12 +547,12 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             Path.Combine(pkgSrc, "server", "linux-x64", "terminal-probe"),
             pyServer.Replace("\r\n", "\n", StringComparison.Ordinal));
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(pkgSrc, ms, privPem, pubPem);
+        MbpkgArchiveBuilder.PackDirectory(pkgSrc, ms, privPem, pubPem);
         var base64 = Convert.ToBase64String(ms.ToArray());
 
         await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"host-terminal-1.3.0.hpkg","contentBase64":"{{base64}}","grantedCapabilities":["secrets.read"]}""",
+            $$"""{"fileName":"host-terminal-1.3.0.mbpkg","contentBase64":"{{base64}}","grantedCapabilities":["secrets.read"]}""",
             201);
 
         var listed = await SendJsonAsync("apps/host-terminal/list");
@@ -569,12 +572,12 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 构建包含前端静态页与真实 Unix 域套接字双端通信后端脚本的签名 .hpkg 字节数组
+    /// 构建包含前端静态页与真实 Unix 域套接字双端通信后端脚本的签名 .mbpkg 字节数组
     /// </summary>
     /// <param name="privateKeyPem">签名私钥</param>
     /// <param name="publicKeyPem">签名公钥</param>
-    /// <returns>.hpkg 归档字节</returns>
-    private byte[] BuildPythonUdsFullStackHpkg(string privateKeyPem, string publicKeyPem)
+    /// <returns>.mbpkg 归档字节</returns>
+    private byte[] BuildPythonUdsFullStackMbpkg(string privateKeyPem, string publicKeyPem)
     {
         var pkgSrc = Path.Combine(_tempDir, "pkg-src");
         Directory.CreateDirectory(Path.Combine(pkgSrc, "web"));
@@ -643,7 +646,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
                     if self.path.startswith("/echo"):
                         _, ctx = call_sdk("GET", "/sdk/v1/context")
                         st, _ = call_sdk("POST", "/sdk/v1/notifications/send", {
-                            "title": "Hello from .hpkg",
+                            "title": "Hello from .mbpkg",
                             "body": f"Woken by {caller}",
                             "severity": "info"
                         })
@@ -680,18 +683,18 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             pyServer.Replace("\r\n", "\n", StringComparison.Ordinal));
 
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(pkgSrc, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(pkgSrc, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 
     /// <summary>
-    /// 构建带自定义 aptDependencies 清单的纯前端签名 .hpkg 字节数组
+    /// 构建带自定义 aptDependencies 清单的纯前端签名 .mbpkg 字节数组
     /// </summary>
     /// <param name="privateKeyPem">签名私钥</param>
     /// <param name="publicKeyPem">签名公钥</param>
     /// <param name="aptDepsJson">APT 依赖 JSON 数组文本</param>
     /// <returns>归档字节</returns>
-    private byte[] BuildStaticHpkgWithAptDeps(string privateKeyPem, string publicKeyPem, string aptDepsJson)
+    private byte[] BuildStaticMbpkgWithAptDeps(string privateKeyPem, string publicKeyPem, string aptDepsJson)
     {
         var src = Path.Combine(_tempDir, "apt-pkg-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(Path.Combine(src, "web"));
@@ -714,7 +717,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             """);
         File.WriteAllText(Path.Combine(src, "web", "index.html"), "<!doctype html><title>APT Demo</title>");
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(src, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(src, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 
@@ -776,7 +779,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 模拟宿主机特权守护进程以验证 .hpkg 安装前 APT 版本比对与缺失包自动安装事务
+    /// 模拟宿主机特权守护进程以验证 .mbpkg 安装前 APT 版本比对与缺失包自动安装事务
     /// </summary>
     private sealed class FakeAptHostBridge : IHarborHostBridge
     {

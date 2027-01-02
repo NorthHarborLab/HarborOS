@@ -16,7 +16,7 @@ using Xunit;
 namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
-/// 验证受保护系统 .hpkg 启动自动播种, 白名单拦截与不可卸载保护, 以及跨应用服务注册发现与能力校验转发闭环
+/// 验证受保护系统 .mbpkg 启动自动播种, 白名单拦截与不可卸载保护, 以及跨应用服务注册发现与能力校验转发闭环
 /// </summary>
 public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
 {
@@ -67,14 +67,14 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 验证 SystemPackageSeeder 自动安装白名单内已签名系统包, 拒绝非白名单或未签名包, 禁止卸载并支持升级与回退至预置 .hpkg
+    /// 验证 SystemPackageSeeder 自动安装白名单内已签名系统包, 拒绝非白名单或未签名包, 禁止卸载并支持升级与回退至预置 .mbpkg
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
     public async Task SystemPackageSeederAutoInstallsWhitelistedProtectsUninstallAndSupportsUpgradeRollback()
     {
         var dataDir = Path.Combine(_tempDir, "data");
-        var sysPkgDir = Path.Combine(_tempDir, "sys-hpkgs");
+        var sysPkgDir = Path.Combine(_tempDir, "sys-mbpkgs");
         Directory.CreateDirectory(sysPkgDir);
 
         var preOpts = new KernelOptions { DataDirectory = dataDir };
@@ -84,20 +84,20 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         var (untrustedPub, untrustedPriv) = PackageSigner.GenerateKeyPair();
 
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "notification-center-1.0.28.hpkg"),
-            BuildFrontendHpkg("notification-center", "通知中心", "1.0.28", """["notification.inbox/read"]""", trustedPriv, trustedPub, "FactoryNotif"));
+            Path.Combine(sysPkgDir, "notification-center-1.0.28.mbpkg"),
+            BuildFrontendMbpkg("notification-center", "通知中心", "1.0.28", """["notification.inbox/read"]""", trustedPriv, trustedPub, "FactoryNotif"));
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "harbor-store-1.0.0.hpkg"),
-            BuildFrontendHpkg("harbor-store", "软件中心", "1.0.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore"));
+            Path.Combine(sysPkgDir, "harbor-store-1.0.0.mbpkg"),
+            BuildFrontendMbpkg("harbor-store", "软件中心", "1.0.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore"));
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "local-files-1.2.0.hpkg"),
-            BuildFullStackSystemHpkg("local-files", "1.2.0", "FactoryFiles", trustedPriv, trustedPub));
+            Path.Combine(sysPkgDir, "local-files-1.2.0.mbpkg"),
+            BuildFullStackSystemMbpkg("local-files", "1.2.0", "FactoryFiles", trustedPriv, trustedPub));
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "evil-app-1.0.0.hpkg"),
-            BuildFrontendHpkg("evil-app", "恶意应用", "1.0.0", "[]", trustedPriv, trustedPub, "Evil"));
+            Path.Combine(sysPkgDir, "evil-app-1.0.0.mbpkg"),
+            BuildFrontendMbpkg("evil-app", "恶意应用", "1.0.0", "[]", trustedPriv, trustedPub, "Evil"));
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "host-monitor-1.2.1.hpkg"),
-            BuildFrontendHpkg("host-monitor", "资源监控", "1.2.1", """["host.monitor/read"]""", untrustedPriv, untrustedPub, "Untrusted"));
+            Path.Combine(sysPkgDir, "host-monitor-1.2.1.mbpkg"),
+            BuildFrontendMbpkg("host-monitor", "资源监控", "1.2.1", """["host.monitor/read"]""", untrustedPriv, untrustedPub, "Untrusted"));
 
         Assert.Equal(24, SystemPackageWhitelist.AllowedIds.Count);
         Assert.True(SystemPackageWhitelist.IsSystemPackage("ai-runtime"));
@@ -113,8 +113,8 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         Assert.Equal(0, secondRun.InstalledCount);
         Assert.Equal(0, secondRun.UpgradedCount);
         Assert.Equal(3, secondRun.SkippedCount);
-        Assert.Contains("evil-app-1.0.0.hpkg", secondRun.RejectedFiles);
-        Assert.Contains("host-monitor-1.2.1.hpkg", secondRun.RejectedFiles);
+        Assert.Contains("evil-app-1.0.0.mbpkg", secondRun.RejectedFiles);
+        Assert.Contains("host-monitor-1.2.1.mbpkg", secondRun.RejectedFiles);
 
         var db = _app.Services.GetRequiredService<SqliteDatabase>();
         var localFilesCaps = await db.QueryListAsync(
@@ -153,10 +153,10 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         var uninstallStore = await SendJsonAsync("system/apps/harbor-store", null, 409, "DELETE");
         Assert.Equal("system_package_uninstall_forbidden", uninstallStore.GetProperty("code").GetString());
 
-        var upgradeBytes = BuildFullStackSystemHpkg("local-files", "1.3.0", "UpgradedFiles", trustedPriv, trustedPub);
+        var upgradeBytes = BuildFullStackSystemMbpkg("local-files", "1.3.0", "UpgradedFiles", trustedPriv, trustedPub);
         var upgraded = await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"local-files-1.3.0.hpkg","contentBase64":"{{Convert.ToBase64String(upgradeBytes)}}","grantedCapabilities":["audit.write"]}""",
+            $$"""{"fileName":"local-files-1.3.0.mbpkg","contentBase64":"{{Convert.ToBase64String(upgradeBytes)}}","grantedCapabilities":["audit.write"]}""",
             201);
         Assert.Equal("1.3.0", upgraded.GetProperty("activeVersion").GetString());
         Assert.Equal("1.2.0", upgraded.GetProperty("factoryVersion").GetString());
@@ -173,8 +173,8 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         Assert.Contains("FactoryFiles", restoredHtml, StringComparison.Ordinal);
 
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "harbor-store-1.1.0.hpkg"),
-            BuildFrontendHpkg("harbor-store", "软件中心", "1.1.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore110"));
+            Path.Combine(sysPkgDir, "harbor-store-1.1.0.mbpkg"),
+            BuildFrontendMbpkg("harbor-store", "软件中心", "1.1.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore110"));
         var upgradeSeed = await seeder.SeedAsync();
         Assert.Equal(1, upgradeSeed.UpgradedCount);
         var storeHtml = await rawClient.GetStringAsync("http://192.168.1.232:82/packages/harbor-store/1.1.0/index.html");
@@ -193,7 +193,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         Assert.True(Directory.Exists(appsSystemDir), $"Expected apps/system directory at {appsSystemDir}");
 
         var dataDir = Path.Combine(_tempDir, "catalog-contract-data");
-        var sysPkgDir = Path.Combine(_tempDir, "catalog-contract-hpkgs");
+        var sysPkgDir = Path.Combine(_tempDir, "catalog-contract-mbpkgs");
         Directory.CreateDirectory(sysPkgDir);
 
         var preOpts = new KernelOptions { DataDirectory = dataDir };
@@ -238,10 +238,10 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             }
 
             await File.WriteAllTextAsync(Path.Combine(stage, "manifest.json"), rawManifest);
-            var hpkgPath = Path.Combine(sysPkgDir, $"{parsed.Id}-{parsed.Version}.hpkg");
-            using (var fs = File.Create(hpkgPath))
+            var mbpkgPath = Path.Combine(sysPkgDir, $"{parsed.Id}-{parsed.Version}.mbpkg");
+            using (var fs = File.Create(mbpkgPath))
             {
-                HpkgArchiveBuilder.PackDirectory(stage, fs, trustedPriv, trustedPub);
+                MbpkgArchiveBuilder.PackDirectory(stage, fs, trustedPriv, trustedPub);
             }
         }
 
@@ -324,16 +324,16 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         var privPem = await File.ReadAllTextAsync(localPub.PrivateKeyPath);
         var pubPem = localPub.PublicKeyPem;
 
-        var providerHpkg = BuildServiceProviderHpkg(privPem, pubPem);
-        var consumerHpkg = BuildServiceConsumerHpkg(privPem, pubPem);
+        var providerMbpkg = BuildServiceProviderMbpkg(privPem, pubPem);
+        var consumerMbpkg = BuildServiceConsumerMbpkg(privPem, pubPem);
 
         await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"provider-app-1.0.0.hpkg","contentBase64":"{{Convert.ToBase64String(providerHpkg)}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"provider-app-1.0.0.mbpkg","contentBase64":"{{Convert.ToBase64String(providerMbpkg)}}","grantedCapabilities":[]}""",
             201);
         await SendJsonAsync(
             "system/apps/install",
-            $$"""{"fileName":"consumer-app-1.0.0.hpkg","contentBase64":"{{Convert.ToBase64String(consumerHpkg)}}","grantedCapabilities":[]}""",
+            $$"""{"fileName":"consumer-app-1.0.0.mbpkg","contentBase64":"{{Convert.ToBase64String(consumerMbpkg)}}","grantedCapabilities":[]}""",
             201);
 
         var desktopServicesZh = await SendJsonAsync("desktop/services?locale=zh-CN");
@@ -437,7 +437,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 构建纯前端签名 .hpkg 字节数组
+    /// 构建纯前端签名 .mbpkg 字节数组
     /// </summary>
     /// <param name="appId">应用标识</param>
     /// <param name="name">应用名称</param>
@@ -447,7 +447,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     /// <param name="publicKeyPem">签名公钥</param>
     /// <param name="htmlMarker">页面识别标记</param>
     /// <returns>归档字节</returns>
-    private byte[] BuildFrontendHpkg(
+    private byte[] BuildFrontendMbpkg(
         string appId,
         string name,
         string version,
@@ -481,12 +481,12 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             }
             """);
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 
     /// <summary>
-    /// 构建带后端可执行入口与服务声明的系统全栈 .hpkg 字节数组
+    /// 构建带后端可执行入口与服务声明的系统全栈 .mbpkg 字节数组
     /// </summary>
     /// <param name="appId">系统应用标识</param>
     /// <param name="version">语义化版本</param>
@@ -494,7 +494,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     /// <param name="privateKeyPem">签名私钥</param>
     /// <param name="publicKeyPem">签名公钥</param>
     /// <returns>归档字节</returns>
-    private byte[] BuildFullStackSystemHpkg(
+    private byte[] BuildFullStackSystemMbpkg(
         string appId,
         string version,
         string htmlMarker,
@@ -536,7 +536,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             }
             """);
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 
@@ -546,7 +546,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     /// <param name="privateKeyPem">签名私钥</param>
     /// <param name="publicKeyPem">签名公钥</param>
     /// <returns>归档字节</returns>
-    private byte[] BuildServiceProviderHpkg(string privateKeyPem, string publicKeyPem)
+    private byte[] BuildServiceProviderMbpkg(string privateKeyPem, string publicKeyPem)
     {
         var stage = Path.Combine(_tempDir, "stage-provider");
         Directory.CreateDirectory(Path.Combine(stage, "web"));
@@ -657,7 +657,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             Path.Combine(stage, "server", "linux-x64", "provider-server"),
             pyServer.Replace("\r\n", "\n", StringComparison.Ordinal));
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 
@@ -667,7 +667,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     /// <param name="privateKeyPem">签名私钥</param>
     /// <param name="publicKeyPem">签名公钥</param>
     /// <returns>归档字节</returns>
-    private byte[] BuildServiceConsumerHpkg(string privateKeyPem, string publicKeyPem)
+    private byte[] BuildServiceConsumerMbpkg(string privateKeyPem, string publicKeyPem)
     {
         var stage = Path.Combine(_tempDir, "stage-consumer");
         Directory.CreateDirectory(Path.Combine(stage, "web"));
@@ -778,7 +778,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             Path.Combine(stage, "server", "linux-x64", "consumer-server"),
             pyServer.Replace("\r\n", "\n", StringComparison.Ordinal));
         using var ms = new MemoryStream();
-        HpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
+        MbpkgArchiveBuilder.PackDirectory(stage, ms, privateKeyPem, publicKeyPem);
         return ms.ToArray();
     }
 

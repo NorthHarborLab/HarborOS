@@ -47,10 +47,10 @@ internal sealed partial class CoreApi
         return scope.Split(':', 3) switch
         {
             ["global"] => true,
-            ["app", var app] => HpkgPackageInstaller.ValidCatalogId(app),
+            ["app", var app] => MbpkgPackageInstaller.ValidCatalogId(app),
             ["account", var id] => !id.StartsWith('0') &&
                 long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var account) && account > 0,
-            ["task", var app, var task] => HpkgPackageInstaller.ValidCatalogId(app) &&
+            ["task", var app, var task] => MbpkgPackageInstaller.ValidCatalogId(app) &&
                 task.Length is > 0 and <= 100 && task.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.' or ':'),
             _ => false
         };

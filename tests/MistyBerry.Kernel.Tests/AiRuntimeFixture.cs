@@ -86,7 +86,7 @@ internal static class AiRuntimeFixture
                 FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
             try
             {
-                HpkgArchiveBuilder.PackDirectory(stage.FullName, archive, await File.ReadAllTextAsync(publisher.PrivateKeyPath), publisher.PublicKeyPem);
+                MbpkgArchiveBuilder.PackDirectory(stage.FullName, archive, await File.ReadAllTextAsync(publisher.PrivateKeyPath), publisher.PublicKeyPem);
                 archive.Position = 0;
                 return archive;
             }
@@ -110,6 +110,6 @@ internal static class AiRuntimeFixture
     internal static async Task InstallAsync(IServiceProvider services)
     {
         using var archive = await PackAsync(services);
-        await services.GetRequiredService<HpkgPackageInstaller>().InstallSystemSeedAsync(archive, CancellationToken.None);
+        await services.GetRequiredService<MbpkgPackageInstaller>().InstallSystemSeedAsync(archive, CancellationToken.None);
     }
 }

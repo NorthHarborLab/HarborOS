@@ -70,7 +70,7 @@ sys.exit(0 if Path(path + ".sig").read_bytes() == signature else 1)
         self.packager.chmod(0o700)
         self.index = self.source / "index.json"
         self.signature = self.source / "index.json.sig"
-        self.package = self.source / "pool" / "演示 1.hpkg"
+        self.package = self.source / "pool" / "演示 1.mbpkg"
         self.icon = self.source / "icons" / "demo.svg"
         self.package.parent.mkdir(parents=True)
         self.icon.parent.mkdir()
@@ -78,7 +78,7 @@ sys.exit(0 if Path(path + ".sig").read_bytes() == signature else 1)
         self.package.write_bytes(data)
         self.icon.write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
         (self.source / "private.pem").write_bytes(b"-----BEGIN PRIVATE KEY-----")
-        (self.source / "other.hpkg").write_bytes(b"unlisted")
+        (self.source / "other.mbpkg").write_bytes(b"unlisted")
         self.item = {
             "appId": "demo", "version": "1.0.0", "name": "演示", "publisherKeyId": "0123456789abcdef",
             "fileName": self.package.name, "downloadUrl": "pool/" + quote(self.package.name),
@@ -127,14 +127,14 @@ sys.exit(0 if Path(path + ".sig").read_bytes() == signature else 1)
     def test_file_name_fallback_and_shared_icon(self):
         self.package.rename(self.source / self.package.name)
         del self.item["downloadUrl"]
-        second = dict(self.item, version="2.0.0", downloadUrl="pool/new.hpkg")
+        second = dict(self.item, version="2.0.0", downloadUrl="pool/new.mbpkg")
         del second["fileName"]
-        (self.package.parent / "new.hpkg").write_bytes((self.source / self.package.name).read_bytes())
+        (self.package.parent / "new.mbpkg").write_bytes((self.source / self.package.name).read_bytes())
         self.catalog["packages"].append(second)
         self.sign()
         self.mirror(success=True)
         self.assertTrue((self.destination / self.package.name).is_file())
-        self.assertTrue((self.destination / "pool/new.hpkg").is_file())
+        self.assertTrue((self.destination / "pool/new.mbpkg").is_file())
 
     def test_racing_destination_is_not_replaced_even_when_empty(self):
         (self.root / "race").touch()
@@ -213,7 +213,7 @@ sys.exit(0 if Path(path + ".sig").read_bytes() == signature else 1)
                 "a%00.svg", "a%5Cb.svg", "a%3Ab.svg", "x.svg?y", "x.svg#z", "private.pem",
             )
         ] + [
-            {"downloadUrl": "../demo.hpkg"}, {"fileName": "other.hpkg"},
+            {"downloadUrl": "../demo.mbpkg"}, {"fileName": "other.mbpkg"},
             {"sizeBytes": True}, {"sizeBytes": 256 * 1024 * 1024 + 1}, {"sha256": "a" * 63},
         ]
         routes = self.routes()

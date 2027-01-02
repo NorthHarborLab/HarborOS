@@ -114,7 +114,7 @@ export interface AppStoreOverviewDto {
   sources: PackageSourceDto[];
 }
 
-export interface HpkgPreflightDto {
+export interface MbpkgPreflightDto {
   appId: string;
   name: string;
   description: string;
@@ -130,7 +130,7 @@ export interface HpkgPreflightDto {
 
 export interface PackageStoreApi {
   overview(): Promise<AppStoreOverviewDto>;
-  preflight(contentBase64: string): Promise<HpkgPreflightDto>;
+  preflight(contentBase64: string): Promise<MbpkgPreflightDto>;
   installUpload(input: {
     fileName: string;
     contentBase64: string;
@@ -280,7 +280,7 @@ export function createPackageStoreApi(client: StoreDesktopClient): PackageStoreA
   const httpApi: PackageStoreApi = {
     overview: () => callViaBridgeOrHttp<AppStoreOverviewDto>("/api/system/apps/overview"),
     preflight: (contentBase64) =>
-      callViaBridgeOrHttp<HpkgPreflightDto>("/api/system/apps/preflight", {
+      callViaBridgeOrHttp<MbpkgPreflightDto>("/api/system/apps/preflight", {
         method: "POST",
         body: { contentBase64 },
       }),

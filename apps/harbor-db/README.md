@@ -22,7 +22,7 @@ sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager ch
 bash scripts/verify/csharp-xml-comments.sh --roots apps/harbor-db
 bash scripts/verify/csharp-style.sh --roots apps/harbor-db
 bash scripts/verify/aot-boundary.sh --roots apps/harbor-db
-bash apps/harbor-db/build-hpkg.sh
+bash apps/harbor-db/build-mbpkg.sh
 bash scripts/verify/forge-sandbox-verify.sh apps/harbor-db/stage
 (cd apps/harbor-db/web && pnpm run format:check && pnpm run typecheck && pnpm run lint && pnpm run test)
 ```

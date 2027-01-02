@@ -19,7 +19,7 @@ MistyBerry 面向私有服务器、家庭实验室与边缘节点，管理员需
 
 | 维度 | 备选方案 A：在微内核直接维护 WireGuard 业务表并调用 `wg-quick` | 备选方案 B：让应用通过通用 `host.exec` 自行拼装 `ip` / `nmcli` / `wg` 命令 | 最终决定（方案 C）：`HostBridge` 受控网络原语 + SDK Sudo/系统包网关 + 独立常驻系统包 `host-network` |
 | --- | --- | --- | --- |
-| **微内核边界** | 违反 `AGENT.md` 微内核与业务解耦原则，膨胀 T0 核心库 | 保持内核精简，但将 root 命令拼装暴露给应用层，攻击面过大 | `HostBridge` 仅提供幂等宿主机原语与事务回滚；IPAM、档案加密与向导归入隔离 `.hpkg` |
+| **微内核边界** | 违反 `AGENT.md` 微内核与业务解耦原则，膨胀 T0 核心库 | 保持内核精简，但将 root 命令拼装暴露给应用层，攻击面过大 | `HostBridge` 仅提供幂等宿主机原语与事务回滚；IPAM、档案加密与向导归入隔离 `.mbpkg` |
 | **私钥与导入安全** | `wg-quick` 依赖 `/etc/wireguard/*.conf` 明文文件且默认支持 `PostUp` 脚本 | 难以在内核边界强制阻止命令行明文传参与脚本钩子 | `HostAgent` 仅经进程 `stdin` 喂入 `wg syncconf /dev/stdin`；应用私库信封加密并剥离 `PreUp`/`PostUp` |
 | **防失联与重启恢复** | `wg-quick` 无 30 秒确认回滚保护 | 应用崩溃时无法可靠保障宿主机持久化配置原子回滚 | `HostAgent` 内置 `HostNetworkRollbackCoordinator` 30 秒自动回滚；`host-network` 以 `daemon` 启动调用专用 `reconcile` 恢复 |
 
@@ -39,7 +39,7 @@ MistyBerry 面向私有服务器、家庭实验室与边缘节点，管理员需
 
 - **受影响组件**：
   - 内核与特权桥接：`kernel/MistyBerry.HostBridge/Network/*`、`kernel/MistyBerry.HostBridge/HostBridgeJsonContext.cs`、`kernel/MistyBerry.HostAgent/HostOpsDispatcher.cs`、`kernel/MistyBerry.Kernel/Contracts/HostNetworkSdkContracts.cs`、`kernel/MistyBerry.Kernel/Packages/{KernelSdkSocketHost.cs,SdkHostNetwork.cs}`、`kernel/MistyBerry.Kernel/Core/SystemPackageWhitelist.cs`。
-  - 系统应用与共享图标：`apps/system/host-network/{manifest.json,build-hpkg.sh,server/*,web/*}`、`web/packages/ui/src/{appIcons.ts,icons/harborIconFactory.ts,icons/hostNetworkIcon.ts}`、`scripts/verify/system-package-policy.json`。
+  - 系统应用与共享图标：`apps/system/host-network/{manifest.json,build-mbpkg.sh,server/*,web/*}`、`web/packages/ui/src/{appIcons.ts,icons/harborIconFactory.ts,icons/hostNetworkIcon.ts}`、`scripts/verify/system-package-policy.json`。
 - **回退方案**：
   - 单次高危改网异常可在 30 秒窗口内点击立即回滚或等待协调器超时自动恢复原持久化配置与运行时路由；
   - 若升级后的 `host-network` 包存在问题，可通过软件中心 `rollback-factory` 回退至出厂预置版本，或由管理员停用对应 WireGuard 隧道并经 `wg/down` 清理虚拟接口与 `HARBOR-WG-*` 规则链。

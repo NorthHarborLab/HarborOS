@@ -676,11 +676,11 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
-    /// 验证 headless 无头后台服务 .hpkg 清单校验, 缺后端拒绝以及 InstallSystemSeedAsync 强制 APT 检查与原子暂存
+    /// 验证 headless 无头后台服务 .mbpkg 清单校验, 缺后端拒绝以及 InstallSystemSeedAsync 强制 APT 检查与原子暂存
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
-    public async Task HeadlessHpkgManifestValidationAndAtomicSeedAptCheckWork()
+    public async Task HeadlessMbpkgManifestValidationAndAtomicSeedAptCheckWork()
     {
         var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
         var keyId = PackageSigner.ComputeKeyId(pubPem);
@@ -704,7 +704,7 @@ public sealed class IsolationCgroupAndCleanroomTests
               }
             }
             """;
-        using var headlessArchive = BuildSignedHpkgStream(
+        using var headlessArchive = BuildSignedMbpkgStream(
             headlessManifestJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal)
             {
@@ -713,7 +713,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             privPem,
             keyId);
 
-        var (_, _, parsedManifest, isHeadless) = HpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(headlessArchive);
+        var (_, _, parsedManifest, isHeadless) = MbpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(headlessArchive);
         Assert.True(isHeadless);
         Assert.Equal("bg-worker-daemon", parsedManifest.Id);
         Assert.NotNull(parsedManifest.Backend);
@@ -731,14 +731,14 @@ public sealed class IsolationCgroupAndCleanroomTests
               "capabilities": []
             }
             """;
-        using var badHeadlessArchive = BuildSignedHpkgStream(
+        using var badHeadlessArchive = BuildSignedMbpkgStream(
             invalidHeadlessNoBackend,
             new Dictionary<string, byte[]>(StringComparer.Ordinal),
             privPem,
             keyId);
-        var badHeadlessEx = Assert.Throws<HpkgInstallException>(
-            () => HpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(badHeadlessArchive));
-        Assert.Equal("hpkg_invalid_package", badHeadlessEx.ErrorCode);
+        var badHeadlessEx = Assert.Throws<MbpkgInstallException>(
+            () => MbpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(badHeadlessArchive));
+        Assert.Equal("mbpkg_invalid_package", badHeadlessEx.ErrorCode);
 
         // 3. 普通非 headless 包缺少 webEntry 仍必须被拒绝
         const string invalidGuiMissingWeb = """
@@ -753,7 +753,7 @@ public sealed class IsolationCgroupAndCleanroomTests
               "backend": { "entrypoint": "worker" }
             }
             """;
-        using var badGuiArchive = BuildSignedHpkgStream(
+        using var badGuiArchive = BuildSignedMbpkgStream(
             invalidGuiMissingWeb,
             new Dictionary<string, byte[]>(StringComparer.Ordinal)
             {
@@ -761,8 +761,8 @@ public sealed class IsolationCgroupAndCleanroomTests
             },
             privPem,
             keyId);
-        Assert.Throws<HpkgInstallException>(
-            () => HpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(badGuiArchive));
+        Assert.Throws<MbpkgInstallException>(
+            () => MbpkgPackageInstaller.ParseAndVerifyArchiveStructureWithMetadata(badGuiArchive));
 
         // 4. 在真实微内核实例中验证 headless 安装成功, 以及 InstallSystemSeedAsync 开启 APT 检查时拒绝缺失包并保留已有目录
         var tempDir = CreateTempDirectory();
@@ -788,7 +788,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                     p.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 });
 
-            var installer = app.Services.GetRequiredService<HpkgPackageInstaller>();
+            var installer = app.Services.GetRequiredService<MbpkgPackageInstaller>();
             headlessArchive.Position = 0;
             var (installed, _, _) = await installer.InstallAsync(
                 headlessArchive,
@@ -830,7 +830,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                   ]
                 }
                 """;
-            using var seedArchive = BuildSignedHpkgStream(
+            using var seedArchive = BuildSignedMbpkgStream(
                 seedWithMissingApt,
                 new Dictionary<string, byte[]>(StringComparer.Ordinal)
                 {
@@ -839,10 +839,10 @@ public sealed class IsolationCgroupAndCleanroomTests
                 privPem,
                 keyId);
 
-            var aptEx = await Assert.ThrowsAsync<HpkgInstallException>(
+            var aptEx = await Assert.ThrowsAsync<MbpkgInstallException>(
                 () => installer.InstallSystemSeedAsync(seedArchive, checkAptDependencies: true));
             Assert.Equal(424, aptEx.StatusCode);
-            Assert.Equal("hpkg_apt_dependency_unsatisfied", aptEx.ErrorCode);
+            Assert.Equal("mbpkg_apt_dependency_unsatisfied", aptEx.ErrorCode);
             Assert.True(File.Exists(sentinelFile));
             Assert.Equal("intact", await File.ReadAllTextAsync(sentinelFile));
         }
@@ -1471,14 +1471,14 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
-    /// 使用指定原始清单文本和归档成员构造带有效 ECDSA P-256 签名的 .hpkg 内存流
+    /// 使用指定原始清单文本和归档成员构造带有效 ECDSA P-256 签名的 .mbpkg 内存流
     /// </summary>
     /// <param name="manifestJson">manifest.json 原始 UTF-8 文本</param>
     /// <param name="extraFiles">除 manifest.json 与 signature.json 外的归档条目映射</param>
     /// <param name="privateKeyPem">发布者私钥 PEM</param>
     /// <param name="keyId">发布者公钥指纹</param>
-    /// <returns>定位在起点的 .hpkg 内存流</returns>
-    private static MemoryStream BuildSignedHpkgStream(
+    /// <returns>定位在起点的 .mbpkg 内存流</returns>
+    private static MemoryStream BuildSignedMbpkgStream(
         string manifestJson,
         IReadOnlyDictionary<string, byte[]> extraFiles,
         string privateKeyPem,
@@ -1499,7 +1499,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                 kv.Value.LongLength,
                 Convert.ToHexStringLower(SHA256.HashData(kv.Value))))
             .ToArray();
-        var canonicalPayload = HpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
+        var canonicalPayload = MbpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
         var signature = PackageSigner.SignDetached(canonicalPayload, privateKeyPem);
         var sigDoc = new HarborPackageSignature(keyId, "ecdsa-p256-sha256", digests, signature);
         var sigBytes = JsonSerializer.SerializeToUtf8Bytes(sigDoc, HarborAppSdkJsonContext.Default.HarborPackageSignature);

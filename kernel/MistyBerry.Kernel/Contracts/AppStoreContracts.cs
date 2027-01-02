@@ -4,7 +4,7 @@ using MistyBerry.HostBridge;
 namespace MistyBerry.Kernel.Contracts;
 
 /// <summary>
-/// 描述已安装 .hpkg 软件包及其按需唤醒后端运行时状态, 系统能力授权与 APT 依赖快照 DTO
+/// 描述已安装 .mbpkg 软件包及其按需唤醒后端运行时状态, 系统能力授权与 APT 依赖快照 DTO
 /// </summary>
 /// <param name="AppId">应用稳定标识</param>
 /// <param name="Name">当前语言下的应用名称</param>
@@ -61,9 +61,9 @@ public sealed record InstalledAppDto(
     string? FactoryVersion = null);
 
 /// <summary>
-/// 描述离线软件源目录中可供一键安装的预置或已放入 .hpkg 包条目
+/// 描述离线软件源目录中可供一键安装的预置或已放入 .mbpkg 包条目
 /// </summary>
-/// <param name="PackageFileName">.hpkg 文件名</param>
+/// <param name="PackageFileName">.mbpkg 文件名</param>
 /// <param name="AppId">应用唯一标识</param>
 /// <param name="Name">当前语言名称</param>
 /// <param name="Description">当前语言描述</param>
@@ -110,7 +110,7 @@ public sealed record StoreCatalogPackageDto(
     bool SignatureVerified = false);
 
 /// <summary>
-/// 描述受信任的 .hpkg 发布者 ECDSA P-256 公钥记录 DTO
+/// 描述受信任的 .mbpkg 发布者 ECDSA P-256 公钥记录 DTO
 /// </summary>
 /// <param name="KeyId">16 位十六进制公钥指纹</param>
 /// <param name="Name">发布者显示名称</param>
@@ -138,14 +138,14 @@ public sealed record AppStoreOverviewResponse(
     PackageSourceDto[] Sources);
 
 /// <summary>
-/// 描述安装前对本地上传 .hpkg 执行签名与宿主机 APT 依赖预检请求
+/// 描述安装前对本地上传 .mbpkg 执行签名与宿主机 APT 依赖预检请求
 /// </summary>
-/// <param name="ContentBase64">.hpkg 归档 Base64 编码</param>
-public sealed record HpkgPreflightInput(
+/// <param name="ContentBase64">.mbpkg 归档 Base64 编码</param>
+public sealed record MbpkgPreflightInput(
     string ContentBase64);
 
 /// <summary>
-/// 描述 .hpkg 安装前签名, 能力清单与宿主机 APT 依赖版本预检结果
+/// 描述 .mbpkg 安装前签名, 能力清单与宿主机 APT 依赖版本预检结果
 /// </summary>
 /// <param name="AppId">应用唯一标识</param>
 /// <param name="Name">本地化应用名称</param>
@@ -158,7 +158,7 @@ public sealed record HpkgPreflightInput(
 /// <param name="AllAptSatisfied">全部 APT 依赖是否已在宿主机满足</param>
 /// <param name="IsSystemPackage">是否为系统基础软件包更新包</param>
 /// <param name="InstalledVersion">当前已安装或出厂基线版本</param>
-public sealed record HpkgPreflightResponse(
+public sealed record MbpkgPreflightResponse(
     string AppId,
     string Name,
     string Description,
@@ -172,15 +172,15 @@ public sealed record HpkgPreflightResponse(
     string? InstalledVersion = null);
 
 /// <summary>
-/// 描述通过 Base64 上传并安装 .hpkg 归档请求
+/// 描述通过 Base64 上传并安装 .mbpkg 归档请求
 /// </summary>
-/// <param name="FileName">原始 .hpkg 文件名</param>
+/// <param name="FileName">原始 .mbpkg 文件名</param>
 /// <param name="ContentBase64">归档字节 Base64 文本</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
 /// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
 /// <param name="AllowDowngrade">用户已确认按此归档回退版本</param>
 /// <param name="ExpectedUpdatedAtMs">审阅时软件更新时间, 零表示预期未安装</param>
-public sealed record InstallHpkgUploadInput(
+public sealed record InstallMbpkgUploadInput(
     string FileName,
     string ContentBase64,
     string[] GrantedCapabilities,
@@ -189,14 +189,14 @@ public sealed record InstallHpkgUploadInput(
     long? ExpectedUpdatedAtMs = null);
 
 /// <summary>
-/// 描述从软件源目录一键安装指定 .hpkg 文件请求
+/// 描述从软件源目录一键安装指定 .mbpkg 文件请求
 /// </summary>
-/// <param name="PackageFileName">软件源目录中的 .hpkg 文件名</param>
+/// <param name="PackageFileName">软件源目录中的 .mbpkg 文件名</param>
 /// <param name="GrantedCapabilities">安装时批准授予的系统 SDK 能力列表</param>
 /// <param name="AutoInstallAptDependencies">当宿主机缺少所需 APT 依赖或版本偏低时是否自动执行 APT 安装升级</param>
 /// <param name="AllowDowngrade">用户已确认按此归档回退版本</param>
 /// <param name="ExpectedUpdatedAtMs">审阅时软件更新时间, 零表示预期未安装</param>
-public sealed record InstallCatalogHpkgInput(
+public sealed record InstallCatalogMbpkgInput(
     string PackageFileName,
     string[] GrantedCapabilities,
     bool AutoInstallAptDependencies = true,
