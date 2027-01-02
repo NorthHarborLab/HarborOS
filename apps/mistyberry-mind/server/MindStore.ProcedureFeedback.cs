@@ -144,9 +144,17 @@ internal sealed partial class MindStore
             SELECT m.procedure_id,m.version,m.template,m.engine,m.dependency,e.path,
                 COUNT(*),COUNT(*) FILTER(WHERE e.procedure_result='approved'),
                 COUNT(*) FILTER(WHERE e.procedure_result='redo'),SUM(e.elapsed),
-                COUNT(*) FILTER(WHERE e.procedure_result IN ('failed','duplicate'))
+                COUNT(*) FILTER(WHERE e.procedure_result IN ('failed','duplicate')),
+                CASE WHEN COUNT(*)=COUNT(u.tokens) THEN SUM(u.tokens) END,
+                CASE WHEN COUNT(*)=COUNT(u.cost) THEN SUM(u.cost) END
             FROM mind_procedures m JOIN mind_procedure_evidence e
                 ON e.account_id=m.account_id AND e.procedure_id=m.procedure_id AND e.procedure_version=m.version
+            LEFT JOIN (
+                SELECT account_id, plan_id,
+                    CASE WHEN COUNT(*)=COUNT(tokens) THEN SUM(tokens) END tokens,
+                    CASE WHEN COUNT(*)=COUNT(cost_decimal) THEN SUM(CAST(cost_decimal AS REAL)) END cost
+                FROM mind_reviews WHERE account_id=$a GROUP BY account_id, plan_id
+            ) u ON u.account_id=e.account_id AND u.plan_id=e.plan_id
             WHERE m.account_id=$a AND m.generation=(SELECT auth_generation FROM mind_accounts WHERE account_id=$a)
             GROUP BY m.procedure_id,m.version,e.path
             ORDER BY MAX(e.updated_ms) DESC,m.procedure_id,m.version DESC,e.path LIMIT 100;
@@ -156,7 +164,7 @@ internal sealed partial class MindStore
             ["engine"] = r.GetString(3), ["dependency"] = r.GetString(4), ["path"] = r.GetString(5),
             ["samples"] = r.GetInt32(6), ["approved"] = r.GetInt32(7), ["rework"] = r.GetInt32(8),
             ["elapsedMs"] = r.GetNullableInt64(9), ["failed"] = r.GetInt32(10),
-            ["tokens"] = null, ["costUsd"] = null
+            ["tokens"] = r.GetNullableInt64(11), ["costUsd"] = r.GetNullableDouble(12)
         }, p => p.AddWithValue("$a", account), ct);
         return new JsonArray(rows.ToArray());
     }

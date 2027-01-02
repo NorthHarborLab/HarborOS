@@ -402,18 +402,25 @@ python3 scripts/verify/mind-candidate.py "$MISTYBERRY_MIND_FIXTURES/candidate-1.
 - 在 `apps/mistyberry-mind/web` 运行 `pnpm typecheck && pnpm test && pnpm lint && pnpm build`。回仓库根目录运行 `node apps/mistyberry-mind/tests/growth.mjs`。使用预览数据核对中英文、深浅色、窄窗与宽窗，以及摘录选择、反馈、调整限额和驳回。
 - 下方原生用例中，模拟 API 续接后提交一次评价，重复提交应拒绝。核对日志、终端和端口预览的意图参数。相册首次兑换时由内核复核原票据，第二次失败。派工逐次回收票据。将测试过滤条件改为 `'--TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip|FullyQualifiedName~AiCliTests'` 可同时核对 CLI 配额缓存的账号隔离。实际订阅、实机三源窗口、跨日真实活动和家庭资料质量另验。
 
+## 主脑逐轮回执与验收台
+
+运行主脑、Runtime 和内核的 Release 测试。检查流式费用、无报告和零金额、断流不重试、续接不重复签票、错工作区拒绝和半小时归因窗口。主脑前端测试覆盖分步草稿、候选版本、成本缺失和投递参数。运行 `node apps/mistyberry-mind/tests/chat-viewport.mjs` 检查草稿和窗口布局。在 `web` 运行 `pnpm exec vitest run apps/shell/src/features/desktop/choreographer.test.ts packages/contracts/src/intents.test.ts packages/sdk/src/intents.test.ts` 核对拒绝及布局回滚。
+
+下节的流程用例使用独立 Runtime、合成 CLI 与受控 Git 状态，核对费用从终帧传递到已批准回执以及交付前后的变化。正式环境另需用获准的订阅与付费渠道核对账单，并在三源桌面用实际工作区验证预览票据、关闭、撤权和失败恢复。
+
 ## 主脑原生跨应用验收
 
 从仓库根目录执行，先完成 SDK 导出与根解决方案锁定还原。仅使用自己构建并审核的候选目录。[集成用例](../scripts/verify/MindIntegration.cs)只在设置 `MISTYBERRY_MIND_TEST_STAGE` 时编译。每个用例启动独立测试内核，用临时密钥签名安装主脑和工具提供方。文件管理、相册和主脑使用临时账号及单个合成图片目录。不访问真实图库。仅在下述只读根目录、隔离网络和临时文件系统中运行。
 
 ```bash
 export MISTYBERRY_STAGE_PARENT="${MISTYBERRY_STAGE_PARENT:-$(mktemp -d)}"
-for app in mistyberry-board mistyberry-photos mistyberry-mind mistyberry-agent system/local-files; do
+for app in system/ai-runtime mistyberry-board mistyberry-photos mistyberry-mind mistyberry-agent system/local-files; do
   bash "apps/$app/build-mbpkg.sh" || exit 1
 done
 printf 'root:x:0:0:root:/root:/bin/false\nmindfixture:x:54999:54999:Fixture:/tmp:/bin/false\n' > "$MISTYBERRY_STAGE_PARENT/passwd"
 printf 'mindrunner:x:%s:%s:Runner:/tmp:/bin/false\n' "$(id -u)" "$(id -g)" >> "$MISTYBERRY_STAGE_PARENT/passwd"
 export MISTYBERRY_MIND_TEST_STAGE="$MISTYBERRY_STAGE_PARENT"
+export MISTYBERRY_AI_RUNTIME_STAGE="$MISTYBERRY_STAGE_PARENT/ai-runtime"
 dotnet build tests/MistyBerry.Kernel.Tests -c Release --no-restore -o "$MISTYBERRY_STAGE_PARENT/integration"
 bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc \
   --tmpfs /run/user --setenv XDG_RUNTIME_DIR /tmp --setenv HOME /tmp \
@@ -422,7 +429,7 @@ bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc \
   --setenv TMPDIR /tmp --setenv DOTNET_CLI_HOME /tmp --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1 \
   -- dotnet vstest "$MISTYBERRY_STAGE_PARENT/integration/MistyBerry.Kernel.Tests.dll" \
   --TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip
-unset MISTYBERRY_MIND_TEST_STAGE MISTYBERRY_STAGE_PARENT
+unset MISTYBERRY_MIND_TEST_STAGE MISTYBERRY_STAGE_PARENT MISTYBERRY_AI_RUNTIME_STAGE
 ```
 
 验收共九条路径，包括接受与拒绝、单选与重排、受托 CPU 提醒判断、切换到模拟 API、非空相册、项目记忆、只读流程和决策工作台。工作台使用两个模拟上游、前台资料选择、真实委托巡检和临时签名安装。跨源读票据只打开通道，同一通道的第二次提交必须失败。核对进程终止前后同一张待办的编号、拒绝后相同信号不再提议、接受事件过期后快照恢复、撤权清理和手动记忆保留。相册引用仅可兑换一次，结果仅有一张合成图片的授权键，不包含原始路径。测试固定背景压力采样，仍由内核实际发布存储告警。另运行 `dotnet test apps/mistyberry-mind/tests -c Release` 和 `cd apps/mistyberry-mind/web && pnpm run test` 检查迁移回滚、丢失回执、动效状态和桌面投递。语音设备、真实图库和正式签名部署另验。

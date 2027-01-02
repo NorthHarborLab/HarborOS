@@ -12,7 +12,7 @@
     <InternalsVisibleTo Include="MistyBerry.Mind.Tests" />
     <EmbeddedResource Include="Micro/*" LogicalName="MistyBerry.Mind.Micro.%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="Migrations/*.sql" LogicalName="MistyBerry.Mind.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
     <PackageReference Include="MistyBerry.Vector" Version="0.2.0" />
   </ItemGroup>

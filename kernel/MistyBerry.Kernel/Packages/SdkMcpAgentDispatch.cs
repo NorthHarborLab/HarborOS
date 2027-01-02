@@ -138,7 +138,7 @@ public sealed partial class KernelSdkSocketHost
 
         var response = JsonNode.Parse(reply.ToArray()) as JsonObject ?? throw new InvalidDataException();
         var projected = new JsonObject();
-        foreach (var field in new[] { "taskId", "status", "mode", "workspaceId", "worktreePath", "worktreeBranch", "baseCommit", "diffStat", "diffSummary", "sessionId", "summary", "operationId" })
+        foreach (var field in new[] { "taskId", "status", "mode", "workspaceId", "worktreePath", "worktreeBranch", "baseCommit", "diffStat", "diffSummary", "sessionId", "summary", "operationId", "engine", "costDecimal", "comparison" })
         {
             if (response[field] is JsonValue val)
             {
@@ -146,7 +146,7 @@ public sealed partial class KernelSdkSocketHost
             }
         }
 
-        foreach (var numericField in new[] { "updatedAtMs", "changedFilesCount", "insertions", "deletions" })
+        foreach (var numericField in new[] { "updatedAtMs", "promptTokens", "completionTokens", "changedFilesCount", "insertions", "deletions" })
         {
             if (response[numericField] is JsonValue num && num.TryGetValue<long>(out var val))
             {

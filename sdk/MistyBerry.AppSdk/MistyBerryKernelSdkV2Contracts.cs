@@ -395,6 +395,7 @@ public sealed record MistyBerrySdkCodexResponse(System.Text.Json.Nodes.JsonObjec
 /// <param name="PromptTokens">可选输入令牌统计</param>
 /// <param name="CompletionTokens">可选输出令牌统计</param>
 /// <param name="Done">是否为终态完成帧</param>
+/// <param name="CostDecimal">仅成功终帧携带的本轮美元费用, 缺失或无法区分累计金额时为空</param>
 public sealed record MistyBerrySdkAiCliTurnEvent(
     string Kind,
     string? Content = null,
@@ -402,7 +403,8 @@ public sealed record MistyBerrySdkAiCliTurnEvent(
     string? ExternalSessionId = null,
     int? PromptTokens = null,
     int? CompletionTokens = null,
-    bool Done = false);
+    bool Done = false,
+    string? CostDecimal = null);
 
 /// <summary>
 /// 描述查询 CLI 扩展清单请求

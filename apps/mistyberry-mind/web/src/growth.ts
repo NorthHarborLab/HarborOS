@@ -14,6 +14,8 @@ export interface Receipt {
   rating?: Rating;
   route?: string;
   outcome?: string;
+  tokens?: number;
+  attribution?: "format" | "scope" | "rework" | "rollback";
   cost?: string;
 }
 export interface Entry {
@@ -93,6 +95,8 @@ export function standings(rows: Receipt[], pulse: MindSystemPulseDto) {
         cost = cost == null || usd == null ? null : cost + usd;
         duration += row.ms;
         if (
+          row.attribution === "rework" ||
+          row.attribution === "rollback" ||
           row.rating === "redo" ||
           row.rating === "interrupt" ||
           (row.outcome && !["approved", "completed"].includes(row.outcome))

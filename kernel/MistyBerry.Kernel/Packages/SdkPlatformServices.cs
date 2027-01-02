@@ -1303,7 +1303,7 @@ public sealed partial class KernelSdkSocketHost
                         summary?.DurationMs ?? sw.ElapsedMilliseconds,
                         recordStatus,
                         recordError,
-                        CancellationToken.None).ConfigureAwait(false);
+                        CancellationToken.None, terminal?.CostDecimal).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {

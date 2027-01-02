@@ -284,6 +284,16 @@ public sealed class FakeMistyBerryKernelSdkClient : IMistyBerryKernelSdkClient
         public long Sequence;
 
         /// <summary>
+        /// 为当前测试客户端和派生的在途客户端提供同一批可用模型
+        /// </summary>
+        public MistyBerrySdkAiModelListResponse AiModels = new([]);
+
+        /// <summary>
+        /// 由带追踪身份的客户端共享的模拟引擎帧生成器
+        /// </summary>
+        public Func<MistyBerrySdkAiCliTurnRequest, MistyBerrySdkAiCliTurnEvent[]>? CliFrames;
+
+        /// <summary>
         /// 可选自定义 GetContextAsync 处理委托
         /// </summary>
         public Func<CancellationToken, Task<MistyBerrySdkContextResponse>>? OnGetContextAsync;
@@ -488,6 +498,24 @@ public sealed class FakeMistyBerryKernelSdkClient : IMistyBerryKernelSdkClient
     {
         get => _state.OnCreateEmbeddingsAsync;
         set => _state.OnCreateEmbeddingsAsync = value;
+    }
+
+    /// <summary>
+    /// 为当前测试客户端和派生的在途客户端提供同一批可用模型
+    /// </summary>
+    public MistyBerrySdkAiModelListResponse AiModels
+    {
+        get => _state.AiModels;
+        set => _state.AiModels = value;
+    }
+
+    /// <summary>
+    /// 为隔离测试提供完整的一轮引擎事件, 可模拟异常与缺失终帧
+    /// </summary>
+    public Func<MistyBerrySdkAiCliTurnRequest, MistyBerrySdkAiCliTurnEvent[]>? CliFrames
+    {
+        get => _state.CliFrames;
+        set => _state.CliFrames = value;
     }
 
     /// <summary>
@@ -877,7 +905,8 @@ public sealed class FakeMistyBerryKernelSdkClient : IMistyBerryKernelSdkClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var completion = await ChatCompletionAsync(request, cancellationToken).ConfigureAwait(false);
-        yield return new MistyBerrySdkAiStreamChunk(Delta: completion.Reply, Done: true, FinishReason: "stop");
+        yield return new MistyBerrySdkAiStreamChunk(Delta: completion.Reply, Done: true, FinishReason: "stop",
+            PromptTokens: completion.PromptTokens, CompletionTokens: completion.CompletionTokens, CostDecimal: completion.CostDecimal);
     }
 
     /// <summary>
@@ -889,7 +918,7 @@ public sealed class FakeMistyBerryKernelSdkClient : IMistyBerryKernelSdkClient
     {
         ct.ThrowIfCancellationRequested();
         RecordCall(nameof(ListAiModelsAsync));
-        return Task.FromResult(new MistyBerrySdkAiModelListResponse([]));
+        return Task.FromResult(AiModels);
     }
 
     /// <summary>
@@ -984,8 +1013,9 @@ public sealed class FakeMistyBerryKernelSdkClient : IMistyBerryKernelSdkClient
         RecordCall(nameof(OpenAiCliTurnStreamAsync), request.Engine);
 
         var evt = new MistyBerrySdkAiCliTurnEvent("done", Content: $"echo:{request.Prompt}", Done: true);
-        var json = Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(evt, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliTurnEvent));
-        var ssePayload = $"data: {json}\n\ndata: [DONE]\n\n";
+        var frames = CliFrames?.Invoke(request) ?? [evt];
+        var ssePayload = string.Concat(frames.Select(frame =>
+            "data: " + JsonSerializer.SerializeToNode(frame, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliTurnEvent)!.ToJsonString() + "\n\n")) + "data: [DONE]\n\n";
         var httpReq = new HttpRequestMessage(HttpMethod.Post, "http://mistyberry-fake.local/sdk/v1/ai/cli/turns/stream");
         var httpResp = new HttpResponseMessage(HttpStatusCode.OK)
         {

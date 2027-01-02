@@ -645,7 +645,7 @@ public sealed partial class KernelSdkSocketHost : IHostedService, IAsyncDisposab
                 await SendChunk(context, new(result.Reply), ct);
             }
             await SendChunk(context, new(Done: true, ToolCalls: calls,
-                PromptTokens: result?.PromptTokens, CompletionTokens: result?.CompletionTokens,
+                PromptTokens: result?.PromptTokens, CompletionTokens: result?.CompletionTokens, CostDecimal: result?.CostDecimal,
                 FinishReason: result == null ? "error" : reason ?? (calls?.Count > 0 ? "tool_calls" : "stop")), ct);
             return Results.Empty;
         }

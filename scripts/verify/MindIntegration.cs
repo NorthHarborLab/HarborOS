@@ -176,7 +176,7 @@ public sealed partial class M3PackageRuntimeTests
                 if method == 'turn/start':
                     revision = pathlib.Path(__file__).with_name('revision').read_text()
                     print(json.dumps({'jsonrpc': '2.0', 'method': 'item/agentMessage/delta', 'params': {'delta': revision}}), flush=True)
-                    print(json.dumps({'jsonrpc': '2.0', 'method': 'turn/completed', 'params': {'turn': {'status':'completed'}}}), flush=True)
+                    print(json.dumps({'jsonrpc': '2.0', 'method': 'turn/completed', 'params': {'turn': {'status':'completed', 'usage': {'costUsd':'0.0123'}}}}), flush=True)
                     result = {'turnId': 'fixture-turn'}
                 print(json.dumps({'jsonrpc':'2.0', 'id':msg['id'], 'result':result}), flush=True)
             """);
@@ -218,8 +218,13 @@ public sealed partial class M3PackageRuntimeTests
             Assert.True(next.GetProperty("stage").GetString() == "review", next.ToString());
             Assert.True(tasks.Add(next.GetProperty("task").GetString()!));
             Assert.Contains(sample, next.GetProperty("summary").GetString());
-            await AdvanceMindPlanAsync(next, "approve");
+            var approved = await AdvanceMindPlanAsync(next, "approve");
+            var delivery = await AdvanceMindPlanAsync(approved, "compare");
+            Assert.Equal("unchanged", delivery.GetProperty("comparison").GetString());
             var operations = await SendJsonAsync(mind + "operations");
+            var usage = operations.GetProperty("reviews")[0];
+            Assert.Equal("0.0123", usage.GetProperty("cost").GetString());
+            Assert.True(usage.GetProperty("tokens").GetInt32() > 0);
             var flow = Assert.Single(operations.GetProperty("procedures").EnumerateArray());
             Assert.Equal(tasks.Count, flow.GetProperty("successes").GetInt32());
             if (expected == "compare")
@@ -230,6 +235,10 @@ public sealed partial class M3PackageRuntimeTests
             }
             if (expected == "reuse")
             {
+                await File.WriteAllTextAsync(Path.Combine(workspace, "unexpected.txt"), "post-delivery");
+                var changed = await AdvanceMindPlanAsync(delivery, "compare");
+                Assert.Equal("changed", changed.GetProperty("comparison").GetString());
+                File.Delete(Path.Combine(workspace, "unexpected.txt"));
                 Assert.Equal(1, flow.GetProperty("uses").GetInt32());
                 Assert.Equal(3, operations.GetProperty("procedureMetrics").GetArrayLength());
             }
@@ -545,6 +554,7 @@ public sealed partial class M3PackageRuntimeTests
         await StartKernelAsync(new FakeAptHostBridge(), tidalGate:
             new MistyBerry.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
+        await AiRuntimeFixture.InstallAsync(_app!.Services);
         var stage = Environment.GetEnvironmentVariable("MISTYBERRY_MIND_TEST_STAGE")!;
         var (pub, key) = PackageSigner.GenerateKeyPair();
         await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(

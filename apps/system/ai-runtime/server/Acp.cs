@@ -303,7 +303,10 @@ internal sealed partial class RuntimeSession
             return new JsonObject
             {
                 ["session"] = id, ["promptTokens"] = used ?? EstimateTokenCount(text),
-                ["completionTokens"] = generated ?? (estimated + 3) / 4
+                ["completionTokens"] = generated ?? (estimated + 3) / 4,
+                ["costDecimal"] = reason == "end_turn"
+                    ? ReadTurnCost(result.GetField("usage")) ?? ReadTurnCost(result.GetField("_meta").GetField("antigravity").GetField("turnUsage"))
+                    : null
             };
         }
         finally

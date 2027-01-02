@@ -30,7 +30,8 @@ internal sealed partial class Agent
         if (mode is not ("read-only-analysis" or "isolated-worktree") ||
             operationId.Length != 32 || !operationId.All(char.IsAsciiHexDigitLower) ||
             prompt.Length > 32768 ||
-            engine is not ("codex" or "agy"))
+            engine is not ("codex" or "agy") &&
+                (mode != "read-only-analysis" || engine is not ("opencode" or "deepseek-harness" or "cursor")))
         {
             throw new ArgumentException("Invalid dispatch parameters");
         }
@@ -340,7 +341,7 @@ internal sealed partial class Agent
     }
 
     /// <summary>
-    /// 查询当前账号派工状态, 首次领取只读结果时重新检查工作区与版本控制状态
+    /// 查询当前账号派工状态, 领取只读结果时重新核权, 后续半小时内仅比较状态摘要
     /// </summary>
     /// <param name="taskId">派工任务编号</param>
     /// <returns>任务状态快照</returns>
@@ -351,6 +352,23 @@ internal sealed partial class Agent
         {
             await VerifyReadOnlyAsync(record).ConfigureAwait(false);
             record = db.Find(owner, "dispatch-task", taskId) ?? throw new KeyNotFoundException();
+        }
+        else if (record.Str("mode") == "read-only-analysis" && record.Str("status") == "completed")
+        {
+            var workspace = await Resolve(record.Need("workspaceId"));
+            if (workspace.RootPath != record.Str("projectRootPath"))
+            {
+                throw new UnauthorizedAccessException();
+            }
+            var result = ProjectDispatchTask(record, replayed: false);
+            if (record["deliveredAt"] is JsonValue delivered && delivered.TryGetValue<long>(out var time) &&
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - time is >= 0 and <= 1800000 &&
+                record["baseline"] is not null)
+            {
+                result["comparison"] = await GitStateAsync(workspace, ct) == record.Need("baseline")
+                    ? "unchanged" : "changed";
+            }
+            return result;
         }
         return ProjectDispatchTask(record, replayed: false);
     }
@@ -607,6 +625,10 @@ internal sealed partial class Agent
         ["operationId"] = record["operationId"]?.DeepClone(),
         ["workspaceId"] = record["workspaceId"]?.DeepClone(),
         ["mode"] = record["mode"]?.DeepClone(),
+        ["engine"] = record["engine"]?.DeepClone(),
+        ["promptTokens"] = record["promptTokens"]?.DeepClone(),
+        ["completionTokens"] = record["completionTokens"]?.DeepClone(),
+        ["costDecimal"] = record["costDecimal"]?.DeepClone(),
         ["status"] = record["status"]?.DeepClone(),
         ["worktreePath"] = record["worktreePath"]?.DeepClone(),
         ["worktreeBranch"] = record["worktreeBranch"]?.DeepClone(),

@@ -126,7 +126,7 @@ bash scripts/sdk/export-sdk-artifacts.sh
 
 [导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 MistyBerry.AppSdk、MistyBerry.Sqlite、MistyBerry.Vector、MistyBerry.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 MistyBerry Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-MistyBerry.AppSdk 当前版为 1.0.0。仅导出当前版本的 SDK。旧版应用必须从源码升级。版本组合见 [SDK 契约](sdk.md) 和[全新安装决策](adr/0074-mistyberry-identities.md)。
+MistyBerry.AppSdk 当前版为 1.1.1。仅导出当前版本的 SDK。旧版应用必须从源码升级。版本组合见 [SDK 契约](sdk.md) 和[全新安装决策](adr/0074-mistyberry-identities.md)。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 

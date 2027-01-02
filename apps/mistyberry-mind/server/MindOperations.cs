@@ -19,9 +19,10 @@ namespace MistyBerry.Mind.Server;
 /// <param name="ProcedureId">待处理的只读流程标识</param>
 /// <param name="Version">客户端确认的流程版本</param>
 /// <param name="Replan">本次跳过模板并完整规划</param>
+/// <param name="Attribution">用户确认的交付后差异原因</param>
 internal sealed record MindPlanAction(string Action, string? PlanId = null, string? Operation = null,
     string? Workspace = null, string? Goal = null, string? Engine = null, string? TaskId = null,
-    string? ProcedureId = null, int? Version = null, bool Replan = false);
+    string? ProcedureId = null, int? Version = null, bool Replan = false, string? Attribution = null);
 
 /// <summary>
 /// 保存可撤销的检查点和只读任务
@@ -95,7 +96,10 @@ internal sealed partial class MindStore
             }, token);
             var plans = await tx.QueryListAsync("""
                 SELECT plan_id,workspace,goal,operation,stage,attempt,reason,step,summary,engine,COALESCE(task,''),
-                    path,procedure_id,procedure_version,procedure_result FROM mind_plans
+                    path,procedure_id,procedure_version,procedure_result,
+                    (SELECT comparison FROM mind_reviews r WHERE r.account_id=mind_plans.account_id AND r.operation=mind_plans.operation),
+                    (SELECT attribution FROM mind_reviews r WHERE r.account_id=mind_plans.account_id AND r.operation=mind_plans.operation)
+                FROM mind_plans
                 WHERE account_id=$a AND generation=(SELECT auth_generation FROM mind_accounts WHERE account_id=$a)
                 ORDER BY stage IN ('completed','blocked','closed') ASC, updated_ms DESC,rowid DESC LIMIT 50;
                 """, r => new JsonObject
@@ -104,15 +108,17 @@ internal sealed partial class MindStore
                 ["operation"] = r.GetString(3), ["stage"] = r.GetString(4), ["attempt"] = r.GetInt32(5),
                 ["reason"] = r.GetString(6), ["step"] = r.GetInt32(7), ["summary"] = r.GetString(8), ["engine"] = r.GetString(9), ["task"] = r.GetString(10),
                 ["path"] = r.GetString(11), ["procedureId"] = r.GetNullableString(12),
-                ["version"] = r.GetNullableInt64(13), ["result"] = r.GetNullableString(14)
+                ["version"] = r.GetNullableInt64(13), ["result"] = r.GetNullableString(14),
+                ["comparison"] = r.GetNullableString(15), ["attribution"] = r.GetNullableString(16)
             }, p => p.AddWithValue("$a", account), token);
             var reviews = await tx.QueryListAsync("""
-                SELECT p.engine,r.step,r.attempt,r.outcome,r.elapsed,r.time_ms FROM mind_reviews r
-                JOIN mind_plans p USING(account_id,plan_id) WHERE r.account_id=$a ORDER BY r.rowid DESC LIMIT 30;
+                SELECT p.engine,r.step,r.attempt,r.outcome,r.elapsed,r.time_ms,r.tokens,r.cost_decimal FROM mind_reviews r
+                JOIN mind_plans p USING(account_id,plan_id) WHERE r.account_id=$a AND p.generation=(SELECT auth_generation FROM mind_accounts WHERE account_id=$a) ORDER BY r.rowid DESC LIMIT 30;
                 """, r => new JsonObject
             {
                 ["engine"] = r.GetString(0), ["step"] = r.GetInt32(1), ["attempt"] = r.GetInt32(2),
-                ["outcome"] = r.GetString(3), ["elapsed"] = r.GetInt64(4), ["time"] = r.GetInt64(5)
+                ["outcome"] = r.GetString(3), ["elapsed"] = r.GetInt64(4), ["time"] = r.GetInt64(5),
+                ["tokens"] = r.GetNullableInt64(6), ["cost"] = r.GetNullableString(7)
             }, p => p.AddWithValue("$a", account), token);
             return new JsonObject
             {
@@ -140,7 +146,7 @@ internal sealed partial class MindStore
     {
         var workspace = action.Workspace?.Trim() ?? "";
         var steps = (action.Goal ?? "").Split(['\n', '；', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (workspace.Length is 0 or > 128 || workspace.Any(char.IsControl) || action.Engine is not ("agy" or "codex") ||
+        if (workspace.Length is 0 or > 128 || workspace.Any(char.IsControl) || action.Engine is null || !MindProcedures.IsPlanEngine(action.Engine) ||
             steps.Length is 0 or > 4 || steps.Any(s => s.Length > 1024))
         {
             throw new MindApiException(400, "invalid_plan", "请检查工作区与步骤", "Check workspace and steps");
@@ -177,6 +183,39 @@ internal sealed partial class MindStore
     }
 
     /// <summary>
+    /// 只在当前授权代次的已交付步骤上保存差异标志与一次人工归因
+    /// </summary>
+    /// <param name="account">当前账号</param>
+    /// <param name="plan">已核对的计划</param>
+    /// <param name="value">执行端比较结果或用户选择的原因</param>
+    /// <param name="ct">取消信号</param>
+    /// <returns>拒绝过期, 重放和没有变化证据的归因</returns>
+    internal Task CompareDeliveryAsync(long account, JsonObject plan, string value, CancellationToken ct) =>
+        _db.ExecuteInWriteTransactionAsync(async (tx, token) =>
+        {
+            var comparison = value is "changed" or "unchanged";
+            if (!await CheckMemoryFenceAsync(tx, account, token) || await tx.ExecuteAsync("""
+                UPDATE mind_reviews SET comparison=CASE WHEN $compare THEN $value ELSE comparison END,
+                    attribution=CASE WHEN $compare THEN NULL ELSE $value END
+                WHERE account_id=$a AND operation=$op AND outcome='approved' AND attribution IS NULL
+                    AND ($compare OR comparison='changed') AND time_ms BETWEEN $now-1800000 AND $now
+                    AND EXISTS(SELECT 1 FROM mind_plans p JOIN mind_accounts a USING(account_id)
+                    WHERE p.account_id=$a AND p.operation=$op AND p.generation=a.auth_generation AND p.stage='completed');
+                """, p =>
+            {
+                p.AddWithValue("$a", account);
+                p.AddWithValue("$op", plan["operation"]!.ToString());
+                p.AddWithValue("$value", value);
+                p.AddWithValue("$compare", comparison);
+                p.AddWithValue("$now", NowMs());
+            }, token) != 1)
+            {
+                throw new MindApiException(409, "stale_plan", "请核对交付状态和复核时限", "Check delivery status and review window");
+            }
+            return true;
+        }, ct);
+
+    /// <summary>
     /// 依据旧阶段与操作号执行一次状态转换
     /// </summary>
     /// <param name="account">账号</param>
@@ -187,9 +226,10 @@ internal sealed partial class MindStore
     /// <param name="task">任务号</param>
     /// <param name="executor">派发时的执行者版本</param>
     /// <param name="summary">回执摘要</param>
+    /// <param name="receipt">已绑定当前操作与工作区的执行端回执, 只记录终态用量</param>
     /// <returns>状态转换任务</returns>
     internal async Task MoveAsync(long account, JsonObject plan, string stage, string reason, CancellationToken ct,
-        string? task = null, string? summary = null, string? executor = null)
+        string? task = null, string? summary = null, string? executor = null, JsonObject? receipt = null)
     {
         await CommitWithFenceAsync(async (tx, token) =>
         {
@@ -260,6 +300,20 @@ internal sealed partial class MindStore
             if (changed != 1)
             {
                 throw new MindApiException(409, "stale_plan", "计划已更新或工作区正忙", "Stale plan or busy workspace");
+            }
+            if (receipt is not null && stage is "review" or "failed" or "blocked")
+            {
+                var cost = MindCortexService.ValidCost(receipt["costDecimal"]?.ToString());
+                var tokens = MindCortexService.ReportedTokens(receipt["promptTokens"]?.GetValue<int>(), receipt["completionTokens"]?.GetValue<int>());
+                await tx.ExecuteAsync("""
+                    UPDATE mind_reviews SET cost_decimal=$cost,tokens=$tokens WHERE account_id=$a AND operation=$op;
+                    """, p =>
+                {
+                    p.AddWithValue("$a", account);
+                    p.AddWithValue("$op", plan["operation"]!.ToString());
+                    p.AddWithValue("$cost", (object?)cost ?? DBNull.Value);
+                    p.AddWithValue("$tokens", (object?)tokens ?? DBNull.Value);
+                }, token);
             }
             if (linked)
             {
@@ -382,11 +436,17 @@ internal sealed partial class MindCortexService
             await _store.MoveAsync(account, plan, "closed", "dismissed", ct);
             return;
         }
+        var compare = action.Action == "compare" && stage == "completed" && plan["attribution"] is null;
+        if (action.Action == "attribute" && stage == "completed" && action.Attribution is "format" or "scope" or "rework" or "rollback")
+        {
+            await _store.CompareDeliveryAsync(account, plan, action.Attribution, ct);
+            return;
+        }
         var send = action.Action == "send" && stage == "ready";
         var reconcile = action.Action == "reconcile" && stage is "unknown" or "sending" &&
             action.TaskId is { Length: > 4 and <= 128 } && action.TaskId.StartsWith("dsp_", StringComparison.Ordinal) &&
             action.TaskId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
-        if (!send && !reconcile && !(action.Action == "check" && stage == "tracking"))
+        if (!compare && !send && !reconcile && !(action.Action == "check" && stage == "tracking"))
         {
             throw stale;
         }
@@ -435,9 +495,19 @@ internal sealed partial class MindCortexService
             if (task is not { Length: > 4 and <= 128 } || !task.StartsWith("dsp_", StringComparison.Ordinal) ||
                 task.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) ||
                 !send && task != args["taskId"]!.ToString() || receipt["operationId"]?.ToString() != action.Operation ||
+                receipt["engine"] is { } engine && engine.ToString() != plan["engine"]!.ToString() ||
                 receipt["workspaceId"]?.ToString() != workspace || receipt["mode"]?.ToString() != "read-only-analysis")
             {
                 throw new InvalidDataException();
+            }
+            if (compare)
+            {
+                if (receipt["status"]?.ToString() != "completed" || receipt["comparison"]?.ToString() is not ("changed" or "unchanged"))
+                {
+                    throw stale;
+                }
+                await _store.CompareDeliveryAsync(account, plan, receipt["comparison"]!.ToString(), ct);
+                return;
             }
             if (plan["procedureId"] is not null && plan["result"] is null)
             {
@@ -454,12 +524,12 @@ internal sealed partial class MindCortexService
                 _ => throw new InvalidDataException()
             };
             await _store.MoveAsync(account, plan, next, next == "blocked" ? "invalid_receipt" : status!, ct, task,
-                next == "review" ? summary : null);
+                next == "review" ? summary : null, receipt: receipt);
         }
         catch (Exception ex) when (ex is MistyBerrySdkException or IOException or HttpRequestException or InvalidOperationException
             or JsonException or InvalidDataException or OperationCanceledException or FormatException or ArgumentException)
         {
-            if (send || plan["procedureId"] is not null && plan["result"] is null)
+            if (!compare && (send || plan["procedureId"] is not null && plan["result"] is null))
             {
                 await _store.MoveAsync(account, plan, !send || invoked ? "unknown" : "failed",
                     invoked ? "unconfirmed" : "ticket_denied", CancellationToken.None);
@@ -500,16 +570,45 @@ internal sealed partial class MindCortexService
         {
             if (!pendingRedemption)
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                try
-                {
-                    await client.RevokeMcpTicketAsync(ticket.TicketId, timeout.Token);
-                }
-                catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or OperationCanceledException)
-                {
-                    // 由内核限制次数和期限, 清理失败不能重发已有副作用的任务。
-                }
+                await ReturnTicketAsync(client, ticket);
             }
         }
     }
+
+    /// <summary>
+    /// 用独立短时限归还票据, 断连时由内核按原期限失效
+    /// </summary>
+    /// <param name="client">持有原在途身份的客户端</param>
+    /// <param name="ticket">当前操作单独申请的短票</param>
+    /// <returns>回收尝试完成任务</returns>
+    private static async Task ReturnTicketAsync(IMistyBerryKernelSdkClient client, MistyBerrySdkMcpTicketIssueResponse ticket)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await client.RevokeMcpTicketAsync(ticket.TicketId, timeout.Token);
+        }
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            // 由内核限制次数和期限, 清理失败不能重发已有副作用的任务。
+        }
+    }
+
+    /// <summary>
+    /// 校验单轮费用, 无法确认的金额保留为空
+    /// </summary>
+    /// <param name="raw">供应方报告的十进制美元文本</param>
+    /// <returns>合法费用或空值</returns>
+    internal static string? ValidCost(string? raw) =>
+        raw is { Length: > 0 and <= 28 } && decimal.TryParse(raw, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out _) ? raw : null;
+
+    /// <summary>
+    /// 仅在输入输出均合法时汇总本轮用量
+    /// </summary>
+    /// <param name="input">输入令牌</param>
+    /// <param name="output">输出令牌</param>
+    /// <returns>可表示的总量或未知</returns>
+    internal static int? ReportedTokens(int? input, int? output) =>
+        input >= 0 && output >= 0 && input <= int.MaxValue - output ? input + output : null;
 }

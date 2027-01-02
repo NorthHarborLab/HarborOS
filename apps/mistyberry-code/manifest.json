@@ -3,7 +3,7 @@
   "id": "mistyberry-code",
   "name": "MistyBerry Code",
   "description": "Monaco 多标签代码编辑器、共享工作区文件锁、全文搜索替换、Git 与 LSP/DAP 集成 IDE",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "icon": "mistyberry:code-studio",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 780 },

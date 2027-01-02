@@ -254,6 +254,10 @@ public sealed partial class AiCliService
             var promptTokens = reply["promptTokens"]!.GetValue<int>();
             var completionTokens = reply["completionTokens"]!.GetValue<int>();
             var externalSessionId = reply["session"]?.ToString();
+            var reported = reply["costDecimal"]?.ToString();
+            var cost = reported is { Length: > 0 and <= 28 } && decimal.TryParse(reported,
+                System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out _)
+                ? reported : null;
 
             if (reservationInvocationId is { } invocationId)
             {
@@ -276,7 +280,7 @@ public sealed partial class AiCliService
                     ExternalSessionId: externalSessionId,
                     PromptTokens: promptTokens,
                     CompletionTokens: completionTokens,
-                    Done: true),
+                    CostDecimal: cost, Done: true),
                 ct).ConfigureAwait(false);
 
             return new AiCliTurnSummary(promptTokens, completionTokens, sw.ElapsedMilliseconds, externalSessionId);

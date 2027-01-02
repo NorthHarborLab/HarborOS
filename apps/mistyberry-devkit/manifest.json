@@ -3,7 +3,7 @@
   "id": "mistyberry-devkit",
   "name": "开发者工作箱",
   "description": "集成本地代码片段笔记、API 调试草稿、桌面小组件与 MistyBerry 文件关联打开的全栈独立软件包",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "icon": "mistyberry:mistyberry-devkit",
   "webEntry": "index.html",
   "defaultSize": { "width": 980, "height": 640 },

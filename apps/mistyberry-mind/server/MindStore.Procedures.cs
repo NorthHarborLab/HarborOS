@@ -48,7 +48,8 @@ internal sealed partial class MindStore
                        reason=CASE WHEN expires_ms<=$now OR updated_ms<=$idle THEN 'expired' ELSE 'changed' END
                     WHERE account_id=$a AND stage!='paused' AND (
                         expires_ms<=$now OR updated_ms<=$idle OR generation!=(SELECT auth_generation FROM mind_accounts WHERE account_id=$a)
-                        OR dependency!=CASE engine WHEN 'agy' THEN $agy WHEN 'codex' THEN $codex ELSE '' END
+                        OR dependency!=CASE engine WHEN 'agy' THEN $agy WHEN 'codex' THEN $codex
+                            WHEN 'opencode' THEN $open WHEN 'deepseek-harness' THEN $deep WHEN 'cursor' THEN $cursor ELSE '' END
                         OR (stage IN ('eligible','enabled') AND (
                             SELECT COUNT(*) FROM mind_procedure_evidence e
                             WHERE e.account_id=m.account_id AND e.procedure_id=m.procedure_id
@@ -60,6 +61,9 @@ internal sealed partial class MindStore
                     p.AddWithValue("$idle", now - 14L * 86400000);
                     p.AddWithValue("$agy", available.GetValueOrDefault("agy", ""));
                     p.AddWithValue("$codex", available.GetValueOrDefault("codex", ""));
+                    p.AddWithValue("$open", available.GetValueOrDefault("opencode", ""));
+                    p.AddWithValue("$deep", available.GetValueOrDefault("deepseek-harness", ""));
+                    p.AddWithValue("$cursor", available.GetValueOrDefault("cursor", ""));
                 }, token);
             }
             if (changed > 0)

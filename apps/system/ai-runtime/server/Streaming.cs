@@ -36,9 +36,9 @@ internal sealed partial class RuntimeSession
         var prompt = input["prompt"]!.ToString();
         var instructions = input["instructions"]?.ToString();
         var mcp = input["mcp"]?.ToString();
-        var (used, generated, session) = await StreamCodexTurnAsync(cwd, cleanroom, model, mode, effort, thread,
+        var (used, generated, session, cost) = await StreamCodexTurnAsync(cwd, cleanroom, model, mode, effort, thread,
             prompt, instructions, EmitAsync, ct, mcp, input["key"]?.ToString(), input["images"] as JsonArray);
-        return new JsonObject { ["promptTokens"] = used, ["completionTokens"] = generated, ["session"] = session };
+        return new JsonObject { ["promptTokens"] = used, ["completionTokens"] = generated, ["session"] = session, ["costDecimal"] = cost };
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ internal sealed partial class RuntimeSession
     /// <param name="control">已校验的前台轮次标识</param>
     /// <param name="mcpDescriptor">可选洁净室 MCP 桥接挂载描述符</param>
     /// <returns>输入输出令牌统计与最新线程标识</returns>
-    private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId)> StreamCodexTurnAsync(
+    private async Task<(int PromptTokens, int CompletionTokens, string? ExternalSessionId, string? Cost)> StreamCodexTurnAsync(
         string rpcCwd,
         bool cleanroom,
         string model,
@@ -89,6 +89,7 @@ internal sealed partial class RuntimeSession
         var streamedThinking = false;
         var promptTokens = EstimateTokenCount(prompt);
         var completionTokens = 0;
+        string? turnCost = null;
         AiCliRpcClient? clientRef = null;
         LiveTurn? live = null;
         var approval = control is not null && mode != "plan" ? "on-request" : "never";
@@ -229,6 +230,10 @@ internal sealed partial class RuntimeSession
                     }
                     else
                     {
+                        if (status == "completed")
+                        {
+                            turnCost = ReadTurnCost(turn.GetField("usage"));
+                        }
                         turnDone.TrySetResult(status);
                     }
                 }
@@ -385,7 +390,7 @@ internal sealed partial class RuntimeSession
                     }
                 }
 
-                return (promptTokens, completionTokens, threadId);
+                return (promptTokens, completionTokens, threadId, turnCost);
             }
             finally
             {

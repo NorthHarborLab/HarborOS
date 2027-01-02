@@ -16,9 +16,9 @@
       },
       "MistyBerry.AppSdk": {
         "type": "Direct",
-        "requested": "[1.0.0, )",
-        "resolved": "1.0.0",
-        "contentHash": "3Afv7zFxZWa6Kh6xW+6wvGch4n1F0LJW9MrO9b5J+L7kV09ccXffKZKIfvBjqpOIqmZ7MRlDiXtogQgAk+uD8A=="
+        "requested": "[1.1.1, )",
+        "resolved": "1.1.1",
+        "contentHash": "v1hlhSwUjMTTfJ86R9QlzQPVOmYJwV7jrtqqvDbDDvUaf3pCv5UG+UHBxKGEY92k3fJXTfr/BJ0gkCymy+Bc8A=="
       }
     },
     "net11.0/linux-x64": {

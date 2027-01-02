@@ -17,7 +17,7 @@
 
 ## 脚手架、清单校验与后台包
 
-[MistyBerry.Packager](../sdk/MistyBerry.Packager/)（可执行文件名 `mistyberry-packager`）从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 动态发现最新已导出的 SDK 制品版本（[当前基线](sdk.md)为 `@mistyberry/desktop-sdk 3.0.0`、`MistyBerry.AppSdk 1.0.0`、`MistyBerry.Sqlite 0.3.0`），不硬编码历史预发布版本号。生成的前后端工程默认采用 `AppSidebarLayout` 可收缩图标侧栏（无重复 `<h1>` 双标题）、`useMistyBerryDesktop`、`useAppFeedback`（宿主级提示，零页内手写错误/成功提示条）、`useAppLoading`、`MistyBerryAppHost`（`AddMistyBerryApp` + `UseMistyBerryGateway`）、全量三行中文 XML 注释、显式花括号以及无私钥 `build-mbpkg.sh`。
+[MistyBerry.Packager](../sdk/MistyBerry.Packager/)（可执行文件名 `mistyberry-packager`）从 `.artifacts/sdk/nuget/` 与 `.artifacts/sdk/npm/` 动态发现最新已导出的 SDK 制品版本（[当前基线](sdk.md)为 `@mistyberry/desktop-sdk 3.0.0`、`MistyBerry.AppSdk 1.1.1`、`MistyBerry.Sqlite 0.3.0`），不硬编码历史预发布版本号。生成的前后端工程默认采用 `AppSidebarLayout` 可收缩图标侧栏（无重复 `<h1>` 双标题）、`useMistyBerryDesktop`、`useAppFeedback`（宿主级提示，零页内手写错误/成功提示条）、`useAppLoading`、`MistyBerryAppHost`（`AddMistyBerryApp` + `UseMistyBerryGateway`）、全量三行中文 XML 注释、显式花括号以及无私钥 `build-mbpkg.sh`。
 
 ```bash
 # 1. 默认全栈有界面应用（Vue 3 前端 + Native AOT Minimal API 后端）

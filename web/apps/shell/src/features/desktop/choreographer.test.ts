@@ -155,6 +155,38 @@ describe("desktop choreographer", () => {
     expect(batch.deliverIntent).not.toHaveBeenCalled();
   });
 
+  it("restores a review layout when access changes during the final preview delivery", async () => {
+    const batch = makeHarness({
+      apps: [makeApp("mistyberry-code"), makeApp("mistyberry-agent"), makeApp("host-ports")],
+    });
+    batch.deliverIntent.mockImplementation(() => {
+      batch.deps.canOpen = (app) => app.id !== "mistyberry-agent";
+      return true;
+    });
+    const result = await executeChoreography(
+      {
+        rollbackOnFailure: true,
+        steps: [
+          { appId: "mistyberry-code", slot: "left", params: { mindWorkspace: "ws" } },
+          { appId: "mistyberry-agent", slot: "top-right", params: { mindTask: "dsp_abc" } },
+          {
+            appId: "host-ports",
+            slot: "bottom-right",
+            intent: { intent: "preview-port", port: 5173 },
+          },
+        ],
+      },
+      batch.deps,
+    );
+    expect(batch.deliverIntent).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      ok: false,
+      rolledBack: true,
+      rejectedAppIds: ["mistyberry-agent"],
+    });
+    expect(batch.windows).toHaveLength(0);
+  });
+
   it("rejects unauthorized or unavailable apps cleanly without crashing the batch", async () => {
     const harness = makeHarness({ allowed: ["editor"] });
 

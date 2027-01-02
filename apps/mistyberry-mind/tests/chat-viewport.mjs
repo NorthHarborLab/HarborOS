@@ -119,9 +119,15 @@ async function checkChat(theme, width, reducedMotion) {
       .click();
     await page.locator(".records .signals svg").first().waitFor({ timeout: 5000 });
     await page.locator(".records textarea").fill("依赖检查");
-    assert.ok(await page.locator(".records form button").isDisabled());
+    const draft = page.getByRole("button", { name: /生成草稿|Create draft/ });
+    assert.ok(await draft.isDisabled());
+    await page.getByRole("button", { name: /拆成依赖步骤|Split into dependent steps/ }).click();
+    const steps = (await page.locator(".records textarea").inputValue()).split("\n");
+    assert.equal(steps.length, 3);
+    assert.equal(steps[1], "依赖检查");
+    assert.equal(await page.locator(".records form select option").count(), 5);
     await page.locator(".records form input.mind-select").fill("sample");
-    assert.ok(await page.locator(".records form button").isEnabled());
+    assert.ok(await draft.isEnabled());
     await page
       .locator(".records section")
       .first()

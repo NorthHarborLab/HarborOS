@@ -118,6 +118,8 @@ public sealed partial class AiCliStreamTurnTests
         Assert.Equal("tool_calls", last.FinishReason);
         Assert.Equal(13, last.PromptTokens);
         Assert.Equal(7, last.CompletionTokens);
+        Assert.Equal(reply.CostDecimal, last.CostDecimal);
+        Assert.All(chunks.Where(c => !c.Done), c => Assert.Null(c.CostDecimal));
         Assert.Equal(new MistyBerrySdkAiToolCall("id1", "search", "{}"), Assert.Single(last.ToolCalls!));
         var vectors = await sdk.CreateEmbeddingsAsync(new(["first", "second"], "runtime-model"));
         Assert.Equal(12, vectors.PromptTokens);

@@ -155,6 +155,7 @@ if (!props.host) {
     },
   });
 }
+watch(studio.reviewRevision, () => workspace.show("git"));
 watch(studio.hasAnyDirty, (dirty) => emit("dirty", dirty), { flush: "sync" });
 const terminalTarget = computed(() => {
   const w = studio.currentWorkspace.value;

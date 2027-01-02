@@ -55,8 +55,8 @@
       },
       "MistyBerry.AppSdk": {
         "type": "Transitive",
-        "resolved": "1.0.0",
-        "contentHash": "3Afv7zFxZWa6Kh6xW+6wvGch4n1F0LJW9MrO9b5J+L7kV09ccXffKZKIfvBjqpOIqmZ7MRlDiXtogQgAk+uD8A=="
+        "resolved": "1.1.1",
+        "contentHash": "v1hlhSwUjMTTfJ86R9QlzQPVOmYJwV7jrtqqvDbDDvUaf3pCv5UG+UHBxKGEY92k3fJXTfr/BJ0gkCymy+Bc8A=="
       },
       "Tomlyn": {
         "type": "Transitive",
@@ -107,7 +107,7 @@
         "type": "Project",
         "dependencies": {
           "MistyBerry.AiRuntime.Management": "[2.0.0, )",
-          "MistyBerry.AppSdk": "[1.0.0, )"
+          "MistyBerry.AppSdk": "[1.1.1, )"
         }
       },
       "mistyberry.airuntime.management": {

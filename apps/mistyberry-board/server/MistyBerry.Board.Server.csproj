@@ -11,7 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MistyBerry.Board.Tests" />
     <EmbeddedResource Include="Migrations/*.sql" LogicalName="MistyBerry.Board.Server.Migrations.%(Filename)%(Extension)" WithCulture="false" />
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
   </ItemGroup>
 </Project>

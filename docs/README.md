@@ -13,6 +13,7 @@
 | 改动通信协议、SDK 或依赖 | [SDK 与兼容性](sdk.md) | [制品导出与锁文件](engineering.md) |
 | 离线判断中文偏好范围 | [模型导入、启用与回退](offline-decision.md)、[独立实测](testing.md#离线分类验收) |
 | 接入线上决策服务 | [渠道授权与协议](online-decision.md)、[回环验收](testing.md#线上决策验收) |
+| 主脑只读派工与验收 | [操作指南](../apps/mistyberry-mind/README.md#0117-只读派工与验收) · [费用与授权边界](adr/0075-mind-dispatch-receipts.md) | [升级与回退](deployment.md#主脑只读派工与验收台) · [逐轮回执与验收台](testing.md#主脑逐轮回执与验收台) |
 | 主脑成长与资料 | [设计边界](adr/0053-mind-evolution.md)、[应用说明](../apps/mistyberry-mind/README.md) | [成长与资料验收](testing.md#主脑成长与资料验收) |
 | 受控执行与离线交接 | [主脑工作台](adr/0052-mind-local-workflows.md)、[探索舱](../apps/mistyberry-browser/README.md)、[离线恢复](../sdk/MistyBerry.Ark/README.md) | [测试矩阵](testing.md#工作台与离线交接验收) |
 | 本地重排与主脑复核 | [排序范围](adr/0049-local-rerank.md)、[派工与唤醒](adr/0050-mind-readonly.md)、[项目记忆和流程复用](adr/0051-mind-memory.md) | [主脑原生跨应用验收](testing.md#主脑原生跨应用验收) |

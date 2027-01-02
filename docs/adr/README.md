@@ -81,6 +81,7 @@
 - [0072 MistyBerry 品牌迁移](0072-mistyberry-brand-migration.md)
 - [0073 雾莓软件包名称与签名域](0073-mbpkg-package-format.md)
 - [0074 MistyBerry 独立身份与全新安装](0074-mistyberry-identities.md)
+- [0075 主脑派工、交付与逐轮费用](0075-mind-dispatch-receipts.md)
 
 ## 新建记录
 

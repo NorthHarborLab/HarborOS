@@ -8,7 +8,7 @@
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
   </ItemGroup>
 </Project>

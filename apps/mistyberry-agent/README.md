@@ -1,6 +1,6 @@
-# MistyBerry Agent 1.13.0
+# MistyBerry Agent 1.13.4
 
-MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌面 SDK 3.0.0](web/vendor/mistyberry-desktop-sdk-3.0.0.tgz)。后端使用 .NET 11 Native AOT、MistyBerry.AppSdk 1.0.0、MistyBerry.AiRuntime.Management 1.4.1、PdfPig 0.1.16 和 Microsoft.Data.Sqlite 11.0.1。
+MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌面 SDK 3.0.0](web/vendor/mistyberry-desktop-sdk-3.0.0.tgz)。后端使用 .NET 11 Native AOT、MistyBerry.AppSdk 1.1.1、MistyBerry.AiRuntime.Management 2.0.0、PdfPig 0.1.16 和 Microsoft.Data.Sqlite 11.0.1。
 
 开发顺序及未完成项见[七阶段计划](../../docs/ai-roadmap.md)。
 

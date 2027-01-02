@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.AiRuntime.Management" Version="2.0.0" />
     <InternalsVisibleTo Include="MistyBerry.AiSettings.Tests" />
   </ItemGroup>

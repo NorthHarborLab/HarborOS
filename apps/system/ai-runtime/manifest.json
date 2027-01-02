@@ -3,7 +3,7 @@
   "id": "ai-runtime",
   "name": "MistyBerry AI Runtime",
   "description": "托管模型协议和编程引擎会话的系统后台服务",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "icon": "mistyberry:ai-settings",
   "headless": true,
   "webEntry": "",

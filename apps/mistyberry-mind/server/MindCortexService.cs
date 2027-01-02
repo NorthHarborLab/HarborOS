@@ -179,7 +179,7 @@ internal sealed partial class MindCortexService
             }
             cliEngines.RemoveAll(disabledEngines.Contains);
         }
-        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or InvalidOperationException or OperationCanceledException)
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
         {
             if (ct.IsCancellationRequested)
             {
@@ -399,7 +399,7 @@ internal sealed partial class MindCortexService
         string replyText;
         string actualCoreUsed = "offline";
         int tokenCount = 0;
-        string costDecimal = "0";
+        string? costDecimal = null;
 
         if (localReply is not null)
         {
@@ -426,6 +426,7 @@ internal sealed partial class MindCortexService
                 memories,
                 history,
                 userText,
+                !resume && modality == "text" && refs.Length == 0 && selectedMode == "cli",
                 refs,
                 cards,
                 prefersEnglish,
@@ -478,12 +479,12 @@ internal sealed partial class MindCortexService
             cards,
             actualCoreUsed,
             tokenCount,
-            costDecimal,
+            costDecimal ?? "0",
             watch.ElapsedMilliseconds,
             ct, localReply is not null || refs.Length != 0 ? null :
                 (resume ? "resume/" : "turn/") + selectedMode + (actualCoreUsed == "offline" && selectedMode != "offline" ? "/paused" : ""), generation,
             project, memories.Length == 0 && localReply is null && refs.Length == 0 && policy != "once",
-            sourceTurn, onFrame is null && actualCoreUsed.StartsWith("api:", StringComparison.Ordinal),
+            sourceTurn, costDecimal is not null,
             pulse.CliVersions?.FirstOrDefault(v => actualCoreUsed.StartsWith("cli-cleanroom:", StringComparison.Ordinal) &&
                 v.StartsWith(actualCoreUsed[14..] + " ", StringComparison.Ordinal))).ConfigureAwait(false);
 
@@ -553,12 +554,13 @@ internal sealed partial class MindCortexService
  /// <param name="history">当前会话近期历史</param>
  /// <param name="userText">用户输入文本</param>
  /// <param name="refs">挂载上下文引用</param>
+ /// <param name="allowTool">仅允许前台文字新请求签发只读票据</param>
  /// <param name="cards">本轮生成的屏幕富卡片</param>
  /// <param name="en">是否偏好英文</param>
  /// <param name="onFrame">可选增量推送回调</param>
  /// <param name="ct">取消令牌</param>
  /// <returns>回复正文, 实际命中脑核, 计量 Token 与成本元组</returns>
-    private async Task<(string Reply, string CoreUsed, int Tokens, string Cost)> GenerateCortexReplyAsync(
+    private async Task<(string Reply, string CoreUsed, int Tokens, string? Cost)> GenerateCortexReplyAsync(
         string? traceId,
         string mode,
         MindPersonaProfileDto persona,
@@ -568,6 +570,7 @@ internal sealed partial class MindCortexService
         MindMemoryItemDto[] memories,
         MindTurnDto[] history,
         string userText,
+        bool allowTool,
         MindReferenceChipDto[] refs,
         MindScreenCardDto[] cards,
         bool en,
@@ -594,6 +597,8 @@ internal sealed partial class MindCortexService
 
                 var sb = new StringBuilder();
                 var completed = false;
+                string? cost = null;
+                int? tokens = null;
                 try
                 {
                     if (onFrame is null)
@@ -603,7 +608,7 @@ internal sealed partial class MindCortexService
                         {
                             throw new InvalidOperationException();
                         }
-                        return (result.Reply.Trim(), $"api:{targetModel}", result.PromptTokens + result.CompletionTokens, result.CostDecimal);
+                        return (result.Reply.Trim(), $"api:{targetModel}", result.PromptTokens + result.CompletionTokens, ValidCost(result.CostDecimal));
                     }
                     await foreach (var chunk in scopedSdk.StreamChatCompletionAsync(req, ct).ConfigureAwait(false))
                     {
@@ -612,6 +617,11 @@ internal sealed partial class MindCortexService
                             throw new InvalidOperationException();
                         }
                         completed = chunk.Done;
+                        if (completed)
+                        {
+                            cost = ValidCost(chunk.CostDecimal);
+                            tokens = ReportedTokens(chunk.PromptTokens, chunk.CompletionTokens);
+                        }
                         if (!string.IsNullOrEmpty(chunk.Delta))
                         {
                             sb.Append(chunk.Delta);
@@ -625,16 +635,21 @@ internal sealed partial class MindCortexService
                     var finalReply = sb.ToString().Trim();
                     if (completed && finalReply.Length > 0)
                     {
-                        return (finalReply, $"api:{targetModel}", Math.Max(1, finalReply.Length / 3), "0");
+                        return (finalReply, $"api:{targetModel}", tokens ?? Math.Max(1, finalReply.Length / 3), cost);
                     }
                 }
                 catch (MistyBerrySdkException ex)
                 {
                     apiFailureCode = ex.ErrorCode;
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidOperationException or OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
                 {
-                    apiFailureCode = "ai_upstream_failed";
+                    apiFailureCode = ex switch
+                    {
+                        IOException or HttpRequestException => "api_io_failed",
+                        OperationCanceledException => "api_timeout",
+                        _ => "ai_upstream_failed"
+                    };
                 }
             }
         }
@@ -648,24 +663,45 @@ internal sealed partial class MindCortexService
             {
                 var sb = new StringBuilder();
                 var cliPrompt = BuildCleanroomCliPrompt(systemPrompt, RecentForCore(history, "cli-cleanroom:" + engine), userText);
-                var totalTokens = 0;
+                int? totalTokens = null;
+                string? cost = null;
+                MistyBerrySdkMcpTicketIssueResponse? ticket = null;
                 var completed = false;
                 try
                 {
                     using var engineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     engineCts.CancelAfter(TimeSpan.FromSeconds(50));
 
+                    var tool = userText switch
+                    {
+                        "/pulse" => "host.pulse",
+                        "/pressure" => "host.pressure",
+                        _ => null
+                    };
+                    if (allowTool && tool is not null)
+                    {
+                        ticket = await scopedSdk.IssueMcpTicketAsync(new(MindStore.NewId("mind"), [tool],
+                            tool == "host.pulse" ? "{}" : new JsonObject
+                            {
+                                ["purpose"] = tool,
+                                ["argumentDigest"] = Convert.ToHexStringLower(SHA256.HashData("{}"u8))
+                            }.ToJsonString(), MaxCalls: 1, TtlSeconds: 60), engineCts.Token);
+                        cliPrompt += $"\nUse the single authorized tool {tool} with empty arguments once.";
+                    }
                     var turnReq = new MistyBerrySdkAiCliTurnRequest(
                         Engine: engine,
                         Prompt: cliPrompt,
                         Model: null,
                         Mode: "plan",
                         ExecutionMode: "cleanroom",
-                        Scene: "app:mistyberry-mind");
+                        Scene: "app:mistyberry-mind",
+                        SystemInstructions: "Read-only planning. Use only the explicitly granted MistyBerry MCP tool. Never run commands or access files.",
+                        McpSignedTicket: ticket?.SignedToken,
+                        McpServerName: ticket is null ? null : "mistyberry-commander");
 
                     await foreach (var ev in scopedSdk.StreamAiCliTurnAsync(turnReq, engineCts.Token).ConfigureAwait(false))
                     {
-                        if (completed)
+                        if (completed || ev.Kind == "interrupted" || ev.Done != (ev.Kind == "done" || ev.Kind == "error"))
                         {
                             throw new InvalidOperationException();
                         }
@@ -681,7 +717,8 @@ internal sealed partial class MindCortexService
                         else if (string.Equals(ev.Kind, "done", StringComparison.OrdinalIgnoreCase))
                         {
                             completed = true;
-                            totalTokens = (ev.PromptTokens ?? 0) + (ev.CompletionTokens ?? 0);
+                            totalTokens = ReportedTokens(ev.PromptTokens, ev.CompletionTokens);
+                            cost = ValidCost(ev.CostDecimal);
                         }
                         else if (string.Equals(ev.Kind, "error", StringComparison.OrdinalIgnoreCase))
                         {
@@ -692,23 +729,30 @@ internal sealed partial class MindCortexService
                     var cliReply = sb.ToString().Trim();
                     if (completed && cliReply.Length > 0)
                     {
-                        var reportedTokens = totalTokens > 0 ? totalTokens : Math.Max(1, cliReply.Length / 3);
-                        return (cliReply, $"cli-cleanroom:{engine}", reportedTokens, "0");
+                        var reportedTokens = totalTokens ?? Math.Max(1, cliReply.Length / 3);
+                        return (cliReply, $"cli-cleanroom:{engine}", reportedTokens, cost);
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     throw;
                 }
-                catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or InvalidOperationException or OperationCanceledException)
+                catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
                 {
                     cliFailureReason = ex switch
                     {
                         MistyBerrySdkException sdkEx => sdkEx.ErrorCode,
                         OperationCanceledException => "cli_timeout",
-                        IOException => "cli_io_failed",
+                        IOException or HttpRequestException => "cli_io_failed",
                         _ => "cli_unavailable"
                     };
+                }
+                finally
+                {
+                    if (ticket is not null)
+                    {
+                        await ReturnTicketAsync(scopedSdk, ticket);
+                    }
                 }
             }
         }
@@ -730,7 +774,7 @@ internal sealed partial class MindCortexService
             await onFrame(new MindStreamFrameDto(Type: "delta", DeltaText: localReply)).ConfigureAwait(false);
         }
 
-        return (localReply, "offline", 0, "0");
+        return (localReply, "offline", 0, null);
     }
 
  /// <summary>
@@ -740,7 +784,7 @@ internal sealed partial class MindCortexService
  /// <param name="availableEngines">可用引擎</param>
  /// <returns>获准的单个引擎或空集</returns>
     internal static string[] BuildOrderedCliCandidates(string? preferredEngine, string[] availableEngines) =>
-        availableEngines.Where(e => e.Equals(preferredEngine, StringComparison.OrdinalIgnoreCase)).Take(1).ToArray();
+        availableEngines.Where(e => e is "codex" or "agy" && e.Equals(preferredEngine, StringComparison.OrdinalIgnoreCase)).Take(1).ToArray();
 
  /// <summary>
  /// 组装传给无源码 bwrap 洁净室 CLI 统帅的近期对话上下文与当前伙伴消息
@@ -816,7 +860,7 @@ internal sealed partial class MindCortexService
         {
             var detail = (apiErrorCode ?? cliReason) switch
             {
-                "cli_timeout" or "cli_io_failed" or "cli_unavailable" or "api_unavailable" or "ai_upstream_failed"
+                "api_timeout" or "api_io_failed" or "cli_timeout" or "cli_io_failed" or "cli_unavailable" or "api_unavailable" or "ai_upstream_failed"
                     or "ai_cli_login_required" or "ai_cli_quota_exceeded" or "ai_concurrency_exceeded"
                     or "capability_denied" => apiErrorCode ?? cliReason,
                 _ => "channel_unavailable"

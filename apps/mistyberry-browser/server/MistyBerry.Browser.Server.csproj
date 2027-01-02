@@ -14,7 +14,7 @@
     <EmbeddedResource Include="../selkies/entrypoint.sh" LogicalName="MistyBerry.Browser.Server.SelkiesStartup" WithCulture="false" />
     <Content Remove="SandboxAssets/**" />
     <Content Include="SandboxAssets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
   </ItemGroup>
 </Project>

@@ -219,6 +219,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
   const uploadModalOpen = ref(false);
   const uploadTargetDir = ref("");
   const currentRootPath = ref<string>("");
+  const reviewRevision = ref(0);
   const extensions = host() ? undefined : provideExtensions(() => currentRootPath.value);
   const currentBranch = ref<string | null>(null);
 
@@ -1848,6 +1849,23 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
 
   // Incoming intent handler (startup context.params + runtime client.onWindowOpened)
   async function handleIncomingParams(params?: DesktopOpenParams | null): Promise<boolean> {
+    if (typeof params?.mindWorkspace === "string") {
+      try {
+        if (!canRead.value || host()) return true;
+        const list = await client.devEditor.workspaces();
+        const entry = list.items.find((item) => item.workspaceId === params.mindWorkspace);
+        if (!entry || !canRead.value) throw Error("workspace");
+        registeredWorkspaces.value = list.items;
+        workspaceCanWrite.value = list.canWrite;
+        if (!(await activateWorkspace(entry.rootPath)) ||
+          currentWorkspace.value?.workspaceId !== params.mindWorkspace || !canRead.value)
+          throw Error("workspace");
+        reviewRevision.value++;
+      } catch {
+        notifyError(t("无法打开已授权工作区", "The authorized workspace is unavailable."));
+      }
+      return true;
+    }
     const target = resolveOpenWorkspaceIntent(params);
     if (!target) return false;
 
@@ -2003,6 +2021,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
     uploadModalOpen,
     uploadTargetDir,
     currentRootPath,
+    reviewRevision,
     currentWorkspace,
     currentBranch,
     showIgnored,

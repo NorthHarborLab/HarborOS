@@ -1361,6 +1361,7 @@ onBeforeUnmount(() => {
       </section>
 
       <MindOperations
+        :client="fullClient"
         v-else-if="activeTab === 'operations'"
         :backend="fullClient.appBackend"
         :question="

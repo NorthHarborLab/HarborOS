@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "mistyberry-docker",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "name": "MistyBerry Docker",
   "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端",
   "icon": "mistyberry:host-docker",

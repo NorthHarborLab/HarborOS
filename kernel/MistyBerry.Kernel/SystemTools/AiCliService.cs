@@ -1346,6 +1346,7 @@ public sealed partial class AiCliService
     /// <param name="status">执行状态 (success 或 failed)</param>
     /// <param name="errorMessage">可选错误摘要</param>
     /// <param name="ct">取消令牌</param>
+    /// <param name="reportedCost">当前轮次明确报告的美元费用, 缺失时沿用订阅账本默认值</param>
     /// <returns>异步写入任务</returns>
     public async Task RecordInvocationAsync(
         long accountId,
@@ -1357,7 +1358,8 @@ public sealed partial class AiCliService
         long durationMs,
         string status,
         string? errorMessage,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? reportedCost = null)
     {
         var safeEngine = IsEngine(engine) ? engine : "cli";
         var safeModel = string.IsNullOrWhiteSpace(model) ? "default" : model.Trim();
@@ -1367,13 +1369,14 @@ public sealed partial class AiCliService
         await _aiDb.ExecuteWriteAsync("""
             INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
                 completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms,meter)
-            VALUES($id,$account,$source,$logical,$upstream,$prompt,$completion,'0',$duration,$status,$error,$now,'cli')
+            VALUES($id,$account,$source,$logical,$upstream,$prompt,$completion,$cost,$duration,$status,$error,$now,'cli')
             """, p =>
         {
             p.AddWithValue("$id", SnowflakeId.NewId());
             p.AddWithValue("$account", accountId);
             p.AddWithValue("$source", safeSource);
             p.AddWithValue("$logical", logical);
+            p.AddWithValue("$cost", reportedCost ?? "0");
             p.AddWithValue("$upstream", safeModel);
             p.AddWithValue("$prompt", Math.Max(0, promptTokens));
             p.AddWithValue("$completion", Math.Max(0, completionTokens));

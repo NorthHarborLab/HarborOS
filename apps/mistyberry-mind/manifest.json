@@ -3,7 +3,7 @@
   "id": "mistyberry-mind",
   "name": "MistyBerry Mind",
   "description": "硅基共生主脑中枢：集成 Soma 四层神经门控、文字与语音双模全双工对话、API/CLI 统帅洁净室三档脑核与桌面空间编排",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "icon": "mistyberry:mistyberry-mind",
   "webEntry": "index.html",
   "defaultSize": { "width": 1340, "height": 840 },

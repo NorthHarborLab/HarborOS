@@ -3,7 +3,7 @@
   "id": "mistyberry-apiman",
   "name": "MistyBerry ApiMan",
   "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "icon": "mistyberry:api-client",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },

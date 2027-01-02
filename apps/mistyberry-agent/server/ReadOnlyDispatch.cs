@@ -70,12 +70,12 @@ internal sealed partial class Agent
         try
         {
             var output = new StringBuilder();
-            var done = false;
+            MistyBerrySdkAiCliTurnEvent? terminal = null;
             await using (stream)
             {
                 await foreach (var evt in stream.ReadEventsAsync(lifetime.Token))
                 {
-                    if (evt.Kind == "error")
+                    if (evt.Kind is "error" or "interrupted" || terminal is not null)
                     {
                         throw new InvalidDataException();
                     }
@@ -85,13 +85,16 @@ internal sealed partial class Agent
                     }
                     if (evt.Done)
                     {
-                        done = true;
-                        break;
+                        if (evt.Kind != "done")
+                        {
+                            throw new InvalidDataException();
+                        }
+                        terminal = evt;
                     }
                 }
             }
             var reply = output.ToString().Trim();
-            if (!done || reply.Length == 0)
+            if (terminal is null || reply.Length == 0)
             {
                 throw new InvalidDataException();
             }
@@ -100,6 +103,9 @@ internal sealed partial class Agent
                 if (row.Str("status") == "running")
                 {
                     row["pendingReply"] = TruncateText(reply, 1024);
+                    row["costDecimal"] = terminal.CostDecimal;
+                    row["promptTokens"] = terminal.PromptTokens;
+                    row["completionTokens"] = terminal.CompletionTokens;
                 }
             });
         }
@@ -115,7 +121,7 @@ internal sealed partial class Agent
     }
 
     /// <summary>
-    /// 在当前查询重新核权, 验证版本库状态后才允许向调用方提供结果
+    /// 在当前查询重新核权, 验证版本库状态后交付, 保留摘要供用户在半小时内核对变化
     /// </summary>
     /// <param name="record">含待复核回复的本地记录</param>
     /// <returns>复核任务, 变更或无法核权时关闭本次复用</returns>
@@ -144,7 +150,7 @@ internal sealed partial class Agent
                 row["status"] = "completed";
                 row["summary"] = row.Need("pendingReply");
                 row.Remove("pendingReply");
-                row.Remove("baseline");
+                row["deliveredAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             }
         });
     }

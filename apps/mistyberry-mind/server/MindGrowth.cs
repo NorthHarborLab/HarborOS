@@ -198,7 +198,7 @@ internal sealed partial class GrowthSession(SqliteWriteSession tx, long account,
             """);
         result["tasks"] = await RowsAsync("""
             SELECT json_object('id',r.operation,'engine',p.engine,'kind',coalesce(d.template,'analysis'),
-                'time',time_ms,'ms',elapsed,'rating',feedback,'outcome',outcome,'executor',r.executor,'version',d.dependency,'procedure',p.procedure_version)
+                'time',time_ms,'ms',elapsed,'cost',r.cost_decimal,'tokens',r.tokens,'attribution',r.attribution,'rating',feedback,'outcome',outcome,'executor',r.executor,'version',d.dependency,'procedure',p.procedure_version)
             FROM mind_reviews r JOIN mind_plans p USING(account_id,plan_id)
             LEFT JOIN mind_procedures d ON p.account_id=d.account_id AND d.procedure_id=p.procedure_id AND d.version=p.procedure_version
             WHERE r.account_id=$a AND p.workspace=$p AND p.generation=(SELECT auth_generation FROM mind_accounts WHERE account_id=$a) AND r.outcome NOT IN ('review','unknown')

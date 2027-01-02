@@ -3,7 +3,7 @@
   "id": "mistyberry-ladder",
   "name": "应用分流",
   "description": "宿主机应用分流代理规则、节点订阅、DNS 路由与实时连接监测软件",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "icon": "mistyberry:host-ladder",
   "webEntry": "index.html",
   "defaultSize": { "width": 1120, "height": 720 },

@@ -89,7 +89,7 @@
 
 | 应用 | 核心功能 |
 | --- | --- |
-| **[MistyBerry Mind](apps/mistyberry-mind/README.md)** | [主脑 0.1.13](apps/mistyberry-mind/README.md#0113-选择浏览器) 可从输入框旁选择浏览器设备。[浏览器指令](apps/mistyberry-mind/README.md#0112-浏览器指令) 支持在文字对话中打开网页、滚动与人工接管。提供成长与资料、七日趋势、战绩反馈和提醒审批。支持独立审议、微应用、历史复盘、闲时演练和 [Ark 离线交接](sdk/MistyBerry.Ark/README.md)。支持按项目确认、纠错和遗忘记忆。经独立复核的只读流程可手动启用，每次仍需核权。可按[本地策略](docs/sdk.md#候选路由)调整只读卡片顺序，支持文字与语音对话。左侧显示相册、个人白板的 MCP 调用状态，右侧跟随流式回复滚动。波形固定在对话区背景，适配深浅主题。支持 API、隔离 CLI 和离线模式。 |
+| **[MistyBerry Mind](apps/mistyberry-mind/README.md)** | [主脑 0.1.17](apps/mistyberry-mind/README.md#0117-只读派工与验收) 支持手动续接、分步只读派工和跨应用验收。可按战绩选择引擎、核对逐轮费用并反馈返工原因。从输入框旁[选择浏览器设备](apps/mistyberry-mind/README.md#0113-选择浏览器)。[浏览器指令](apps/mistyberry-mind/README.md#0112-浏览器指令) 支持在文字对话中打开网页、滚动与人工接管。提供成长与资料、七日趋势、战绩反馈和提醒审批。支持独立审议、微应用、历史复盘、闲时演练和 [Ark 离线交接](sdk/MistyBerry.Ark/README.md)。支持按项目确认、纠错和遗忘记忆。经独立复核的只读流程可手动启用，每次仍需核权。可按[本地策略](docs/sdk.md#候选路由)调整只读卡片顺序，支持文字与语音对话。左侧显示相册、个人白板的 MCP 调用状态，右侧跟随流式回复滚动。波形固定在对话区背景，适配深浅主题。支持 API、隔离 CLI 和离线模式。 |
 | **MistyBerry Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
 | **MistyBerry Agent** | AI 编程工作台，对接系统 AI 路由与 CLI 工具，在共享工作区审阅变更、管理 Git 和终端，并通过 MistyBerry Browser [验证开发页面](apps/mistyberry-agent/README.md#验证开发页面)。参见[升级顺序与权限](docs/deployment.md#agent-开发页面验证升级) |
 | **MistyBerry Board** | 个人白板与任务画布：多工作空间、双向状态绑定泳道（拖拽自动流转状态）、任务图片附件、开始/截止/提醒时间管理、依赖连线、桌面小组件与受控 MCP 任务服务 |

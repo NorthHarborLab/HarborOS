@@ -9,9 +9,12 @@ import {
 } from "@mistyberry/desktop-sdk";
 import { groupMetrics, paths, reportedCost, type ProcedureMetric } from "../procedureMetrics";
 import type { MindTurnDto } from "../types";
+import { decompose, engines, openDelivery, reasons as causes, recommend } from "../dispatch";
+import type { Report as GrowthReport } from "../growth";
 import { t, type MindMessageKey } from "../i18n";
 
 const props = defineProps<{
+  client: ReturnType<typeof createDesktopClient>;
   backend: ReturnType<typeof createDesktopClient>["appBackend"];
   feedback: AppFeedbackController;
   question?: MindTurnDto;
@@ -74,6 +77,8 @@ interface Plan {
   attempt: number;
   summary: string;
   task: string;
+  comparison?: string;
+  attribution?: (typeof causes)[number];
 }
 interface Report {
   resumable: string[];
@@ -84,6 +89,8 @@ interface Report {
     attempt: number;
     outcome: string;
     elapsed: number;
+    tokens?: number;
+    cost?: string;
     time: number;
   }[];
   plans: Plan[];
@@ -107,7 +114,59 @@ function fillDraft(procedure: Procedure) {
 }
 const workspace = ref("");
 const goal = ref("");
-const engine = ref("codex");
+const engine = ref<string>("codex");
+const port = ref<Record<string, string>>({});
+const causeLabels = {
+  format: "opFormat",
+  scope: "opScope",
+  rework: "opRework",
+  rollback: "opRollback",
+} as const;
+function split() {
+  const steps = decompose(goal.value, t("opInspect"), t("opVerify"));
+  if (!steps) return props.feedback.tip.warning(t("planNote"));
+  goal.value = steps;
+  draftInput.value?.focus();
+}
+async function suggest() {
+  const id = workspace.value;
+  const text = goal.value;
+  busy.value = true;
+  try {
+    const history = await props.backend.getJson<GrowthReport>(
+      "/growth?projectId=" + encodeURIComponent(id),
+    );
+    const choice = recommend(text, history);
+    if (!choice) return props.feedback.tip.info(t("opNoHistory"));
+    if (
+      (await props.feedback.message.question(
+        t("opUse", {
+          engine: choice.engine,
+          accepted: formatNumber(choice.adopted),
+          total: formatNumber(choice.count),
+        }),
+      )) &&
+      workspace.value === id &&
+      goal.value === text
+    )
+      engine.value = choice.engine;
+  } catch (err) {
+    props.feedback.notifyError(err, t("opError"));
+  } finally {
+    busy.value = false;
+  }
+}
+async function deliver(p: Plan) {
+  busy.value = true;
+  try {
+    const raw = port.value[p.id]?.trim();
+    await openDelivery(props.client, p, raw ? Number(raw) : undefined);
+  } catch {
+    props.feedback.tip.error(t("opError"));
+  } finally {
+    busy.value = false;
+  }
+}
 const curves = computed(() => {
   const values = report.value.samples;
   const last = values.at(-1)?.minute ?? 0;
@@ -120,7 +179,12 @@ const curves = computed(() => {
     };
   });
 });
-async function load(action?: string, plan?: Plan, procedure?: Procedure) {
+async function load(
+  action?: string,
+  plan?: Plan,
+  procedure?: Procedure,
+  attribution?: Plan["attribution"],
+) {
   if (busy.value) return;
   busy.value = true;
   try {
@@ -146,6 +210,7 @@ async function load(action?: string, plan?: Plan, procedure?: Procedure) {
               ? {
                   action,
                   planId: plan.id,
+                  attribution,
                   operation: plan.operation,
                   taskId: action === "reconcile" ? recovery.value[plan.id] : undefined,
                 }
@@ -208,6 +273,7 @@ onMounted(() => void load());
     <section class="mind-section-card">
       <h2 class="mind-section-title"><ListChecks :size="18" /> {{ t("plan") }}</h2>
       <p>{{ t("planNote") }}</p>
+      <p>{{ t("opToolHint") }}</p>
       <form @submit.prevent="load('draft')">
         <div class="actions">
           <input
@@ -219,8 +285,7 @@ onMounted(() => void load());
             :aria-label="t('workId')"
           />
           <select v-model="engine" class="mind-select" :aria-label="t('opEngine')">
-            <option>codex</option>
-            <option>agy</option>
+            <option v-for="item in engines" :key="item" :value="item">{{ item }}</option>
           </select>
         </div>
         <textarea
@@ -234,6 +299,17 @@ onMounted(() => void load());
           :aria-label="t('planGoal')"
         />
         <div class="mind-toolbar">
+          <button type="button" class="button secondary" :disabled="busy || !goal" @click="split">
+            {{ t("opSplit") }}
+          </button>
+          <button
+            type="button"
+            class="button secondary"
+            :disabled="busy || !workspace || !goal"
+            @click="suggest"
+          >
+            {{ t("opSuggest") }}
+          </button>
           <SquareSwitch v-model="replan" :label="t('procedureForce')" :disabled="busy" />
           <button class="button primary" :disabled="busy || !workspace || !goal">
             {{ t("planSave") }}
@@ -382,6 +458,48 @@ onMounted(() => void load());
         </form>
         <small v-if="p.task">{{ p.task }}</small>
         <blockquote v-if="p.summary">{{ p.summary }}</blockquote>
+        <template v-if="p.stage === 'completed' && p.task">
+          <small>{{ t("opReviewHint") }}</small>
+          <form class="actions" @submit.prevent="deliver(p)">
+            <input
+              v-model="port[p.id]"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{4,5}"
+              maxlength="5"
+              :placeholder="t('opPort')"
+              :aria-label="t('opPort')"
+              class="mind-select"
+            />
+            <button class="button primary" :disabled="busy">{{ t("opDelivery") }}</button>
+            <button
+              type="button"
+              v-if="!p.attribution"
+              class="button secondary"
+              :disabled="busy"
+              @click="load('compare', p)"
+            >
+              {{ t("opCompare") }}
+            </button>
+          </form>
+          <small>{{ t("opLimit") }}</small>
+          <p v-if="p.attribution">{{ t(causeLabels[p.attribution]) }}</p>
+          <template v-else-if="p.comparison === 'changed'">
+            <p>{{ t("opChanged") }}</p>
+            <div class="actions">
+              <button
+                v-for="cause in causes"
+                :key="cause"
+                class="button secondary"
+                :disabled="busy"
+                @click="load('attribute', p, undefined, cause)"
+              >
+                {{ t(causeLabels[cause]) }}
+              </button>
+            </div>
+          </template>
+          <p v-else-if="p.comparison === 'unchanged'">{{ t("opUnchanged") }}</p>
+        </template>
         <div class="actions">
           <button
             v-if="p.stage === 'ready'"
@@ -460,7 +578,13 @@ onMounted(() => void load());
           {{ row.attempt ? t("opRevision") : "" }}</span
         >
         <strong>{{ t(labels[row.outcome] ?? "opUnknown") }}</strong>
-        <span>{{ row.elapsed }} ms</span>
+        <span>{{ formatNumber(row.elapsed) }} ms</span>
+        <span>{{ row.tokens == null ? t("unreported") : formatNumber(row.tokens) }} Token</span>
+        <span>{{
+          row.cost == null
+            ? t("unreported")
+            : formatCurrency(Number(row.cost), "USD", { maximumFractionDigits: 10 })
+        }}</span>
       </article>
       <p v-if="!report.turns.length && !report.reviews?.length">{{ t("opEmpty") }}</p>
       <article v-for="(turn, i) in report.turns" :key="i" class="mind-toolbar">

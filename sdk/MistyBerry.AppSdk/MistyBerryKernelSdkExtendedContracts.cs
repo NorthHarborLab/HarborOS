@@ -302,13 +302,15 @@ public sealed record MistyBerrySdkAiToolCall(
 /// <param name="FinishReason">结束原因</param>
 /// <param name="PromptTokens">实际报告的输入用量</param>
 /// <param name="CompletionTokens">实际报告的输出用量</param>
+/// <param name="CostDecimal">仅成功终帧携带的本轮美元费用, 缺失或无法区分累计金额时为空</param>
 public sealed record MistyBerrySdkAiStreamChunk(
     string? Delta = null,
     bool Done = false,
     IReadOnlyList<MistyBerrySdkAiToolCall>? ToolCalls = null,
     string? FinishReason = null,
     int? PromptTokens = null,
-    int? CompletionTokens = null);
+    int? CompletionTokens = null,
+    string? CostDecimal = null);
 
 /// <summary>
 /// 描述文本向量化请求

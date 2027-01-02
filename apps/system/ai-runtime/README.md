@@ -1,6 +1,6 @@
 # MistyBerry AI Runtime
 
-`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 MistyBerry.AppSdk 1.0.0 的数据契约。MistyBerry Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
+`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 MistyBerry.AppSdk 1.1.1 的数据契约。MistyBerry Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
 
 ## 统一引擎与本机同步
 

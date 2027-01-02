@@ -12,6 +12,14 @@ namespace MistyBerry.Mind.Server;
 internal static class MindProcedures
 {
     /// <summary>
+    /// 工作区仅申请只读模式, 具体可用性仍由运行时握手确认
+    /// </summary>
+    /// <param name="engine">前台选择的引擎代码</param>
+    /// <returns>是否属于已接入的五个工作区引擎</returns>
+    internal static bool IsPlanEngine(string? engine) =>
+        engine is "agy" or "codex" or "opencode" or "deepseek-harness" or "cursor";
+
+    /// <summary>
     /// 精确识别已审阅的模板, 新增约束或开放式目标一律返回空
     /// </summary>
     /// <param name="goal">本次按行分隔的用户目标</param>
@@ -173,7 +181,7 @@ internal sealed partial class MindCortexService
             var engines = await ProcedureEngines(client, refresh, token);
             foreach (var item in engines.Items)
             {
-                if (item.Engine is "agy" or "codex" && item.Enabled && item.Available &&
+                if (MindProcedures.IsPlanEngine(item.Engine) && item.Enabled && item.Available &&
                     item.Version is { Length: > 0 and <= 96 } version && !string.IsNullOrWhiteSpace(version) &&
                     !version.Any(char.IsControl))
                 {

@@ -788,6 +788,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             ["git"] = "1:2.43.0-1",
             ["ffmpeg"] = "6.1.1",
             ["bubblewrap"] = "0.10.0",
+            ["util-linux"] = "2.39.3",
             ["python3"] = "3.12.3",
             ["nodejs"] = "22.0.0",
             ["tesseract-ocr"] = "5.3.4",

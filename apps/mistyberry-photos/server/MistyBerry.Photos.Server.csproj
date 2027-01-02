@@ -12,7 +12,7 @@
     <EmbeddedResource Include="Scenes.json" LogicalName="Scenes.json" />
     <Content Remove="Scenes.json" />
     <InternalsVisibleTo Include="MistyBerry.Photos.Server.Tests" />
-    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.1.1" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
     <PackageReference Include="MistyBerry.Vector" Version="0.2.0" />
     <PackageReference Include="MistyBerry.Inference" Version="0.3.0" />

@@ -7,7 +7,7 @@
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
 | `@mistyberry/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `3.0.0`（`.artifacts/sdk/npm/mistyberry-desktop-sdk-3.0.0.tgz`），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
-| `MistyBerry.AppSdk` | [SDK 工程](../sdk/MistyBerry.AppSdk/) | 独立后端 | 当前基线 `1.0.0`（`.artifacts/sdk/nuget/MistyBerry.AppSdk.1.0.0.nupkg`）及 `packages.lock.json` |
+| `MistyBerry.AppSdk` | [SDK 工程](../sdk/MistyBerry.AppSdk/) | 独立后端 | 当前基线 `1.1.1`（`.artifacts/sdk/nuget/MistyBerry.AppSdk.1.1.1.nupkg`）及 `packages.lock.json` |
 | `MistyBerry.Sqlite` | [SQLite 访问层](../kernel/MistyBerry.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `MistyBerry.Vector` | [向量计算](../sdk/MistyBerry.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
 | `MistyBerry.Inference` | [推理进程池](../sdk/MistyBerry.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.3.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
@@ -16,6 +16,12 @@
 | UDS、HTTP、事件与工具 | [后端客户端](../sdk/MistyBerry.AppSdk/MistyBerryKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
 
 应用版本、清单格式、SDK 版本与内核版本独立演进。禁止把 `@desktop/*`、工作区链接或 SDK 源代码路径泄露到交付包中。
+
+## 1.1.1 逐轮回执
+
+自 1.1 起，`MistyBerrySdkAiStreamChunk` 和 `MistyBerrySdkAiCliTurnEvent` 的成功终帧可以包含可选的 `CostDecimal`。值为非负十进制美元字符串，显式的 `"0"` 表示零，缺失、空值和无效值均按未知处理。API 采用本轮结算额。CLI 只接受本轮用量中的 `costUsd` 或 `cost_usd`，不得用订阅总价、预占或会话累计值补齐。调用方仍须处理旧帧。1.1.1 修正了模拟客户端的单行 SSE 编码，并允许配置测试模型目录。
+
+`agent.tasks.create` 与 `agent.tasks.status` 的结果可带 `engine`、`promptTokens`、`completionTokens` 和 `costDecimal`。交付后 30 分钟内重新查询已授权的只读任务可返回 `comparison`，取值为 `changed` 或 `unchanged`。缺失时不推断工作区未变化。见 [ADR 0075](adr/0075-mind-dispatch-receipts.md)。
 
 ## 版本规则
 

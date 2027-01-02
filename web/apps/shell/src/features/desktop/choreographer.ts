@@ -307,6 +307,8 @@ export async function executeChoreography(
         if (!(await deps.deliverIntent(win.id, step.intent))) {
           throw new Error("intent_delivery_failed");
         }
+        // An application can lose access while the last intent is in flight.
+        if (strict && !checkAccess()) return abortWithRollback("layout_access_denied");
       }
       outcomes.push({
         appId: step.appId,
