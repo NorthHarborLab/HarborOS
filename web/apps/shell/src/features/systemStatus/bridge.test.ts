@@ -14,7 +14,7 @@ const probes = {
 };
 it("projects all eight probes, ignoring host metadata", () => {
   expect(parseSystemStatus({ ...probes, uptimeSeconds: 7, architecture: "X64" })).toEqual({
-    project: "Harbor",
+    project: "MistyBerry",
     ready: true,
     services: Object.keys(probes).map((appId) => ({ appId, ready: true })),
   });

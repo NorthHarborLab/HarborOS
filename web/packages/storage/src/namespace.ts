@@ -14,7 +14,7 @@ export function storageNamespace(identity: StorageIdentity): string {
 export function storageLockName(
   identity: Pick<StorageIdentity, "accountId" | "environmentId">,
 ): string {
-  return `harbor:${storageDatabaseName(identity)}`;
+  return `mistyberry:${storageDatabaseName(identity)}`;
 }
 function encode(value: string): string {
   if (!value || value.length > 256)

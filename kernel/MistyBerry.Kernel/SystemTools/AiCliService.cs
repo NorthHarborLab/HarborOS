@@ -916,7 +916,7 @@ public sealed partial class AiCliService
             throw new FileNotFoundException($"CLI executable for {engine} not found");
         }
 
-        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"harbor-ai-cli-{Guid.NewGuid():N}");
+        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"mistyberry-ai-cli-{Guid.NewGuid():N}");
         var sandboxDir = Path.Combine(sandboxRoot, "work");
         var tempHome = Path.Combine(sandboxRoot, "home");
         Directory.CreateDirectory(sandboxDir);
@@ -1007,7 +1007,7 @@ public sealed partial class AiCliService
             {
                 await RecordInvocationAsync(
                     accountId,
-                    string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource,
+                    string.IsNullOrWhiteSpace(callerSource) ? "mistyberry-cli" : callerSource,
                     engine,
                     model,
                     promptTokens,
@@ -1031,7 +1031,7 @@ public sealed partial class AiCliService
                 {
                     await RecordInvocationAsync(
                         accountId,
-                        string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource,
+                        string.IsNullOrWhiteSpace(callerSource) ? "mistyberry-cli" : callerSource,
                         engine,
                         model,
                         estimatedPromptTokens,
@@ -1187,7 +1187,7 @@ public sealed partial class AiCliService
         args.Add("TMPDIR");
         args.Add("/tmp");
         args.Add("--setenv");
-        args.Add("HARBOR_AI_CLEANROOM");
+        args.Add("MISTYBERRY_AI_CLEANROOM");
         args.Add("1");
 
         if (options.McpStdioBridgeEnv is not null)
@@ -1238,7 +1238,7 @@ public sealed partial class AiCliService
         var bwrapPath = ResolveBwrapBinary()
             ?? throw new FileNotFoundException("Bubblewrap (bwrap) binary not found on host");
 
-        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"harbor-ai-cleanroom-{Guid.NewGuid():N}");
+        var sandboxRoot = Path.Combine(Path.GetTempPath(), $"mistyberry-ai-cleanroom-{Guid.NewGuid():N}");
         var emptyWorkdir = Path.Combine(sandboxRoot, "work");
         var tempHome = Path.Combine(sandboxRoot, "home");
         Directory.CreateDirectory(emptyWorkdir);
@@ -1363,7 +1363,7 @@ public sealed partial class AiCliService
         var safeModel = string.IsNullOrWhiteSpace(model) ? "default" : model.Trim();
         var logical = $"{safeEngine}:{safeModel}";
         var safeStatus = status is "success" or "succeeded" ? "success" : "failed";
-        var safeSource = string.IsNullOrWhiteSpace(callerSource) ? "harbor-cli" : callerSource.Trim();
+        var safeSource = string.IsNullOrWhiteSpace(callerSource) ? "mistyberry-cli" : callerSource.Trim();
         await _aiDb.ExecuteWriteAsync("""
             INSERT INTO ai_invocations(id,account_id,caller_source,model_logical_name,upstream_model,prompt_tokens,
                 completion_tokens,cost_decimal,duration_ms,status,error_message,created_at_ms,meter)
@@ -2057,7 +2057,7 @@ public sealed partial class AiCliService
         {
             w.WriteStartObject();
             w.WriteStartObject("clientInfo");
-            w.WriteString("name", "harbor-os");
+            w.WriteString("name", "mistyberry-os");
             w.WriteString("version", "1.0.0");
             w.WriteEndObject();
             w.WriteStartObject("capabilities");

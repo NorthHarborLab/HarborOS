@@ -16,7 +16,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="call">通过目录和票据核验的工具请求</param>
     /// <param name="ct">调用取消信号</param>
     /// <returns>媒体短期引用或者只读模型摘要</returns>
-    private async Task<string> McpMediaModelsAsync(HttpContext ctx, HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct) =>
+    private async Task<string> McpMediaModelsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, McpToolCall call, CancellationToken ct) =>
         await SearchMediaAsync(ctx, identity, call.Account, call.TicketId, call.Arguments, ct, call.Name);
 
     /// <summary>
@@ -28,7 +28,7 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>去除服务提供方字段后的应用请求</returns>
     internal static JsonObject PhotoToolInput(string tool, JsonObject args, string caller)
     {
-        if (args["provider"]?.GetValue<string>() != "harbor-photos")
+        if (args["provider"]?.GetValue<string>() != "mistyberry-photos")
         {
             throw new ArgumentException();
         }

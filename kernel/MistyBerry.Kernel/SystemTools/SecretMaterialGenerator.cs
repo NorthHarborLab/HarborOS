@@ -68,7 +68,7 @@ internal static class SecretMaterialGenerator
                 var obj = new JsonObject
                 {
                     ["privateKey"] = key.ExportPkcs8PrivateKeyPem(),
-                    ["publicKey"] = ExportOpenSshEcdsaPublicKey(key, "harbor"),
+                    ["publicKey"] = ExportOpenSshEcdsaPublicKey(key, "mistyberry"),
                 };
                 plaintext = obj.ToJsonString();
                 return true;

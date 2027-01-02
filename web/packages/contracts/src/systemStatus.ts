@@ -1,5 +1,5 @@
 export interface DesktopSystemStatus {
-  project: "Harbor";
+  project: "MistyBerry";
   ready: boolean;
   services: { appId: string; ready: boolean }[];
 }

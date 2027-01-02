@@ -297,7 +297,7 @@ function submit() {
           </label>
           <label class="wide">
             <span>{{ t("workingDirOptional") }}</span>
-            <input v-model="form.workingDirectory" placeholder="/var/lib/harbor" />
+            <input v-model="form.workingDirectory" placeholder="/var/lib/mistyberry" />
           </label>
           <label class="wide">
             <span>{{ t("commandArgsPerLine") }}</span>

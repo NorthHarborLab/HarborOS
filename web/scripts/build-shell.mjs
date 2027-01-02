@@ -37,12 +37,12 @@ export async function mergeShellAssets(source, destination) {
 
 export async function buildShell({
   root = desktopRoot,
-  archive = resolve(root, ".artifacts/shell-assets"),
+  archive = resolve(root, ".artifacts/mistyberry-shell-assets"),
   runBuild = () => build({ configFile: resolve(root, "apps/shell/vite.config.ts") }),
 } = {}) {
   const assets = resolve(root, "apps/shell/dist/assets");
-  // Archive before Vite clears dist, then restore immutable chunks for already-open desktops.
-  await mergeShellAssets(assets, archive);
+  // Only retain chunks from successful builds of this protocol generation.
+  // An existing dist may still contain assets from an incompatible installation.
   await runBuild();
   await mergeShellAssets(assets, archive);
   await mergeShellAssets(archive, assets);

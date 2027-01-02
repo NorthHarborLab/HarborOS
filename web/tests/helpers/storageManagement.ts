@@ -22,7 +22,7 @@ export function storageManagementApp(kind: DesktopStorageAdminKind): AppManifest
       menuId: "storage.local-file",
       name: "MistyBerry File",
       description: "统一浏览与管理宿主机本地文件与逻辑桶",
-      icon: "harbor:local-files",
+      icon: "mistyberry:local-files",
       version: "1.1.0",
       entryUrl: "http://127.0.0.1:5725/",
       protocolVersion: 1,

@@ -1,6 +1,6 @@
 # 0041 MistyBerry Browser 自适应画面与单向视频
 
-状态为采纳，补充 [0038 浏览器隔离](0038-harbor-browser-sandbox-and-mind-governance.md)。
+状态为采纳，补充 [0038 浏览器隔离](0038-mistyberry-browser-sandbox-and-mind-governance.md)。
 
 ## 背景和约束
 
@@ -20,4 +20,4 @@
 
 ## 影响与验证
 
-更新 [浏览器包](../../apps/harbor-browser/README.md) 时检查 FFmpeg 依赖。验证视口坐标、清晰度恢复、UDP 不通回退、编码器退出、授权和断连清理。回退到旧包使用原始 JPEG 通道，无库表变更。
+更新 [浏览器包](../../apps/mistyberry-browser/README.md) 时检查 FFmpeg 依赖。验证视口坐标、清晰度恢复、UDP 不通回退、编码器退出、授权和断连清理。回退到旧包使用原始 JPEG 通道，无库表变更。

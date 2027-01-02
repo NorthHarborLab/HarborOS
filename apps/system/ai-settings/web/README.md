@@ -58,7 +58,7 @@
 | 启动权限     | `ai.settings/read`                                                  |
 | 可选动作     | `ai.settings/edit`、`ai.model/read`                                 |
 | 后端能力     | `audit.write`，用于记录保存清单和同步请求                           |
-| SDK 制品     | [mistyberry-desktop-sdk-2.0.0.tgz](vendor/mistyberry-desktop-sdk-2.0.0.tgz) |
+| SDK 制品     | [mistyberry-desktop-sdk-3.0.0.tgz](vendor/mistyberry-desktop-sdk-3.0.0.tgz) |
 
 能力声明：`aiManagement`=`"settings"`。
 

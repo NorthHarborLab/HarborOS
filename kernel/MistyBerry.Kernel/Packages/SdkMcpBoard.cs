@@ -22,7 +22,7 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 提供个人白板受控任务服务的独立软件包固定标识
     /// </summary>
-    private const string BoardProviderAppId = "harbor-board";
+    private const string BoardProviderAppId = "mistyberry-board";
 
     /// <summary>
     /// MistyBerry Board 清单声明的跨应用受控任务服务标识
@@ -32,7 +32,7 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 调用个人白板跨应用受控任务服务所需的显式能力名称
     /// </summary>
-    private const string BoardMcpCapability = "service.harbor-board.board-mcp";
+    private const string BoardMcpCapability = "service.mistyberry-board.board-mcp";
 
     /// <summary>
     /// 个人白板 MCP 响应原始字节与投影后 UTF-8 字节的最大硬上限 (256 KiB)
@@ -308,12 +308,12 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>经白名单投影且不超过 256 KiB 的 JSON 响应文本</returns>
     private async Task<string> McpBoardAsync(
         HttpContext ctx,
-        HarborSdkContextResponse identity,
+        MistyBerrySdkContextResponse identity,
         McpToolCall call,
         CancellationToken ct)
     {
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
-        var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var isDelegated = ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         var isReadTool = call.Name is "board.workspaces.match" or "board.workspaces.inspect" or "board.tasks.search";
 
         if (call.Account <= 0 ||
@@ -561,14 +561,14 @@ public sealed partial class KernelSdkSocketHost
             proxy.Request.ContentLength = payloadBytes.Length;
         }
 
-        if (ctx.Request.Headers.TryGetValue(HarborAppHost.HeaderTraceId, out var trace))
+        if (ctx.Request.Headers.TryGetValue(MistyBerryAppHost.HeaderTraceId, out var trace))
         {
-            proxy.Request.Headers[HarborAppHost.HeaderTraceId] = trace;
+            proxy.Request.Headers[MistyBerryAppHost.HeaderTraceId] = trace;
         }
 
-        if (ctx.Request.Headers.TryGetValue(HarborAppHost.HeaderDelegatedTaskToken, out var delegated))
+        if (ctx.Request.Headers.TryGetValue(MistyBerryAppHost.HeaderDelegatedTaskToken, out var delegated))
         {
-            proxy.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken] = delegated;
+            proxy.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken] = delegated;
         }
 
         if (ctx.Request.Headers.AcceptLanguage.Count > 0)
@@ -939,7 +939,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 实时复核归属账号活跃状态, 调用方与 harbor-board 双端启用状态及用户访问权与能力授权
+    /// 实时复核归属账号活跃状态, 调用方与 mistyberry-board 双端启用状态及用户访问权与能力授权
     /// </summary>
     /// <param name="accountId">调用归属账号编号</param>
     /// <param name="callerAppId">调用应用标识</param>

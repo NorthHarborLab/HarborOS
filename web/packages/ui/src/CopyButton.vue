@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
 <template>
   <button
     type="button"
-    class="harbor-copy-btn"
+    class="mistyberry-copy-btn"
     :class="[`is-${size}`, { 'is-copied': copied, 'is-icon-only': iconOnly }]"
     :disabled="disabled || !value"
     :aria-label="ariaLabel || (copied ? copiedLabel : label)"
@@ -67,7 +67,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.harbor-copy-btn {
+.mistyberry-copy-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -86,40 +86,40 @@ onBeforeUnmount(() => {
     border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out),
     color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
-.harbor-copy-btn.is-default {
+.mistyberry-copy-btn.is-default {
   min-height: 32px;
   padding: 0 12px;
 }
-.harbor-copy-btn.is-compact {
+.mistyberry-copy-btn.is-compact {
   min-height: 26px;
   padding: 0 8px;
 }
-.harbor-copy-btn.is-icon-only.is-compact {
+.mistyberry-copy-btn.is-icon-only.is-compact {
   width: 26px;
   padding: 0;
 }
-.harbor-copy-btn.is-icon-only.is-default {
+.mistyberry-copy-btn.is-icon-only.is-default {
   width: 32px;
   padding: 0;
 }
-.harbor-copy-btn > svg {
+.mistyberry-copy-btn > svg {
   display: block;
   flex: none;
 }
-.harbor-copy-btn:hover:not(:disabled) {
+.mistyberry-copy-btn:hover:not(:disabled) {
   background: var(--control-hover);
 }
-.harbor-copy-btn:focus-visible {
+.mistyberry-copy-btn:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
-.harbor-copy-btn.is-copied {
+.mistyberry-copy-btn.is-copied {
   color: var(--success);
   background: var(--success-soft);
   border-color: color-mix(in srgb, var(--success) 35%, transparent);
 }
-.harbor-copy-btn:disabled {
+.mistyberry-copy-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

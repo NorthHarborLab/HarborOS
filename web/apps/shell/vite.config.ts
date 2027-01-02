@@ -24,19 +24,19 @@ export default defineConfig({
   worker: { format: "es" },
   server: {
     host: "127.0.0.1",
-    port: Number(process.env.HARBOR_DESKTOP_PORT ?? 5680),
+    port: Number(process.env.MISTYBERRY_DESKTOP_PORT ?? 5680),
     strictPort: true,
     headers: isolationHeaders,
     proxy: {
       "/api": {
-        target: process.env.HARBOR_API_URL ?? "http://127.0.0.1:8080",
+        target: process.env.MISTYBERRY_API_URL ?? "http://127.0.0.1:8080",
         changeOrigin: true,
       },
     },
   },
   preview: {
     host: "127.0.0.1",
-    port: Number(process.env.HARBOR_DESKTOP_PORT ?? 5680),
+    port: Number(process.env.MISTYBERRY_DESKTOP_PORT ?? 5680),
     headers: isolationHeaders,
   },
   build: {

@@ -15,7 +15,7 @@ internal sealed partial class RuntimeSession
     /// </summary>
     /// <param name="input">原有应用请求</param>
     /// <returns>待内核附加路由和限额的请求体</returns>
-    internal static JsonObject ChatMessages(HarborSdkAiChatRequest input)
+    internal static JsonObject ChatMessages(MistyBerrySdkAiChatRequest input)
     {
         var messages = new JsonArray();
         if (!string.IsNullOrWhiteSpace(input.SystemPrompt))
@@ -27,7 +27,7 @@ internal sealed partial class RuntimeSession
             var item = new JsonObject { ["role"] = message.Role, ["content"] = message.Content };
             if (message.Images is { Count: > 0 } images)
             {
-                if (message.Role != "user" || !HarborSdkAiImage.Valid(images))
+                if (message.Role != "user" || !MistyBerrySdkAiImage.Valid(images))
                 {
                     throw new InvalidDataException();
                 }
@@ -82,9 +82,9 @@ internal sealed partial class RuntimeSession
     /// <returns>回复与结构化用量</returns>
     private async Task<JsonObject> ChatAsync(JsonObject command, CancellationToken ct)
     {
-        var input = command["request"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest) ?? throw new ArgumentException();
+        var input = command["request"].Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiChatRequest) ?? throw new ArgumentException();
         await SendAsync(new JsonObject { ["post"] = ChatMessages(input) }, ct);
-        var calls = new SortedDictionary<int, HarborSdkAiToolCall>();
+        var calls = new SortedDictionary<int, MistyBerrySdkAiToolCall>();
         var reply = new StringBuilder();
         JsonObject? usage = null;
         string? reason = null;

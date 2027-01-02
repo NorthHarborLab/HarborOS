@@ -12,7 +12,7 @@ namespace MistyBerry.Kernel.SystemTools;
 /// 描述挂载到洁净室 CLI 会话内的单轮 MCP stdio 桥接器配置
 /// </summary>
 /// <param name="ServerName">CLI 侧暴露的 MCP 服务名称</param>
-/// <param name="HostBridgeBinaryPath">宿主机上 harbor-mcp-bridge 可执行文件绝对路径</param>
+/// <param name="HostBridgeBinaryPath">宿主机上 mistyberry-mcp-bridge 可执行文件绝对路径</param>
 /// <param name="HostSocketDirectory">宿主机上存放 mcp.sock 的专用目录路径</param>
 internal sealed record AiCliCleanroomMcpDescriptor(
     string ServerName,
@@ -54,7 +54,7 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     /// <summary>
     /// 单轮绑定的 MCP RPC 转发委托
     /// </summary>
-    private readonly Func<HarborSdkMcpRpcRequest, CancellationToken, Task<HarborSdkMcpRpcResponse>> rpcHandler;
+    private readonly Func<MistyBerrySdkMcpRpcRequest, CancellationToken, Task<MistyBerrySdkMcpRpcResponse>> rpcHandler;
 
     /// <summary>
     /// 周期检查票据未撤销且未过期的健康校验委托
@@ -111,7 +111,7 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     /// </summary>
     /// <param name="socketDirectory">专用于本轮 mcp.sock 的空目录路径</param>
     /// <param name="serverName">暴露给 CLI 的 MCP 服务名称</param>
-    /// <param name="bridgeBinaryPath">harbor-mcp-bridge 可执行文件路径</param>
+    /// <param name="bridgeBinaryPath">mistyberry-mcp-bridge 可执行文件路径</param>
     /// <param name="rpcHandler">绑定单票据的 JSON-RPC 处理委托</param>
     /// <param name="ticketHealthCheck">票据未撤销且未过期的巡检委托</param>
     /// <param name="parentCt">外层请求取消令牌</param>
@@ -119,7 +119,7 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
         string socketDirectory,
         string serverName,
         string bridgeBinaryPath,
-        Func<HarborSdkMcpRpcRequest, CancellationToken, Task<HarborSdkMcpRpcResponse>> rpcHandler,
+        Func<MistyBerrySdkMcpRpcRequest, CancellationToken, Task<MistyBerrySdkMcpRpcResponse>> rpcHandler,
         Func<CancellationToken, Task<(bool Valid, string? ErrorCode)>> ticketHealthCheck,
         CancellationToken parentCt)
     {
@@ -156,7 +156,7 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     /// 启动单轮洁净室 MCP 套接字宿主并在必要时规范化服务名称
     /// </summary>
     /// <param name="socketDirectory">用于绑定 mcp.sock 的专用目录</param>
-    /// <param name="serverName">可选服务名 (默认 harbor)</param>
+    /// <param name="serverName">可选服务名 (默认 mistyberry)</param>
     /// <param name="rpcHandler">绑定唯一票据的 JSON-RPC 处理回调</param>
     /// <param name="ticketHealthCheck">票据撤票与过期巡检回调</param>
     /// <param name="parentCt">外层取消令牌</param>
@@ -165,13 +165,13 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     internal static AiCliCleanroomMcpSession Start(
         string socketDirectory,
         string? serverName,
-        Func<HarborSdkMcpRpcRequest, CancellationToken, Task<HarborSdkMcpRpcResponse>> rpcHandler,
+        Func<MistyBerrySdkMcpRpcRequest, CancellationToken, Task<MistyBerrySdkMcpRpcResponse>> rpcHandler,
         Func<CancellationToken, Task<(bool Valid, string? ErrorCode)>> ticketHealthCheck,
         CancellationToken parentCt,
         string? bridgeBinaryOverride = null)
     {
         var bridgePath = bridgeBinaryOverride ?? ResolveBridgeBinaryPath()
-            ?? throw new FileNotFoundException("harbor-mcp-bridge binary not found");
+            ?? throw new FileNotFoundException("mistyberry-mcp-bridge binary not found");
         Directory.CreateDirectory(socketDirectory);
         if (OperatingSystem.IsLinux())
         {
@@ -190,18 +190,18 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// 按环境变量, 宿主目录与仓库构建输出顺序定位 harbor-mcp-bridge 可执行文件
+    /// 按环境变量, 宿主目录与仓库构建输出顺序定位 mistyberry-mcp-bridge 可执行文件
     /// </summary>
     /// <returns>已存在的绝对路径, 未找到时返回空值</returns>
     internal static string? ResolveBridgeBinaryPath()
     {
-        var env = Environment.GetEnvironmentVariable("HARBOR_MCP_BRIDGE_PATH");
+        var env = Environment.GetEnvironmentVariable("MISTYBERRY_MCP_BRIDGE_PATH");
         if (!string.IsNullOrWhiteSpace(env) && File.Exists(env))
         {
             return Path.GetFullPath(env);
         }
 
-        var besideKernel = Path.Combine(AppContext.BaseDirectory, "harbor-mcp-bridge");
+        var besideKernel = Path.Combine(AppContext.BaseDirectory, "mistyberry-mcp-bridge");
         if (File.Exists(besideKernel))
         {
             return besideKernel;
@@ -212,9 +212,9 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
         {
             var candidates = new[]
             {
-                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Release", "net11.0", "linux-x64", "publish", "harbor-mcp-bridge"),
-                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Release", "net11.0", "harbor-mcp-bridge"),
-                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Debug", "net11.0", "harbor-mcp-bridge")
+                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Release", "net11.0", "linux-x64", "publish", "mistyberry-mcp-bridge"),
+                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Release", "net11.0", "mistyberry-mcp-bridge"),
+                Path.Combine(dir.FullName, "sdk", "MistyBerry.McpBridge", "bin", "Debug", "net11.0", "mistyberry-mcp-bridge")
             };
             foreach (var candidate in candidates)
             {
@@ -244,7 +244,7 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
             return trimmed;
         }
 
-        return "harbor";
+        return "mistyberry";
     }
 
     /// <summary>
@@ -444,28 +444,28 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
     /// <returns>响应文本, 发送后是否关闭连接及可选断路原因</returns>
     private async Task<(string? Response, bool CloseAfterSend, string? TripReason)> HandleJsonRpcLineAsync(string line, CancellationToken ct)
     {
-        HarborSdkMcpRpcRequest? request;
+        MistyBerrySdkMcpRpcRequest? request;
         try
         {
             using var doc = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 12 });
-            request = doc.RootElement.Deserialize(KernelJsonContext.Default.HarborSdkMcpRpcRequest);
+            request = doc.RootElement.Deserialize(KernelJsonContext.Default.MistyBerrySdkMcpRpcRequest);
         }
         catch (JsonException)
         {
-            var parseErr = new HarborSdkMcpRpcResponse("2.0", "", Error: new HarborSdkMcpRpcError(-32700, "Parse error", "invalid_json"));
-            return (JsonSerializer.Serialize(parseErr, KernelJsonContext.Default.HarborSdkMcpRpcResponse), false, null);
+            var parseErr = new MistyBerrySdkMcpRpcResponse("2.0", "", Error: new MistyBerrySdkMcpRpcError(-32700, "Parse error", "invalid_json"));
+            return (JsonSerializer.Serialize(parseErr, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), false, null);
         }
 
         if (request is null || string.IsNullOrWhiteSpace(request.Method))
         {
-            var invalid = new HarborSdkMcpRpcResponse("2.0", request?.Id ?? "", Error: new HarborSdkMcpRpcError(-32600, "Invalid request", "invalid_request"));
-            return (JsonSerializer.Serialize(invalid, KernelJsonContext.Default.HarborSdkMcpRpcResponse), false, null);
+            var invalid = new MistyBerrySdkMcpRpcResponse("2.0", request?.Id ?? "", Error: new MistyBerrySdkMcpRpcError(-32600, "Invalid request", "invalid_request"));
+            return (JsonSerializer.Serialize(invalid, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), false, null);
         }
 
         if (!AllowedMethods.Contains(request.Method))
         {
-            var denied = new HarborSdkMcpRpcResponse("2.0", request.Id, Error: new HarborSdkMcpRpcError(-32601, "Method not allowed", "method_not_found"));
-            return (JsonSerializer.Serialize(denied, KernelJsonContext.Default.HarborSdkMcpRpcResponse), false, null);
+            var denied = new MistyBerrySdkMcpRpcResponse("2.0", request.Id, Error: new MistyBerrySdkMcpRpcError(-32601, "Method not allowed", "method_not_found"));
+            return (JsonSerializer.Serialize(denied, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), false, null);
         }
 
         if (request.Method == "notifications/initialized")
@@ -475,8 +475,8 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
 
         if (request.Method == "ping")
         {
-            var pong = new HarborSdkMcpRpcResponse("2.0", request.Id, Result: new JsonObject());
-            return (JsonSerializer.Serialize(pong, KernelJsonContext.Default.HarborSdkMcpRpcResponse), false, null);
+            var pong = new MistyBerrySdkMcpRpcResponse("2.0", request.Id, Result: new JsonObject());
+            return (JsonSerializer.Serialize(pong, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), false, null);
         }
 
         if (request.Method == "initialize")
@@ -490,19 +490,19 @@ internal sealed class AiCliCleanroomMcpSession : IAsyncDisposable
                 },
                 ["serverInfo"] = new JsonObject
                 {
-                    ["name"] = "harbor-cleanroom-mcp",
+                    ["name"] = "mistyberry-cleanroom-mcp",
                     ["version"] = "1.0.0"
                 }
             };
-            var resp = new HarborSdkMcpRpcResponse("2.0", request.Id, Result: initResult);
-            return (JsonSerializer.Serialize(resp, KernelJsonContext.Default.HarborSdkMcpRpcResponse), false, null);
+            var resp = new MistyBerrySdkMcpRpcResponse("2.0", request.Id, Result: initResult);
+            return (JsonSerializer.Serialize(resp, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), false, null);
         }
 
         var rpcResponse = await rpcHandler(request, ct).ConfigureAwait(false);
         var errorCode = rpcResponse.Error?.ErrorCode;
         var closeAfter = errorCode == "ticket_budget_exceeded";
         var tripReason = errorCode is "ticket_revoked" or "ticket_expired" or "ticket_not_found" ? errorCode : null;
-        return (JsonSerializer.Serialize(rpcResponse, KernelJsonContext.Default.HarborSdkMcpRpcResponse), closeAfter, tripReason);
+        return (JsonSerializer.Serialize(rpcResponse, KernelJsonContext.Default.MistyBerrySdkMcpRpcResponse), closeAfter, tripReason);
     }
 
     /// <summary>

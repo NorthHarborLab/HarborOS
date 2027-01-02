@@ -115,7 +115,7 @@ internal sealed class StorageGraphNode
     public string? ParentDiskName { get; set; }
 
     /// <summary>
-    /// 获取若为 dm 映射设备时的映射名称如 harbor_crypt_data
+    /// 获取若为 dm 映射设备时的映射名称如 mistyberry_crypt_data
     /// </summary>
     public string? DmName { get; init; }
 
@@ -196,8 +196,8 @@ internal sealed class HostStorageDependencyGraph
         "/etc",
         "/usr",
         "/var",
-        "/opt/harbor",
-        "/var/lib/harbor",
+        "/opt/mistyberry",
+        "/var/lib/mistyberry",
         "/var/lib/docker",
         "/var/lib/containers",
     ];

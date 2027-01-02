@@ -173,7 +173,7 @@ public sealed class ManagementTests : IDisposable
         Assert.Equal("model='original'\n", Get(".codex/config.toml"));
         Assert.Equal(large, Get(".gemini/config/mcp_config.json"));
         Assert.False(File.Exists(Path.Combine(home.FullName, ".codex/skills/review/SKILL.md")));
-        Assert.False(File.Exists(Path.Combine(home.FullName, ".config/harbor-ai-runtime/managed.json")));
+        Assert.False(File.Exists(Path.Combine(home.FullName, ".config/mistyberry-ai-runtime/managed.json")));
     }
 
     /// <summary>
@@ -249,7 +249,7 @@ public sealed class ManagementTests : IDisposable
     [Fact]
     public void WorkspaceProfilesRoundTripWithScopedAcpServers()
     {
-        const string file = ".config/harbor-ai-runtime/deepseek-harness.json";
+        const string file = ".config/mistyberry-ai-runtime/deepseek-harness.json";
         Put(".cursor/mcp.json", """{"mcpServers":{"keep":{"command":"old"}}}""");
         Put("profile.json", """
             {"schema":1,"skills":[{"name":"review","source":"default.md","targets":["codex","agy","cursor","opencode","deepseek-harness"]}],
@@ -290,7 +290,7 @@ public sealed class ManagementTests : IDisposable
     [Fact]
     public void RawApiNeverLoadsCliContext()
     {
-        var request = RuntimeSession.ChatMessages(new HarborSdkAiChatRequest("hi"));
+        var request = RuntimeSession.ChatMessages(new MistyBerrySdkAiChatRequest("hi"));
         Assert.True(JsonNode.DeepEquals(Profile.Parse("""{"messages":[{"role":"user","content":"hi"}]}"""), request));
         Assert.Null(RuntimeSession.Resolve("api").Definition.Mcp);
         Assert.Null(RuntimeSession.Resolve("api").Definition.Skills);
@@ -328,12 +328,12 @@ public sealed class ManagementTests : IDisposable
     [Fact]
     public void InlineImagesAreTyped()
     {
-        var image = new HarborSdkAiImage("image/png", "iVBORw0KGgo=");
-        Assert.False(HarborSdkAiImage.Valid([image with { MimeType = "image/jpeg" }]));
-        Assert.False(HarborSdkAiImage.Valid([image with { Data = "https://example.invalid" }]));
-        var body = RuntimeSession.ChatMessages(new HarborSdkAiChatRequest(Messages: [new("user", "read", Images: [image])]));
+        var image = new MistyBerrySdkAiImage("image/png", "iVBORw0KGgo=");
+        Assert.False(MistyBerrySdkAiImage.Valid([image with { MimeType = "image/jpeg" }]));
+        Assert.False(MistyBerrySdkAiImage.Valid([image with { Data = "https://example.invalid" }]));
+        var body = RuntimeSession.ChatMessages(new MistyBerrySdkAiChatRequest(Messages: [new("user", "read", Images: [image])]));
         Assert.Equal("data:image/png;base64,iVBORw0KGgo=", body["messages"]![0]!["content"]![1]!["image_url"]!["url"]!.ToString());
         Assert.Throws<InvalidDataException>(() =>
-            RuntimeSession.ChatMessages(new HarborSdkAiChatRequest(Messages: [new("system", "read", Images: [image])])));
+            RuntimeSession.ChatMessages(new MistyBerrySdkAiChatRequest(Messages: [new("system", "read", Images: [image])])));
     }
 }

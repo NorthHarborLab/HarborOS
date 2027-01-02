@@ -20,29 +20,29 @@ internal sealed partial class CoreApi
     internal static void MapHostDisks(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/disks/topology", invoke(api =>
-            api.WithAccess("harbor-disks", () => api.HostResult(api.DiskTopology))));
+            api.WithAccess("mistyberry-disks", () => api.HostResult(api.DiskTopology))));
         routes.MapGet("/system/host/disks/smart", invoke(api =>
-            api.WithAccess("harbor-disks", () => api.HostResult(api.DiskSmart))));
+            api.WithAccess("mistyberry-disks", () => api.HostResult(api.DiskSmart))));
         routes.MapGet("/system/host/disks/smart/overview", invoke(api =>
-            api.WithAccess("harbor-disks", api.DiskSmartOverview)));
+            api.WithAccess("mistyberry-disks", api.DiskSmartOverview)));
         routes.MapGet("/system/host/disks/smart/assets/{id}/snapshots", invoke(api =>
-            api.WithAccess("harbor-disks", api.DiskSmartSnapshots)));
+            api.WithAccess("mistyberry-disks", api.DiskSmartSnapshots)));
         routes.MapPost("/system/host/disks/smart/probe", invoke(api =>
-            api.WithAccess("harbor-disks", () => api.HostResult(api.DiskSmartProbe))));
+            api.WithAccess("mistyberry-disks", () => api.HostResult(api.DiskSmartProbe))));
         routes.MapPost("/system/host/disks/smart/selftest", invoke(api =>
-            api.WithSudoAccess("harbor-disks", () => api.HostResult(api.DiskSmartSelfTest), "disks.smart.selftest")));
+            api.WithSudoAccess("mistyberry-disks", () => api.HostResult(api.DiskSmartSelfTest), "disks.smart.selftest")));
         routes.MapGet("/system/host/disks/smart/dictionary", invoke(api =>
-            api.WithAccess("harbor-disks", api.DiskSmartDictionaryList)));
+            api.WithAccess("mistyberry-disks", api.DiskSmartDictionaryList)));
         routes.MapPost("/system/host/disks/smart/dictionary", invoke(api =>
-            api.WithAccess("harbor-disks", api.DiskSmartDictionarySave)));
+            api.WithAccess("mistyberry-disks", api.DiskSmartDictionarySave)));
         routes.MapPut("/system/host/disks/smart/settings", invoke(api =>
-            api.WithAccess("harbor-disks", api.DiskSmartSettingsUpdate)));
+            api.WithAccess("mistyberry-disks", api.DiskSmartSettingsUpdate)));
         routes.MapGet("/system/host/disks/operations/journal", invoke(api =>
-            api.WithAccess("harbor-disks", () => api.HostResult(api.DiskJournal))));
+            api.WithAccess("mistyberry-disks", () => api.HostResult(api.DiskJournal))));
         routes.MapPost("/system/host/disks/operations/preview", invoke(api =>
-            api.WithSudoAccess("harbor-disks", () => api.HostResult(() => api.DiskOperation(false)), "disks.preview")));
+            api.WithSudoAccess("mistyberry-disks", () => api.HostResult(() => api.DiskOperation(false)), "disks.preview")));
         routes.MapPost("/system/host/disks/operations/submit", invoke(api =>
-            api.WithSudoAccess("harbor-disks", () => api.HostResult(() => api.DiskOperation(true)), "disks.submit")));
+            api.WithSudoAccess("mistyberry-disks", () => api.HostResult(() => api.DiskOperation(true)), "disks.submit")));
     }
 
     /// <summary>

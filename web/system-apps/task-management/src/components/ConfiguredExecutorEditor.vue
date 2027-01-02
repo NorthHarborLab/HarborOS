@@ -289,7 +289,7 @@ function submit() {
           </label>
           <label class="wide">
             <span>工作目录（可选）</span>
-            <input v-model="form.workingDirectory" placeholder="/var/lib/harbor" />
+            <input v-model="form.workingDirectory" placeholder="/var/lib/mistyberry" />
           </label>
           <label class="wide">
             <span>命令行参数（每行一个）</span>

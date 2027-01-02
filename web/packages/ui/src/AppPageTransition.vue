@@ -16,7 +16,7 @@ const controller = createPageTransitionController({
 </script>
 
 <template>
-  <div class="harbor-page-transition">
+  <div class="mistyberry-page-transition">
     <Transition
       :css="false"
       @enter="controller.enter"
@@ -24,7 +24,7 @@ const controller = createPageTransitionController({
       @enter-cancelled="controller.stop"
       @leave-cancelled="controller.stop"
     >
-      <div :key="pageKey" class="harbor-page-transition__pane">
+      <div :key="pageKey" class="mistyberry-page-transition__pane">
         <slot />
       </div>
     </Transition>
@@ -32,7 +32,7 @@ const controller = createPageTransitionController({
 </template>
 
 <style scoped>
-.harbor-page-transition {
+.mistyberry-page-transition {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -41,7 +41,7 @@ const controller = createPageTransitionController({
   min-height: 0;
 }
 
-.harbor-page-transition__pane {
+.mistyberry-page-transition__pane {
   grid-area: 1 / 1;
   display: flex;
   flex-direction: column;

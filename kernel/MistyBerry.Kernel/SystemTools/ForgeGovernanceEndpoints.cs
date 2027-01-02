@@ -89,7 +89,7 @@ internal sealed class DefaultForgeSandboxRunner(KernelOptions options) : IForgeS
         psi.ArgumentList.Add("--stage-out");
         psi.ArgumentList.Add(stagedDirectory);
         psi.Environment.Remove("SIGNING_KEY");
-        psi.Environment.Remove("HARBOR_PRIVATE_KEY");
+        psi.Environment.Remove("MISTYBERRY_PRIVATE_KEY");
         psi.Environment.Remove("LOCAL_PUBLISHER_PRIVATE_KEY");
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -132,7 +132,7 @@ internal sealed class DefaultForgeSandboxRunner(KernelOptions options) : IForgeS
         }
 
         var manifestBytes = await File.ReadAllBytesAsync(manifestPath, ct).ConfigureAwait(false);
-        var manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifest = JsonSerializer.Deserialize(manifestBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         if (manifest is null || string.IsNullOrWhiteSpace(manifest.Id) || string.IsNullOrWhiteSpace(manifest.Version))
         {
             return new ForgeSandboxVerifyResult(false, "unknown", "0.0.0", combined, "forge_manifest_invalid");
@@ -151,7 +151,7 @@ internal sealed class DefaultForgeSandboxRunner(KernelOptions options) : IForgeS
         {
             Path.Combine(AppContext.BaseDirectory, "scripts", "verify", "forge-sandbox-verify.sh"),
             Path.Combine(Directory.GetCurrentDirectory(), "scripts", "verify", "forge-sandbox-verify.sh"),
-            "/opt/harbor/os/scripts/verify/forge-sandbox-verify.sh"
+            "/opt/mistyberry/os/scripts/verify/forge-sandbox-verify.sh"
         };
         foreach (var path in candidates)
         {
@@ -190,7 +190,7 @@ internal static class ForgePackageSigner
     /// <param name="privateKeyPem">沙箱外发布者私钥 PEM</param>
     /// <param name="publicKeyPem">配套发布者公钥 PEM</param>
     /// <returns>归档文件 SHA-256 小写十六进制摘要与清单对象</returns>
-    internal static (string PackageSha256, HarborPackageManifest Manifest) PackAndSign(
+    internal static (string PackageSha256, MistyBerryPackageManifest Manifest) PackAndSign(
         string stagedDirectory,
         string outputPackagePath,
         string privateKeyPem,
@@ -209,11 +209,11 @@ internal static class ForgePackageSigner
         }
 
         var manifestBytes = File.ReadAllBytes(manifestPath);
-        var manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
+        var manifest = JsonSerializer.Deserialize(manifestBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
             ?? throw new InvalidOperationException("Invalid staged manifest.json");
         var files = new SortedDictionary<string, (byte[] Bytes, bool Executable)>(StringComparer.Ordinal)
         {
-            ["manifest.json"] = (JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest), false)
+            ["manifest.json"] = (JsonSerializer.SerializeToUtf8Bytes(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest), false)
         };
 
         if (Directory.Exists(Path.Combine(root, "web")))
@@ -226,10 +226,10 @@ internal static class ForgePackageSigner
             CollectSubdirectory(root, "server", files);
         }
 
-        var digests = new List<HarborPackageFileDigest>(files.Count);
+        var digests = new List<MistyBerryPackageFileDigest>(files.Count);
         foreach (var (entryPath, (bytes, _)) in files)
         {
-            digests.Add(new HarborPackageFileDigest(entryPath, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes))));
+            digests.Add(new MistyBerryPackageFileDigest(entryPath, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes))));
         }
 
         var canonical = MbpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
@@ -239,12 +239,12 @@ internal static class ForgePackageSigner
             throw new InvalidOperationException("Publisher keypair mismatch");
         }
 
-        var sigDoc = new HarborPackageSignature(
+        var sigDoc = new MistyBerryPackageSignature(
             PackageSigner.ComputeKeyId(publicKeyPem),
             "ecdsa-p256-sha256",
             digests,
             signature);
-        var sigBytes = JsonSerializer.SerializeToUtf8Bytes(sigDoc, HarborAppSdkJsonContext.Default.HarborPackageSignature);
+        var sigBytes = JsonSerializer.SerializeToUtf8Bytes(sigDoc, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageSignature);
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPackagePath)!);
         var tempPath = outputPackagePath + ".tmp";
@@ -366,7 +366,7 @@ internal sealed partial class CoreApi
         SqliteDatabase db,
         MasterKeyProvider keys,
         KernelOptions options,
-        IHarborHostBridge hostBridge)
+        IMistyBerryHostBridge hostBridge)
     {
         var routes = app.MapGroup("/api/governance/forge");
         routes.MapGet("/builds", Invoke(api =>
@@ -656,10 +656,10 @@ internal sealed partial class CoreApi
 
         var keyStore = context.RequestServices.GetRequiredService<LocalPublisherKeyStore>();
         var privateKeyPem = await File.ReadAllTextAsync(keyStore.PrivateKeyPath, Ct).ConfigureAwait(false);
-        var packagePath = Path.Combine(options.PackagesCatalogDirectory, $"{ArchivePackageId(row.AppId)}-{row.Version}.mbpkg");
+        var packagePath = Path.Combine(options.PackagesCatalogDirectory, $"{row.AppId}-{row.Version}.mbpkg");
         if (File.Exists(packagePath))
         {
-            packagePath = Path.Combine(Path.GetFullPath(options.DataDirectory), "forge-builds", $"{ArchivePackageId(row.AppId)}-{row.Version}-{buildId}.mbpkg");
+            packagePath = Path.Combine(Path.GetFullPath(options.DataDirectory), "forge-builds", $"{row.AppId}-{row.Version}-{buildId}.mbpkg");
         }
 
         var (packageSha, manifest) = ForgePackageSigner.PackAndSign(row.StagedDir, packagePath, privateKeyPem, keyStore.PublicKeyPem);
@@ -763,7 +763,7 @@ internal sealed partial class CoreApi
         var actorId = SnowflakeId.Parse(User.Profile.Id);
         if (!string.IsNullOrWhiteSpace(row.PreviousVersion))
         {
-            var prevPkg = Path.Combine(options.PackagesCatalogDirectory, $"{ArchivePackageId(row.AppId)}-{row.PreviousVersion}.mbpkg");
+            var prevPkg = Path.Combine(options.PackagesCatalogDirectory, $"{row.AppId}-{row.PreviousVersion}.mbpkg");
             if (!File.Exists(prevPkg))
             {
                 return Results.Json(
@@ -815,13 +815,5 @@ internal sealed partial class CoreApi
                 nowMs),
             KernelJsonContext.Default.ForgeBuildDto);
     }
-
-    /// <summary>
-    /// 将旧品牌的应用标识转成雾莓发行文件名, 不改变清单应用标识
-    /// </summary>
-    /// <param name="appId">已经验证的应用标识</param>
-    /// <returns>归档文件名前缀</returns>
-    private static string ArchivePackageId(string appId) =>
-        appId.StartsWith("harbor-", StringComparison.Ordinal) ? "mistyberry-" + appId["harbor-".Length..] : appId;
 
 }

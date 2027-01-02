@@ -228,7 +228,7 @@ watch(
       </article>
       <AuditScheduleCard
         :title="t('retention.scheduleCleanupTitle')"
-        task="harbor-audit.retention"
+        task="mistyberry-audit.retention"
         :readable="retentionVisible"
         :enabled="settings.autoCleanupEnabled"
         :kind="settings.cleanupScheduleKind"
@@ -240,7 +240,7 @@ watch(
       />
       <AuditScheduleCard
         :title="t('retention.schedulePartitionTitle')"
-        task="harbor-audit.partitions"
+        task="mistyberry-audit.partitions"
         :readable="retentionVisible"
         :enabled="settings.partitionsEnabled"
         :kind="settings.partitionScheduleKind"

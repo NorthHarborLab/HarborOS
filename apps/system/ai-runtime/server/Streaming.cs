@@ -16,8 +16,8 @@ internal sealed partial class RuntimeSession
     /// <param name="item">归一化事件</param>
     /// <param name="ct">连接取消信号</param>
     /// <returns>写入任务</returns>
-    private Task EmitAsync(HarborSdkAiCliTurnEvent item, CancellationToken ct) =>
-        SendAsync(new JsonObject { ["event"] = JsonSerializer.SerializeToNode(item, HarborAppSdkJsonContext.Default.HarborSdkAiCliTurnEvent) }, ct);
+    private Task EmitAsync(MistyBerrySdkAiCliTurnEvent item, CancellationToken ct) =>
+        SendAsync(new JsonObject { ["event"] = JsonSerializer.SerializeToNode(item, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliTurnEvent) }, ct);
 
     /// <summary>
     /// 在内核指定的隔离策略下处理 Codex 交互轮次
@@ -76,7 +76,7 @@ internal sealed partial class RuntimeSession
         string? externalSessionId,
         string prompt,
         string? systemInstructions,
-        Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
+        Func<MistyBerrySdkAiCliTurnEvent, CancellationToken, Task> emit,
         CancellationToken ct,
         string? mcpDescriptor,
         string? control,
@@ -154,7 +154,7 @@ internal sealed partial class RuntimeSession
                     {
                         streamedAssistant = true;
                         completionTokens += Math.Max(1, delta.Length / 4);
-                        await emit(new HarborSdkAiCliTurnEvent("assistant", Content: delta), token).ConfigureAwait(false);
+                        await emit(new MistyBerrySdkAiCliTurnEvent("assistant", Content: delta), token).ConfigureAwait(false);
                     }
                 }
                 else if (method is "item/reasoning/summaryTextDelta" or "item/reasoning/textDelta")
@@ -163,7 +163,7 @@ internal sealed partial class RuntimeSession
                     if (!string.IsNullOrEmpty(delta))
                     {
                         streamedThinking = true;
-                        await emit(new HarborSdkAiCliTurnEvent("thinking", Content: delta), token).ConfigureAwait(false);
+                        await emit(new MistyBerrySdkAiCliTurnEvent("thinking", Content: delta), token).ConfigureAwait(false);
                     }
                 }
                 else if (method == "item/completed")
@@ -177,7 +177,7 @@ internal sealed partial class RuntimeSession
                         {
                             streamedAssistant = true;
                             completionTokens += Math.Max(1, text.Length / 4);
-                            await emit(new HarborSdkAiCliTurnEvent("assistant", Content: text), token).ConfigureAwait(false);
+                            await emit(new MistyBerrySdkAiCliTurnEvent("assistant", Content: text), token).ConfigureAwait(false);
                         }
                     }
                     else if (itemType == "reasoning" && !streamedThinking)
@@ -186,7 +186,7 @@ internal sealed partial class RuntimeSession
                         if (!string.IsNullOrEmpty(text))
                         {
                             streamedThinking = true;
-                            await emit(new HarborSdkAiCliTurnEvent("thinking", Content: text), token).ConfigureAwait(false);
+                            await emit(new MistyBerrySdkAiCliTurnEvent("thinking", Content: text), token).ConfigureAwait(false);
                         }
                     }
                     else if (control is null && itemType is "commandExecution" or "fileChange" or "mcpToolCall" or "webSearch")
@@ -195,7 +195,7 @@ internal sealed partial class RuntimeSession
                             ?? item.GetString("tool")
                             ?? item.GetString("name")
                             ?? itemType;
-                        await emit(new HarborSdkAiCliTurnEvent("tool", Content: label, ToolName: itemType), token).ConfigureAwait(false);
+                        await emit(new MistyBerrySdkAiCliTurnEvent("tool", Content: label, ToolName: itemType), token).ConfigureAwait(false);
                     }
                 }
                 else if (method == "thread/tokenUsage/updated")
@@ -320,7 +320,7 @@ internal sealed partial class RuntimeSession
                 }
 
                 activeThread = threadId;
-                await emit(new HarborSdkAiCliTurnEvent("session", ExternalSessionId: threadId), ct).ConfigureAwait(false);
+                await emit(new MistyBerrySdkAiCliTurnEvent("session", ExternalSessionId: threadId), ct).ConfigureAwait(false);
 
                 var normalizedEffort = (effort ?? "medium").Trim().ToLowerInvariant();
                 if (normalizedEffort == "max")
@@ -381,7 +381,7 @@ internal sealed partial class RuntimeSession
                     }
                     if (await turnDone.Task.ConfigureAwait(false) == "interrupted")
                     {
-                        await emit(new HarborSdkAiCliTurnEvent("interrupted"), ct);
+                        await emit(new MistyBerrySdkAiCliTurnEvent("interrupted"), ct);
                     }
                 }
 

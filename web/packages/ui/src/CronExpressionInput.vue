@@ -199,15 +199,15 @@ function onSegmentInput(index: number, value: string) {
 </script>
 
 <template>
-  <div class="harbor-cron-editor">
-    <div class="harbor-cron-row">
+  <div class="mistyberry-cron-editor">
+    <div class="mistyberry-cron-row">
       <input
         :id="effectiveId"
         :value="currentValue"
         type="text"
         autocomplete="off"
         spellcheck="false"
-        class="harbor-cron-input"
+        class="mistyberry-cron-input"
         :class="{ 'is-invalid': currentValue.trim().length > 0 && !validation.valid }"
         :data-testid="testId"
         :aria-label="ariaLabel"
@@ -219,7 +219,7 @@ function onSegmentInput(index: number, value: string) {
       />
       <button
         type="button"
-        class="harbor-cron-toggle"
+        class="mistyberry-cron-toggle"
         :class="{ active: builderOpen }"
         :aria-expanded="builderOpen"
         :disabled="disabled"
@@ -230,13 +230,13 @@ function onSegmentInput(index: number, value: string) {
       </button>
     </div>
 
-    <div v-if="builderOpen && !disabled" class="harbor-cron-panel">
-      <div class="harbor-cron-presets" role="group" aria-label="常用 Cron 预设">
+    <div v-if="builderOpen && !disabled" class="mistyberry-cron-panel">
+      <div class="mistyberry-cron-presets" role="group" aria-label="常用 Cron 预设">
         <button
           v-for="preset in presets"
           :key="preset.id"
           type="button"
-          class="harbor-cron-chip"
+          class="mistyberry-cron-chip"
           :class="{ active: currentValue.trim() === preset.expression }"
           @click="applyPreset(preset.expression)"
         >
@@ -244,11 +244,11 @@ function onSegmentInput(index: number, value: string) {
         </button>
       </div>
 
-      <div class="harbor-cron-modes" role="tablist" aria-label="可视化编辑模式">
+      <div class="mistyberry-cron-modes" role="tablist" aria-label="可视化编辑模式">
         <button
           type="button"
           role="tab"
-          class="harbor-cron-tab"
+          class="mistyberry-cron-tab"
           :class="{ active: mode === 'interval' }"
           :aria-selected="mode === 'interval'"
           @click="mode = 'interval'"
@@ -258,7 +258,7 @@ function onSegmentInput(index: number, value: string) {
         <button
           type="button"
           role="tab"
-          class="harbor-cron-tab"
+          class="mistyberry-cron-tab"
           :class="{ active: mode === 'daily' }"
           :aria-selected="mode === 'daily'"
           @click="mode = 'daily'"
@@ -268,7 +268,7 @@ function onSegmentInput(index: number, value: string) {
         <button
           type="button"
           role="tab"
-          class="harbor-cron-tab"
+          class="mistyberry-cron-tab"
           :class="{ active: mode === 'weekly' }"
           :aria-selected="mode === 'weekly'"
           @click="mode = 'weekly'"
@@ -278,7 +278,7 @@ function onSegmentInput(index: number, value: string) {
         <button
           type="button"
           role="tab"
-          class="harbor-cron-tab"
+          class="mistyberry-cron-tab"
           :class="{ active: mode === 'monthly' }"
           :aria-selected="mode === 'monthly'"
           @click="mode = 'monthly'"
@@ -288,7 +288,7 @@ function onSegmentInput(index: number, value: string) {
         <button
           type="button"
           role="tab"
-          class="harbor-cron-tab"
+          class="mistyberry-cron-tab"
           :class="{ active: mode === 'fields' }"
           :aria-selected="mode === 'fields'"
           @click="mode = 'fields'"
@@ -297,30 +297,30 @@ function onSegmentInput(index: number, value: string) {
         </button>
       </div>
 
-      <div v-if="mode === 'interval'" class="harbor-cron-builder-row">
+      <div v-if="mode === 'interval'" class="mistyberry-cron-builder-row">
         <span>每</span>
         <input
           v-model.number="intervalStep"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="1"
           :max="intervalUnit === 'minute' ? 59 : 23"
           @change="applyInterval"
         />
-        <select v-model="intervalUnit" class="harbor-cron-select" @change="applyInterval">
+        <select v-model="intervalUnit" class="mistyberry-cron-select" @change="applyInterval">
           <option value="minute">分钟</option>
           <option value="hour">小时</option>
         </select>
         <span>执行一次</span>
-        <button type="button" class="harbor-cron-apply" @click="applyInterval">应用</button>
+        <button type="button" class="mistyberry-cron-apply" @click="applyInterval">应用</button>
       </div>
 
-      <div v-else-if="mode === 'daily'" class="harbor-cron-builder-row">
+      <div v-else-if="mode === 'daily'" class="mistyberry-cron-builder-row">
         <span>每天</span>
         <input
           v-model.number="dailyHour"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="0"
           max="23"
           aria-label="小时"
@@ -330,23 +330,23 @@ function onSegmentInput(index: number, value: string) {
         <input
           v-model.number="dailyMinute"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="0"
           max="59"
           aria-label="分钟"
           @change="applyDaily"
         />
         <span>分执行</span>
-        <button type="button" class="harbor-cron-apply" @click="applyDaily">应用</button>
+        <button type="button" class="mistyberry-cron-apply" @click="applyDaily">应用</button>
       </div>
 
-      <div v-else-if="mode === 'weekly'" class="harbor-cron-weekly">
-        <div class="harbor-cron-weekdays">
+      <div v-else-if="mode === 'weekly'" class="mistyberry-cron-weekly">
+        <div class="mistyberry-cron-weekdays">
           <button
             v-for="day in weekDayOrder"
             :key="day"
             type="button"
-            class="harbor-cron-chip"
+            class="mistyberry-cron-chip"
             :class="{ active: weeklyDays.includes(day) }"
             :aria-pressed="weeklyDays.includes(day)"
             @click="toggleWeekDay(day)"
@@ -354,12 +354,12 @@ function onSegmentInput(index: number, value: string) {
             {{ WEEKDAY_LABELS_CN[day] }}
           </button>
         </div>
-        <div class="harbor-cron-builder-row">
+        <div class="mistyberry-cron-builder-row">
           <span>执行时间</span>
           <input
             v-model.number="dailyHour"
             type="number"
-            class="harbor-cron-num"
+            class="mistyberry-cron-num"
             min="0"
             max="23"
             aria-label="小时"
@@ -369,23 +369,23 @@ function onSegmentInput(index: number, value: string) {
           <input
             v-model.number="dailyMinute"
             type="number"
-            class="harbor-cron-num"
+            class="mistyberry-cron-num"
             min="0"
             max="59"
             aria-label="分钟"
             @change="applyWeekly"
           />
           <span>分</span>
-          <button type="button" class="harbor-cron-apply" @click="applyWeekly">应用</button>
+          <button type="button" class="mistyberry-cron-apply" @click="applyWeekly">应用</button>
         </div>
       </div>
 
-      <div v-else-if="mode === 'monthly'" class="harbor-cron-builder-row">
+      <div v-else-if="mode === 'monthly'" class="mistyberry-cron-builder-row">
         <span>每月第</span>
         <input
           v-model.number="monthDay"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="1"
           max="31"
           aria-label="日期"
@@ -395,7 +395,7 @@ function onSegmentInput(index: number, value: string) {
         <input
           v-model.number="dailyHour"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="0"
           max="23"
           aria-label="小时"
@@ -405,23 +405,23 @@ function onSegmentInput(index: number, value: string) {
         <input
           v-model.number="dailyMinute"
           type="number"
-          class="harbor-cron-num"
+          class="mistyberry-cron-num"
           min="0"
           max="59"
           aria-label="分钟"
           @change="applyMonthly"
         />
         <span>分执行</span>
-        <button type="button" class="harbor-cron-apply" @click="applyMonthly">应用</button>
+        <button type="button" class="mistyberry-cron-apply" @click="applyMonthly">应用</button>
       </div>
 
-      <div v-else class="harbor-cron-fields-grid">
-        <div v-for="(seg, idx) in segmentLabels" :key="seg.label" class="harbor-cron-seg">
+      <div v-else class="mistyberry-cron-fields-grid">
+        <div v-for="(seg, idx) in segmentLabels" :key="seg.label" class="mistyberry-cron-seg">
           <span>{{ seg.label }}</span>
           <input
             :value="segments[idx]"
             type="text"
-            class="harbor-cron-seg-input"
+            class="mistyberry-cron-seg-input"
             :placeholder="idx === 5 && dialect === 'unix-5-6' ? '*' : seg.placeholder"
             @change="onSegmentInput(idx, ($event.target as HTMLInputElement).value)"
           />
@@ -429,13 +429,13 @@ function onSegmentInput(index: number, value: string) {
       </div>
     </div>
 
-    <div v-if="currentValue.trim()" class="harbor-cron-meta">
-      <p v-if="!validation.valid" class="harbor-cron-error" role="alert">
+    <div v-if="currentValue.trim()" class="mistyberry-cron-meta">
+      <p v-if="!validation.valid" class="mistyberry-cron-error" role="alert">
         {{ validation.error }}
       </p>
       <template v-else>
-        <p class="harbor-cron-desc">{{ summaryText }}</p>
-        <p v-if="showNextRuns && nextRunLabel" class="harbor-cron-next">
+        <p class="mistyberry-cron-desc">{{ summaryText }}</p>
+        <p v-if="showNextRuns && nextRunLabel" class="mistyberry-cron-next">
           预计下次：{{ nextRunLabel }}
         </p>
       </template>
@@ -444,19 +444,19 @@ function onSegmentInput(index: number, value: string) {
 </template>
 
 <style scoped>
-.harbor-cron-editor {
+.mistyberry-cron-editor {
   display: grid;
   gap: 6px;
   min-width: 0;
   width: 100%;
 }
-.harbor-cron-row {
+.mistyberry-cron-row {
   display: flex;
   align-items: stretch;
   gap: 6px;
   min-width: 0;
 }
-.harbor-cron-input {
+.mistyberry-cron-input {
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
@@ -473,27 +473,27 @@ function onSegmentInput(index: number, value: string) {
     border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out),
     background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
-.harbor-cron-input::placeholder {
+.mistyberry-cron-input::placeholder {
   color: var(--text-subtle);
 }
-.harbor-cron-input:hover:not(:disabled) {
+.mistyberry-cron-input:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
 }
-.harbor-cron-input:focus-visible {
+.mistyberry-cron-input:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
-.harbor-cron-input.is-invalid {
+.mistyberry-cron-input.is-invalid {
   border-color: var(--danger);
 }
-.harbor-cron-input:disabled {
+.mistyberry-cron-input:disabled {
   color: var(--text-muted);
   background: var(--surface-muted);
   opacity: 0.72;
   cursor: not-allowed;
 }
-.harbor-cron-toggle {
+.mistyberry-cron-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -513,23 +513,23 @@ function onSegmentInput(index: number, value: string) {
     background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out),
     border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
-.harbor-cron-toggle > svg {
+.mistyberry-cron-toggle > svg {
   display: block;
   flex: none;
 }
-.harbor-cron-toggle:hover:not(:disabled) {
+.mistyberry-cron-toggle:hover:not(:disabled) {
   background: var(--control-hover);
 }
-.harbor-cron-toggle.active {
+.mistyberry-cron-toggle.active {
   color: var(--accent-text);
   background: var(--accent-soft);
   border-color: var(--accent-border);
 }
-.harbor-cron-toggle:disabled {
+.mistyberry-cron-toggle:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
-.harbor-cron-panel {
+.mistyberry-cron-panel {
   display: grid;
   gap: 10px;
   padding: 10px;
@@ -537,13 +537,13 @@ function onSegmentInput(index: number, value: string) {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
-.harbor-cron-presets,
-.harbor-cron-weekdays {
+.mistyberry-cron-presets,
+.mistyberry-cron-weekdays {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.harbor-cron-chip {
+.mistyberry-cron-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -558,23 +558,23 @@ function onSegmentInput(index: number, value: string) {
   white-space: nowrap;
   cursor: pointer;
 }
-.harbor-cron-chip:hover {
+.mistyberry-cron-chip:hover {
   background: var(--control-hover);
 }
-.harbor-cron-chip.active {
+.mistyberry-cron-chip.active {
   color: var(--accent-text);
   background: var(--accent-soft);
   border-color: var(--accent-border);
   font-weight: 500;
 }
-.harbor-cron-modes {
+.mistyberry-cron-modes {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
-.harbor-cron-tab {
+.mistyberry-cron-tab {
   min-height: 26px;
   padding: 0 10px;
   color: var(--text-muted);
@@ -584,21 +584,21 @@ function onSegmentInput(index: number, value: string) {
   font-size: 12px;
   cursor: pointer;
 }
-.harbor-cron-tab:hover {
+.mistyberry-cron-tab:hover {
   color: var(--text);
   background: var(--control-hover);
 }
-.harbor-cron-tab.active {
+.mistyberry-cron-tab.active {
   color: var(--text-strong);
   background: var(--control);
   border-color: var(--border-strong);
   font-weight: 600;
 }
-.harbor-cron-weekly {
+.mistyberry-cron-weekly {
   display: grid;
   gap: 8px;
 }
-.harbor-cron-builder-row {
+.mistyberry-cron-builder-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -606,9 +606,9 @@ function onSegmentInput(index: number, value: string) {
   font-size: 12px;
   color: var(--text);
 }
-.harbor-cron-num,
-.harbor-cron-select,
-.harbor-cron-seg-input {
+.mistyberry-cron-num,
+.mistyberry-cron-select,
+.mistyberry-cron-seg-input {
   min-height: 30px;
   padding: 0 8px;
   color: var(--text);
@@ -618,12 +618,12 @@ function onSegmentInput(index: number, value: string) {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.harbor-cron-editor .harbor-cron-panel input.harbor-cron-num {
+.mistyberry-cron-editor .mistyberry-cron-panel input.mistyberry-cron-num {
   width: 64px;
   min-width: 64px;
   flex: none;
 }
-.harbor-cron-apply {
+.mistyberry-cron-apply {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -637,49 +637,49 @@ function onSegmentInput(index: number, value: string) {
   line-height: 1;
   cursor: pointer;
 }
-.harbor-cron-apply:hover {
+.mistyberry-cron-apply:hover {
   border-color: var(--accent);
 }
-.harbor-cron-fields-grid {
+.mistyberry-cron-fields-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
-.harbor-cron-seg {
+.mistyberry-cron-seg {
   display: grid;
   gap: 4px;
   font-size: 11px;
   color: var(--text-muted);
 }
-.harbor-cron-seg-input {
+.mistyberry-cron-seg-input {
   width: 100%;
   min-width: 0;
   font-family: var(--font-mono);
   text-align: center;
 }
-.harbor-cron-meta {
+.mistyberry-cron-meta {
   display: grid;
   gap: 2px;
 }
-.harbor-cron-desc,
-.harbor-cron-next,
-.harbor-cron-error {
+.mistyberry-cron-desc,
+.mistyberry-cron-next,
+.mistyberry-cron-error {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
-.harbor-cron-desc {
+.mistyberry-cron-desc {
   color: var(--text);
 }
-.harbor-cron-next {
+.mistyberry-cron-next {
   color: var(--text-muted);
 }
-.harbor-cron-error {
+.mistyberry-cron-error {
   color: var(--danger);
 }
 @media (max-width: 560px) {
-  .harbor-cron-fields-grid {
+  .mistyberry-cron-fields-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

@@ -71,7 +71,7 @@ internal sealed partial class RuntimeSession
             },
             ["user"] = new JsonObject
             {
-                ["uid"] = "harbor-mind",
+                ["uid"] = "mistyberry-mind",
             },
             ["audio"] = new JsonObject
             {
@@ -140,7 +140,7 @@ internal sealed partial class RuntimeSession
                 throw new InvalidDataException();
             }
             dimension = values.Count;
-            var vector = values.Deserialize(HarborAppSdkJsonContext.Default.SingleArray)!;
+            var vector = values.Deserialize(MistyBerryAppSdkJsonContext.Default.SingleArray)!;
             if (!vector.All(float.IsFinite) || !vector.Any(value => value != 0))
             {
                 throw new InvalidDataException();
@@ -148,7 +148,7 @@ internal sealed partial class RuntimeSession
             vectors[index] = vector;
         }
         var tokens = body["usage"]?["prompt_tokens"]?.GetValue<int>() ?? 0;
-        return JsonSerializer.SerializeToNode(new HarborSdkAiEmbeddingResponse("", vectors, tokens),
-            HarborAppSdkJsonContext.Default.HarborSdkAiEmbeddingResponse)!.AsObject();
+        return JsonSerializer.SerializeToNode(new MistyBerrySdkAiEmbeddingResponse("", vectors, tokens),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiEmbeddingResponse)!.AsObject();
     }
 }

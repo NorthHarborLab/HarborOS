@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@mistyberry/desktop-sdk':
-        specifier: file:vendor/mistyberry-desktop-sdk-2.0.0.tgz
-        version: file:vendor/mistyberry-desktop-sdk-2.0.0.tgz(vue@3.5.43(typescript@5.9.3))
+        specifier: file:vendor/mistyberry-desktop-sdk-3.0.0.tgz
+        version: file:vendor/mistyberry-desktop-sdk-3.0.0.tgz(vue@3.5.43(typescript@5.9.3))
       lucide-vue-next:
         specifier: ^0.577.0
         version: 0.577.0(vue@3.5.43(typescript@5.9.3))
@@ -297,9 +297,9 @@ packages:
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
-  '@mistyberry/desktop-sdk@file:vendor/mistyberry-desktop-sdk-2.0.0.tgz':
-    resolution: {integrity: sha512-1fOuuGrN0voMXCNbj0EVMzDu0UZT61/tBpARO+7oj4G08ZSc01WMZUmi1cdF033d65KtAyc1Ll9/Dkgjnx6bDw==, tarball: file:vendor/mistyberry-desktop-sdk-2.0.0.tgz}
-    version: 2.0.0
+  '@mistyberry/desktop-sdk@file:vendor/mistyberry-desktop-sdk-3.0.0.tgz':
+    resolution: {integrity: sha512-7uQ+lD2Jh0c2jmQFEVn6LQD/EN2RwM8vrLsGqim5yKD4qgbCB2wBaehprmhfOOZtAhejEm0yEWyMsJt7aysOJA==, tarball: file:vendor/mistyberry-desktop-sdk-3.0.0.tgz}
+    version: 3.0.0
     hasBin: true
     peerDependencies:
       vue: ^3.5.34
@@ -1524,7 +1524,7 @@ snapshots:
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
-  '@mistyberry/desktop-sdk@file:vendor/mistyberry-desktop-sdk-2.0.0.tgz(vue@3.5.43(typescript@5.9.3))':
+  '@mistyberry/desktop-sdk@file:vendor/mistyberry-desktop-sdk-3.0.0.tgz(vue@3.5.43(typescript@5.9.3))':
     dependencies:
       ajv: 8.20.0
       jsonc-parser: 3.3.1

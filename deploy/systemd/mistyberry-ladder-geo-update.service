@@ -1,0 +1,22 @@
+[Unit]
+Description=Check and activate verified MistyBerry Ladder GeoIP and GeoSite releases
+After=network-online.target mistyberry-ladder.service
+ConditionPathExists=/var/lib/mistyberry-ladder/config.json
+ConditionPathExists=/var/lib/mistyberry-os/app-data/mistyberry-ladder/ladder.db
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/mistyberry-ladder-geo-update
+ExecStopPost=/usr/local/libexec/mistyberry-ladder-geo-update recover
+TimeoutStartSec=8min
+TimeoutStopSec=90
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mistyberry-ladder /var/lib/mistyberry-os/app-data/mistyberry-ladder
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+UMask=0077

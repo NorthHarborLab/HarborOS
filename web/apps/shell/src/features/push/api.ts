@@ -326,8 +326,8 @@ function parseMonitorHeaderPayload(monitorHeader?: string): MonitorSubscription 
 }
 
 function parseStreamCapabilities(response: Response): DesktopStreamMetadata {
-  const streamId = response.headers.get("X-Harbor-Stream-Id")?.trim() || undefined;
-  const raw = response.headers.get("X-Harbor-Stream-Capabilities") ?? "";
+  const streamId = response.headers.get("X-MistyBerry-Stream-Id")?.trim() || undefined;
+  const raw = response.headers.get("X-MistyBerry-Stream-Capabilities") ?? "";
   const capabilities = new Set(
     raw
       .split(",")

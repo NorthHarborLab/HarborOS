@@ -1649,7 +1649,7 @@ code.cli-engine-tag {
 }
 
 @media (min-width: 1100px) {
-  .invocations-page.detail-open .harbor-sidebar-layout__stage {
+  .invocations-page.detail-open .mistyberry-sidebar-layout__stage {
     padding-right: 440px;
   }
 }

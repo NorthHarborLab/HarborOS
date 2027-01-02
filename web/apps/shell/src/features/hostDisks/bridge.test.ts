@@ -46,7 +46,7 @@ it("enforces hostDisks capability, entry read permission and granular action per
     id: "host-disks",
     name: "MistyBerry Disks",
     description: "",
-    icon: "harbor:host-disks",
+    icon: "mistyberry:host-disks",
     protocolVersion: 1 as const,
     version: "1.0.0",
     entryUrl: "https://apps.test",

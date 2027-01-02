@@ -37,12 +37,12 @@ public sealed partial class AiCliService
     /// <param name="canWrite">当前仍持有工作区写能力</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>控制确认任务</returns>
-    internal Task ControlAsync(ControlKey key, HarborSdkCodexRequest request, bool canWrite, CancellationToken ct)
+    internal Task ControlAsync(ControlKey key, MistyBerrySdkCodexRequest request, bool canWrite, CancellationToken ct)
     {
         return _supervisor.InvokeRuntimeAsync(new JsonObject
         {
             ["operation"] = "control", ["engine"] = request.Engine, ["key"] = ControlBinding(key), ["canWrite"] = canWrite,
-            ["request"] = JsonSerializer.SerializeToNode(request, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest)
+            ["request"] = JsonSerializer.SerializeToNode(request, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkCodexRequest)
         }, null, ct);
     }
 
@@ -54,12 +54,12 @@ public sealed partial class AiCliService
     /// <param name="input">受限的目录操作</param>
     /// <param name="ct">前台请求超时或取消</param>
     /// <returns>受限的历史或工具结果</returns>
-    internal Task<JsonObject> CodexCatalogAsync(AiCliTurnPreparation prepared, string root, HarborSdkCodexRequest input, CancellationToken ct)
+    internal Task<JsonObject> CodexCatalogAsync(AiCliTurnPreparation prepared, string root, MistyBerrySdkCodexRequest input, CancellationToken ct)
     {
         return RpcAsync(new JsonObject
         {
             ["operation"] = "catalog", ["engine"] = prepared.Engine, ["cwd"] = root,
-            ["request"] = JsonSerializer.SerializeToNode(input, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest)
+            ["request"] = JsonSerializer.SerializeToNode(input, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkCodexRequest)
         }, prepared.Actor!, prepared.ExecutablePath!, Launch(prepared.Engine).Arguments, root, ct);
     }
 
@@ -70,9 +70,9 @@ public sealed partial class AiCliService
     /// <param name="emit">前台事件接收者</param>
     /// <param name="ct">取消信号</param>
     /// <returns>事件发送任务</returns>
-    private static Task ForwardEventAsync(JsonObject frame, Func<HarborSdkAiCliTurnEvent, CancellationToken, Task>? emit, CancellationToken ct)
+    private static Task ForwardEventAsync(JsonObject frame, Func<MistyBerrySdkAiCliTurnEvent, CancellationToken, Task>? emit, CancellationToken ct)
     {
-        if (emit is null || frame["event"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkAiCliTurnEvent) is not { Done: false } item ||
+        if (emit is null || frame["event"].Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliTurnEvent) is not { Done: false } item ||
             item.Kind == "done")
         {
             throw new InvalidDataException();
@@ -93,7 +93,7 @@ public sealed partial class AiCliService
     /// <param name="dispatch">实际派发前的预算登记</param>
     /// <returns>本次执行的结果</returns>
     private Task<JsonObject> RpcAsync(JsonObject command, AiCliActor actor, string executable, string[] args, string cwd,
-        CancellationToken ct, Func<HarborSdkAiCliTurnEvent, CancellationToken, Task>? emit = null, Func<Task>? dispatch = null)
+        CancellationToken ct, Func<MistyBerrySdkAiCliTurnEvent, CancellationToken, Task>? emit = null, Func<Task>? dispatch = null)
     {
         return _supervisor.InvokeRuntimeAsync(command, async channel =>
         {

@@ -1,10 +1,10 @@
 import type { InjectionKey } from "vue";
 
-export const LOGIN_PAGE_VARIANTS = ["deep-harbor", "graphite-gateway", "quiet-console"] as const;
+export const LOGIN_PAGE_VARIANTS = ["deep-mistyberry", "graphite-gateway", "quiet-console"] as const;
 
 export type LoginPageVariant = (typeof LOGIN_PAGE_VARIANTS)[number];
 
-export const DEFAULT_LOGIN_PAGE: LoginPageVariant = "deep-harbor";
+export const DEFAULT_LOGIN_PAGE: LoginPageVariant = "deep-mistyberry";
 export const loginPageVariantKey: InjectionKey<LoginPageVariant> = Symbol("login-page-variant");
 
 function isRecord(value: unknown): value is Record<string, unknown> {

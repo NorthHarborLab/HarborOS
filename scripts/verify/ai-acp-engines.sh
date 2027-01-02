@@ -2,12 +2,12 @@
 # 新引擎真实协议验收。只挂载程序和测试脚本，模型服务仅在独立网络命名空间监听。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-stage="${HARBOR_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
-runtime="$stage/server/linux-x64/harbor-ai-runtime"
-opencode="${HARBOR_OPENCODE_CLI:-$(command -v opencode || true)}"
-cursor="${HARBOR_CURSOR_CLI:-$(command -v cursor-agent || true)}"
-node="${HARBOR_DSH_NODE:-$(command -v node || true)}"
-modules="${HARBOR_DSH_NODE_MODULES:?提供独立安装官方 dsh 的 node_modules 目录}"
+stage="${MISTYBERRY_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
+runtime="$stage/server/linux-x64/mistyberry-ai-runtime"
+opencode="${MISTYBERRY_OPENCODE_CLI:-$(command -v opencode || true)}"
+cursor="${MISTYBERRY_CURSOR_CLI:-$(command -v cursor-agent || true)}"
+node="${MISTYBERRY_DSH_NODE:-$(command -v node || true)}"
+modules="${MISTYBERRY_DSH_NODE_MODULES:?提供独立安装官方 dsh 的 node_modules 目录}"
 for file in "$runtime" "$opencode" "$cursor" "$node" "$modules/@deepseek-ai/dsh/lib/bin.js"; do
   [[ -f "$file" && -x "$file" ]] || { echo "缺少可执行程序 $file" >&2; exit 1; }
 done
@@ -24,7 +24,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --symlink /tools/node_modules/@deepseek-ai/dsh/lib/bin.js /tools/dsh \
   --ro-bind "$(realpath "$node")" /tools/node \
   --ro-bind "$(realpath "$opencode")" /tools/opencode \
-  --ro-bind "$cursor_dir" /cursor --ro-bind "$runtime" /tools/harbor-ai-runtime \
+  --ro-bind "$cursor_dir" /cursor --ro-bind "$runtime" /tools/mistyberry-ai-runtime \
   --ro-bind "$PWD/scripts/verify/ai-acp-engines.mjs" /test.mjs \
   --setenv HOME /home/demo --setenv USER demo --setenv PATH /tools:/cursor:/usr/bin:/usr/sbin \
   --setenv OPENCODE_DISABLE_AUTOUPDATE true --setenv OPENCODE_DISABLE_MODELS_FETCH true \

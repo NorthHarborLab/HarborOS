@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-const backend = process.env.HARBOR_TEST_BASE_URL;
-const username = process.env.HARBOR_TEST_USERNAME;
-const password = process.env.HARBOR_TEST_PASSWORD;
+const backend = process.env.MISTYBERRY_TEST_BASE_URL;
+const username = process.env.MISTYBERRY_TEST_USERNAME;
+const password = process.env.MISTYBERRY_TEST_PASSWORD;
 
 test("provisioned desktop identity can read its real access and inbox contracts", async ({
   request,
 }) => {
-  test.skip(!backend || !username || !password, "HARBOR_TEST_* backend fixture is not configured");
+  test.skip(!backend || !username || !password, "MISTYBERRY_TEST_* backend fixture is not configured");
   const login = await request.post(new URL("/api/identity/auth/login", backend).href, {
     data: { identifier: username, password },
   });

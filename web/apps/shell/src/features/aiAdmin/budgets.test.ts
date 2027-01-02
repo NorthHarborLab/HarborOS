@@ -8,7 +8,7 @@ describe("AI 预算输入", () => {
     for (const id of ["0", "01", "9223372036854775808", "-1", "1.5"]) {
       expect(scopeKey("account", "", id)).toBe("");
     }
-    expect(scopeKey("app", "harbor-mind", "")).toBe("app:harbor-mind");
+    expect(scopeKey("app", "mistyberry-mind", "")).toBe("app:mistyberry-mind");
     expect(scopeKey("task", "writer", "export:123")).toBe("task:writer:export:123");
     expect(scopeKey("task", "writer", "")).toBe("");
     expect(scopeKey("task", "writer", "a b")).toBe("");

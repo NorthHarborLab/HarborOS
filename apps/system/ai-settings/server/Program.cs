@@ -37,17 +37,17 @@ internal static partial class Program
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp();
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp();
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Workspace.MaxBytes);
         var app = builder.Build();
-        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
         if (!runtime.IsKernelHosted)
         {
             throw new InvalidOperationException("kernel_required");
         }
         var workspace = new Workspace(runtime.DataDir, TimeProvider.System);
-        app.UseHarborGateway();
+        app.UseMistyBerryGateway();
         app.MapGet("/management", (HttpContext ctx) => HandleAsync(ctx, workspace, "read"));
         app.MapPost("/management/save", (HttpContext ctx) => HandleAsync(ctx, workspace, "save"));
         app.MapPost("/management/plan", (HttpContext ctx) => HandleAsync(ctx, workspace, "plan"));
@@ -67,13 +67,13 @@ internal static partial class Program
         ctx.Response.Headers.CacheControl = "no-store";
         try
         {
-            if (ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
-                !ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
+            if (ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
+                !ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderTraceId))
             {
                 throw new UnauthorizedAccessException("management_denied");
             }
-            var caller = ctx.GetHarborCaller();
-            var sdk = ctx.RequestServices.GetRequiredService<IHarborKernelSdkClient>().WithCallerTrace(caller.TraceId);
+            var caller = ctx.GetMistyBerryCaller();
+            var sdk = ctx.RequestServices.GetRequiredService<IMistyBerryKernelSdkClient>().WithCallerTrace(caller.TraceId);
             var uid = EffectiveUid();
             var request = operation == "read" ? new JsonObject() :
                 (await JsonNode.ParseAsync(ctx.Request.Body, null, new JsonDocumentOptions
@@ -115,6 +115,6 @@ internal static partial class Program
             _ => (400, "invalid_profile", "请检查技能正文、目标平台和 MCP 配置格式。", "Check skill content, target platforms and MCP configuration.")
         };
         var message = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase) ? en : zh;
-        return Results.Json(new HarborSdkErrorResponse(code, message), HarborAppSdkJsonContext.Default.HarborSdkErrorResponse, statusCode: status);
+        return Results.Json(new MistyBerrySdkErrorResponse(code, message), MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse, statusCode: status);
     }
 }

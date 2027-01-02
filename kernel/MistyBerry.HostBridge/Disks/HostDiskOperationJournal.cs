@@ -27,10 +27,10 @@ internal sealed class HostDiskOperationJournal
     /// <summary>
     /// 初始化守护进程存储操作持久日志管理器实例
     /// </summary>
-    /// <param name="journalDirectory">持久目录默认 /var/lib/harbor/host-agent/disk-ops</param>
+    /// <param name="journalDirectory">持久目录默认 /var/lib/mistyberry/host-agent/disk-ops</param>
     /// <param name="procRoot">proc 根目录默认 /proc</param>
     public HostDiskOperationJournal(
-        string journalDirectory = "/var/lib/harbor/host-agent/disk-ops",
+        string journalDirectory = "/var/lib/mistyberry/host-agent/disk-ops",
         string procRoot = "/proc")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(journalDirectory);

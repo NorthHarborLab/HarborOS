@@ -27,7 +27,7 @@ internal static class Program
     /// <summary>
     /// 可供监听任务发布事件总线消息的内核 SDK 客户端
     /// </summary>
-    internal static IHarborKernelSdkClient? SdkClient { get; private set; }
+    internal static IMistyBerryKernelSdkClient? SdkClient { get; private set; }
 
     /// <summary>
     /// 解析应用私有数据目录, 仅在无内核实例令牌的本地独立开发模式下允许回退临时目录
@@ -35,19 +35,19 @@ internal static class Program
     /// <returns>规范化后的应用私有数据目录绝对路径</returns>
     private static string ResolveDataDirectory()
     {
-        var rawDataDir = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir);
+        var rawDataDir = Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir);
         if (!string.IsNullOrWhiteSpace(rawDataDir))
         {
             return Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawDataDir));
         }
 
-        var instanceToken = Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken);
+        var instanceToken = Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvInstanceToken);
         if (!string.IsNullOrWhiteSpace(instanceToken))
         {
-            throw new InvalidOperationException("托管模式下缺少环境变量 HARBOR_APP_DATA_DIR");
+            throw new InvalidOperationException("托管模式下缺少环境变量 MISTYBERRY_APP_DATA_DIR");
         }
 
-        var fallbackDir = Path.Combine(Path.GetTempPath(), "harbor-local-files-dev-data");
+        var fallbackDir = Path.Combine(Path.GetTempPath(), "mistyberry-local-files-dev-data");
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(fallbackDir));
     }
 
@@ -57,12 +57,12 @@ internal static class Program
     /// <param name="args">进程参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(FilesJson.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(FilesJson.Default);
         Directory.CreateDirectory(DataDirectory);
         var app = builder.Build();
-        SdkClient = app.Services.GetRequiredService<IHarborKernelSdkClient>();
-        app.UseHarborGateway(new HarborGatewayOptions
+        SdkClient = app.Services.GetRequiredService<IMistyBerryKernelSdkClient>();
+        app.UseMistyBerryGateway(new MistyBerryGatewayOptions
         {
             RequireCallerByDefault = false,
             EnableWebSockets = false
@@ -111,7 +111,7 @@ internal static class Program
     /// <returns>接口响应</returns>
     private static IResult HandlePrivacyExclusion(
         HttpContext ctx,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         JsonObject body,
         string action)
     {
@@ -154,7 +154,7 @@ internal static class Program
         var english = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
         try
         {
-            var caller = ctx.GetHarborCaller();
+            var caller = ctx.GetMistyBerryCaller();
             var req = ctx.Request;
             var part = action.Contains("/parts/");
             var raw = part && !req.HasJsonContentType();
@@ -175,7 +175,7 @@ internal static class Program
             {
                 if (action is "libraries" or "libraries/{id}" or "library-reviews/{id}" or "library-recovery")
                 {
-                    if (caller.AccountId <= 0 || !req.Headers.ContainsKey(HarborAppHost.HeaderTraceId))
+                    if (caller.AccountId <= 0 || !req.Headers.ContainsKey(MistyBerryAppHost.HeaderTraceId))
                     {
                         throw new UnauthorizedAccessException();
                     }
@@ -199,9 +199,9 @@ internal static class Program
                 }
                 if (action == "sources/snapshot")
                 {
-                    var root = req.Headers["X-Harbor-Source-Root"].ToString();
+                    var root = req.Headers["X-MistyBerry-Source-Root"].ToString();
                     if (caller.SudoActive || caller.IsAdmin || caller.AccountId <= 0 || string.IsNullOrEmpty(root) ||
-                        !Guid.TryParseExact(req.Headers["X-Harbor-Source-Generation"], "N", out _))
+                        !Guid.TryParseExact(req.Headers["X-MistyBerry-Source-Generation"], "N", out _))
                     {
                         ctx.Response.StatusCode = 403;
                         return;
@@ -215,7 +215,7 @@ internal static class Program
                     var directory = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(root));
                     if (HttpMethods.IsPost(req.Method))
                     {
-                        if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var version))
+                        if (req.Headers.TryGetValue("X-MistyBerry-Source-Preview", out var version))
                         {
                             // 仅内核复核独立单文件写授权后才能同时传入版本头和受控目标
                             var changed = await executor.ReplaceVersionAsync(directory, version.ToString(),
@@ -243,7 +243,7 @@ internal static class Program
                         await FileApi.Json(new JsonObject { ["keys"] = visible }).ExecuteAsync(ctx);
                         return;
                     }
-                    if (req.Headers.TryGetValue("X-Harbor-Source-Preview", out var key))
+                    if (req.Headers.TryGetValue("X-MistyBerry-Source-Preview", out var key))
                     {
                         var parts = key.ToString().Split('-');
                         var media = parts.Length is 2 or 3
@@ -254,8 +254,8 @@ internal static class Program
                         await media.ExecuteAsync(ctx);
                         return;
                     }
-                    var grant = req.Headers["X-Harbor-Source-Generation"].ToString();
-                    var cursor = req.Headers["X-Harbor-Source-Cursor"].ToString();
+                    var grant = req.Headers["X-MistyBerry-Source-Generation"].ToString();
+                    var cursor = req.Headers["X-MistyBerry-Source-Cursor"].ToString();
                     if (cursor.StartsWith('p'))
                     {
                         var page = executor.ContinuePage(directory, grant, cursor, ctx.RequestAborted);
@@ -291,7 +291,7 @@ internal static class Program
         {
             var (status, code, zh, en) = ex switch
             {
-                HarborSdkException or HttpRequestException when action is "libraries" or "libraries/{id}" or "library-reviews/{id}" or "library-recovery" =>
+                MistyBerrySdkException or HttpRequestException when action is "libraries" or "libraries/{id}" or "library-reviews/{id}" or "library-recovery" =>
                     (503, "library_unavailable", "无法访问文件库", "File library unavailable"),
                 FileFault f => (f.StatusCode, f.ErrorCode, f.Message, f.ErrorCode switch
                 {
@@ -317,8 +317,8 @@ internal static class Program
                 ctx.RequestServices.GetRequiredService<ILogger<FileApi>>().LogError(ex, "文件操作失败 {Action}", action);
             }
             ctx.Response.StatusCode = status;
-            await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(code, english ? en : zh),
-                HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+            await ctx.Response.WriteAsJsonAsync(new MistyBerrySdkErrorResponse(code, english ? en : zh),
+                MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
         }
     }
 }

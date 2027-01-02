@@ -766,7 +766,7 @@ onBeforeUnmount(() => {
   background: transparent;
   box-shadow: none;
 }
-.small-app-icon.is-graphic > .harbor-app-icon {
+.small-app-icon.is-graphic > .mistyberry-app-icon {
   width: 100%;
   height: 100%;
   border-radius: 8px;

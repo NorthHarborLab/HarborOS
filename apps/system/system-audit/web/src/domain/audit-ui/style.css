@@ -48,24 +48,24 @@ button:focus-visible {
   background: var(--surface);
 }
 
-.audit-management .harbor-sidebar-layout__content,
-.audit-management .harbor-sidebar-layout__page {
+.audit-management .mistyberry-sidebar-layout__content,
+.audit-management .mistyberry-sidebar-layout__page {
   overflow: hidden;
 }
 
 /* When window titlebar settings view is active, suppress left-rail active highlight */
-.audit-management .is-settings-view .harbor-sidebar-layout__item.is-active {
+.audit-management .is-settings-view .mistyberry-sidebar-layout__item.is-active {
   font-weight: 400;
   color: var(--text);
   background-color: transparent;
 }
-.audit-management .is-settings-view .harbor-sidebar-layout__item.is-active:hover:not(:disabled) {
+.audit-management .is-settings-view .mistyberry-sidebar-layout__item.is-active:hover:not(:disabled) {
   background-color: var(--control-hover);
 }
 .audit-management
   .is-settings-view
-  .harbor-sidebar-layout__item.is-active
-  .harbor-sidebar-layout__indicator {
+  .mistyberry-sidebar-layout__item.is-active
+  .mistyberry-sidebar-layout__indicator {
   transform: scaleY(0);
   opacity: 0;
 }

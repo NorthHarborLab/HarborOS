@@ -242,8 +242,8 @@ function createSampleSnapshot(index: number): HostMonitorSnapshot {
         nice: 0,
         startTimeUtc: "2026-12-19T00:00:00Z",
         cpuTimeSeconds: 382.45,
-        unitName: "harbor-workbench.service",
-        commandLine: "/opt/harbor/MistyBerry.Kernel",
+        unitName: "mistyberry-workbench.service",
+        commandLine: "/opt/mistyberry/MistyBerry.Kernel",
         isProtected: true,
       },
     ],
@@ -898,10 +898,10 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
   });
 
   it("resolves process target directory from cwd or executablePath parent and dispatches host-ports / local-files intents", async () => {
-    expect(normalizeProcessDirectory("/opt/harbor/runtime/")).toBe("/opt/harbor/runtime");
+    expect(normalizeProcessDirectory("/opt/mistyberry/runtime/")).toBe("/opt/mistyberry/runtime");
     expect(normalizeProcessDirectory("/")).toBe("/");
     expect(normalizeProcessDirectory("")).toBeNull();
-    expect(extractExecutableParentDirectory("/opt/harbor/MistyBerry.Kernel")).toBe("/opt/harbor");
+    expect(extractExecutableParentDirectory("/opt/mistyberry/MistyBerry.Kernel")).toBe("/opt/mistyberry");
     expect(extractExecutableParentDirectory("/usr/sbin/nginx (deleted)")).toBe("/usr/sbin");
     expect(extractExecutableParentDirectory("/init")).toBe("/");
     expect(extractExecutableParentDirectory("/")).toBeNull();
@@ -918,9 +918,9 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     expect(
       resolveProcessTargetDirectory({
         cwd: null,
-        executablePath: "/opt/harbor/host-agent/harbor-host-agent",
+        executablePath: "/opt/mistyberry/host-agent/mistyberry-host-agent",
       }),
-    ).toBe("/opt/harbor/host-agent");
+    ).toBe("/opt/mistyberry/host-agent");
     expect(resolveProcessTargetDirectory({ cwd: "", exePath: "/usr/lib/systemd/systemd" })).toBe(
       "/usr/lib/systemd",
     );
@@ -930,9 +930,9 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     expect(resolveProcessTargetDirectory(undefined)).toBeNull();
 
     expect(buildFocusProcessPortsIntent(1024)).toEqual({ intent: "focus-port", pid: 1024 });
-    expect(buildRevealProcessDirectoryIntent("/opt/harbor")).toEqual({
+    expect(buildRevealProcessDirectoryIntent("/opt/mistyberry")).toEqual({
       intent: "reveal-path",
-      path: "/opt/harbor",
+      path: "/opt/mistyberry",
     });
 
     const openSpy = vi.fn().mockResolvedValue(undefined);
@@ -958,11 +958,11 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
       encodeAppIntent({ intent: "focus-port", pid: 2048 }),
     );
 
-    await moduleApi.openProcessDirectory("/opt/harbor");
+    await moduleApi.openProcessDirectory("/opt/mistyberry");
     expect(openSpy).toHaveBeenNthCalledWith(
       2,
       "local-files",
-      encodeAppIntent({ intent: "reveal-path", path: "/opt/harbor" }),
+      encodeAppIntent({ intent: "reveal-path", path: "/opt/mistyberry" }),
     );
   });
 });
@@ -1060,7 +1060,7 @@ describe("host-monitor Windows 11 Fluent UI design system & zero hardcoded color
     expect(manifest.packageName).toBe("@mistyberry/host-monitor");
     expect(manifest.menuId).toBe("host.monitor");
     expect(manifest.name).toBe("MistyBerry Resources");
-    expect(manifest.icon).toBe("harbor:host-monitor");
+    expect(manifest.icon).toBe("mistyberry:host-monitor");
     expect(manifest.hostMonitor).toBe(true);
     expect(manifest.permissions).toEqual(["host.monitor/read"]);
     expect(manifest.optionalPermissions).toEqual(["host.monitor/manage"]);

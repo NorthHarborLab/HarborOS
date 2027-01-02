@@ -403,13 +403,13 @@ public static class HostProcessStreamRunner
         args.Add("TMPDIR");
         args.Add("/tmp");
         args.Add("--setenv");
-        args.Add("HARBOR_CLEANROOM");
+        args.Add("MISTYBERRY_CLEANROOM");
         args.Add("1");
 
         if (spec.AllowedNetworkEndpoints is { Length: > 0 } && !spec.DisableNetwork)
         {
             args.Add("--setenv");
-            args.Add("HARBOR_CLEANROOM_NET_ALLOWLIST");
+            args.Add("MISTYBERRY_CLEANROOM_NET_ALLOWLIST");
             args.Add(string.Join(',', spec.AllowedNetworkEndpoints));
         }
 
@@ -557,7 +557,7 @@ public static class HostProcessStreamRunner
                     throw new HostBridgeException(503, "cleanroom_bwrap_unavailable", "宿主机未安装 Bubblewrap (bwrap) 隔离工具");
                 }
 
-                tempRoot = Path.Combine(Path.GetTempPath(), $"harbor-cleanroom-{Guid.NewGuid():N}");
+                tempRoot = Path.Combine(Path.GetTempPath(), $"mistyberry-cleanroom-{Guid.NewGuid():N}");
                 var tempHome = Path.Combine(tempRoot, "home");
                 var emptyWork = Path.Combine(tempRoot, "work");
                 Directory.CreateDirectory(tempHome);

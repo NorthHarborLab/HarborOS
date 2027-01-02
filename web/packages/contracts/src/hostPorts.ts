@@ -38,7 +38,7 @@ export interface DesktopHostPortItem {
   uid: number | null;
   workingDirectory: string | null;
   isProtected: boolean;
-  isHarborPort: boolean;
+  isMistyBerryPort: boolean;
   canPreviewPort: boolean;
   canTerminate: boolean;
 }

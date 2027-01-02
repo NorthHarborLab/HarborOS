@@ -3,8 +3,8 @@
   "id": "host-logs",
   "name": "系统日志",
   "description": "查看与清理系统日志及巡检开发工具链",
-  "version": "1.2.6",
-  "icon": "harbor:host-logs",
+  "version": "1.2.7",
+  "icon": "mistyberry:host-logs",
   "webEntry": "index.html",
   "defaultSize": {
     "width": 1120,

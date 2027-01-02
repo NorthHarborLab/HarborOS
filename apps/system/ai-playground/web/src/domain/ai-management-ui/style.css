@@ -51,7 +51,7 @@ code {
   background: var(--canvas);
 }
 
-.ai-test-page .harbor-sidebar-layout__content {
+.ai-test-page .mistyberry-sidebar-layout__content {
   overflow: hidden;
 }
 
@@ -128,8 +128,8 @@ code {
   background: var(--surface-muted);
 }
 
-.workspace-sidebar .harbor-page-transition,
-.workspace-sidebar .harbor-page-transition__pane {
+.workspace-sidebar .mistyberry-page-transition,
+.workspace-sidebar .mistyberry-page-transition__pane {
   overflow: hidden;
 }
 

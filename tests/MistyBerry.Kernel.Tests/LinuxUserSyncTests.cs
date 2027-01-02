@@ -17,7 +17,7 @@ public sealed class LinuxUserSyncTests : IAsyncDisposable
     /// <summary>
     /// 当前测试使用的隔离临时目录
     /// </summary>
-    private readonly string directory = Directory.CreateTempSubdirectory("harbor-linux-users-").FullName;
+    private readonly string directory = Directory.CreateTempSubdirectory("mistyberry-linux-users-").FullName;
 
     /// <summary>
     /// 当前测试启动的微内核实例
@@ -112,7 +112,7 @@ public sealed class LinuxUserSyncTests : IAsyncDisposable
             o.AutoSyncLinuxUsersOnStartup = true;
         }, false, b =>
         {
-            b.Services.AddSingleton<IHarborHostBridge>(bridge);
+            b.Services.AddSingleton<IMistyBerryHostBridge>(bridge);
             b.WebHost.UseTestServer();
         });
         await app.StartAsync();
@@ -166,7 +166,7 @@ public sealed class LinuxUserSyncTests : IAsyncDisposable
     /// <param name="users">模拟用户清单</param>
     /// <param name="validUser">允许登录的用户名</param>
     /// <param name="validPassword">正确密码</param>
-    private sealed class FakeLinuxHostBridge(List<HostLinuxUserRecord> users, string validUser, string validPassword) : IHarborHostBridge
+    private sealed class FakeLinuxHostBridge(List<HostLinuxUserRecord> users, string validUser, string validPassword) : IMistyBerryHostBridge
     {
         /// <summary>
         /// 获取当前模拟的宿主机用户集合

@@ -5,7 +5,7 @@ import {
   AppSidebarLayout,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
   type DesktopAptSourceChange,
   type DesktopHostInstalledPackageItem,
@@ -57,7 +57,7 @@ import UpgradablePackagesPane from "./UpgradablePackagesPane.vue";
 
 const JOB_POLL_INTERVAL_MS = 750;
 
-const { client, feedback, readyPromise } = useHarborDesktop();
+const { client, feedback, readyPromise } = useMistyBerryDesktop();
 const bootLoading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);

@@ -32,10 +32,10 @@ describe("scheduled task capability boundary", () => {
     const api = capability();
     await dispatchScheduledTasks(
       "scheduledTasks.run",
-      { id: "harbor-packages.cleanup", revision: "9007199254740993" },
+      { id: "mistyberry-packages.cleanup", revision: "9007199254740993" },
       api,
     );
-    expect(api.run).toHaveBeenCalledWith("harbor-packages.cleanup", "9007199254740993");
+    expect(api.run).toHaveBeenCalledWith("mistyberry-packages.cleanup", "9007199254740993");
   });
   it("rejects paths and arbitrary internal invocation fields before the bridge", async () => {
     const api = capability();

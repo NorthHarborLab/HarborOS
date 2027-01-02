@@ -5,11 +5,11 @@ import {
   createTranslator,
   useAppFeedback,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
 } from "@mistyberry/desktop-sdk";
 
-const { client, context, isWidget, isReady } = useHarborDesktop();
+const { client, context, isWidget, isReady } = useMistyBerryDesktop();
 const feedback = useAppFeedback(client);
 const loading = useAppLoading({ initialLoading: true });
 

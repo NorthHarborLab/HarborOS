@@ -15,7 +15,7 @@ public sealed class ArkTests : IDisposable
     /// <summary>
     /// 仅供单个用例使用的临时分持和恢复目录
     /// </summary>
-    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("harbor-ark-case-");
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("mistyberry-ark-case-");
 
     /// <summary>
     /// 将测试用相对文件名限定在当前用例目录中
@@ -46,7 +46,7 @@ public sealed class ArkTests : IDisposable
     {
         var selection = Local("selection.json");
         await File.WriteAllBytesAsync(selection, JsonSerializer.SerializeToUtf8Bytes(Sample(mode), ArkJson.Default.ArkSelection));
-        Assert.Equal(0, await ArkCli.RunAsync(["seal", selection, Local("x.harbor-ark"), Local("a"), Local("b"), Local("c")], TextWriter.Null));
+        Assert.Equal(0, await ArkCli.RunAsync(["seal", selection, Local("x.mistyberry-ark"), Local("a"), Local("b"), Local("c")], TextWriter.Null));
         File.Delete(selection);
     }
 
@@ -72,7 +72,7 @@ public sealed class ArkTests : IDisposable
         await SealAsync(mode);
         File.Delete(Local(lost));
         var device = Directory.CreateDirectory(Local("device"));
-        string[] args = [Local("x.harbor-ark"), Local(first), Local(second), identity];
+        string[] args = [Local("x.mistyberry-ark"), Local(first), Local(second), identity];
         for (var i = 0; i < 3; i++)
         {
             var path = Path.Combine(device.FullName, Path.GetFileName(args[i]));
@@ -122,8 +122,8 @@ public sealed class ArkTests : IDisposable
     public async Task Ark_RotationDoesNotReuseKeysOrOverwriteExistingFiles()
     {
         await SealAsync("archive");
-        var x = Local("x.harbor-ark");
-        var y = Local("y.harbor-ark");
+        var x = Local("x.mistyberry-ark");
+        var y = Local("y.mistyberry-ark");
         var a = Local("a");
         var b = Local("b");
         var d = Local("d");

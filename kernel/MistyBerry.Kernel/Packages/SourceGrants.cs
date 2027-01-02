@@ -120,18 +120,18 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求</param>
     /// <param name="identity">内核验证过的实例</param>
     /// <returns>微批派发状态</returns>
-    private async Task<IResult> BatchPermitAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> BatchPermitAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         ctx.Response.Headers.CacheControl = "no-store";
         var sample = await permitQueue.SampleAsync(identity.AppId, tidalGate, ctx.RequestAborted);
         if (sample == null)
         {
-            return Results.Json(new HarborSdkBatchPermit(false, 0), Sdk.HarborSdkBatchPermit);
+            return Results.Json(new MistyBerrySdkBatchPermit(false, 0), Sdk.MistyBerrySdkBatchPermit);
         }
         await ReportPressureAsync(sample.Inhibited, sample.Reason, ctx.RequestAborted);
-        return Results.Json(new HarborSdkBatchPermit(!sample.Inhibited && !tidalGate.IsInhibited,
+        return Results.Json(new MistyBerrySdkBatchPermit(!sample.Inhibited && !tidalGate.IsInhibited,
             sample.SampledAtUtc.ToUnixTimeMilliseconds() + 800),
-            Sdk.HarborSdkBatchPermit);
+            Sdk.MistyBerrySdkBatchPermit);
     }
 
     /// <summary>
@@ -142,12 +142,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="user">在途用户身份</param>
     /// <param name="path">请求操作和授权代次</param>
     /// <returns>委托响应</returns>
-    private async Task<IResult> SourceGrantAsync(HttpContext ctx, string app, HarborCallerIdentity? user, string path)
+    private async Task<IResult> SourceGrantAsync(HttpContext ctx, string app, MistyBerryCallerIdentity? user, string path)
     {
         var ct = ctx.RequestAborted;
         var request = ctx.Request;
-        if (request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
-            request.Headers.ContainsKey(HarborAppHost.HeaderTraceId) && user is not { AccountId: > 0 } ||
+        if (request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
+            request.Headers.ContainsKey(MistyBerryAppHost.HeaderTraceId) && user is not { AccountId: > 0 } ||
             supervisor.DevSessions.ContainsKey(app) || supervisor.DevSessions.ContainsKey("local-files") ||
             request.QueryString.HasValue || ctx.WebSockets.IsWebSocketRequest)
         {
@@ -294,7 +294,7 @@ public sealed partial class KernelSdkSocketHost
             Root = row.GetString(0),
             Expires = row.GetInt64(5),
             Large = row.GetBoolean(4),
-            Caller = new HarborCallerIdentity(row.GetInt64(1), row.GetString(2), checked((uint)row.GetInt64(3)),
+            Caller = new MistyBerryCallerIdentity(row.GetInt64(1), row.GetString(2), checked((uint)row.GetInt64(3)),
                 false, false, ctx.TraceIdentifier)
         }, p =>
         {

@@ -1,4 +1,4 @@
--- HarborOS 核心数据库 (os_core.db) 宿主机 Linux 账号元数据扩展列
+-- MistyBerry 核心数据库 (os_core.db) 宿主机 Linux 账号元数据扩展列
 
 ALTER TABLE accounts ADD COLUMN linux_gid INTEGER NULL;
 ALTER TABLE accounts ADD COLUMN home_directory TEXT NOT NULL DEFAULT '';

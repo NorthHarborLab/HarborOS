@@ -18,7 +18,7 @@ const cli = (name, ...args) =>
   execFileSync(name, args, { encoding: "utf8", timeout: 20000 }).trim();
 for (const binary of ["opencode", "dsh", "cursor-agent"])
   console.log(binary, cli(binary, "--version"));
-const model = "harbor-test";
+const model = "mistyberry-test";
 const requests = [];
 const provider = createServer(async (req, res) => {
   let body = "";
@@ -101,7 +101,7 @@ writeFileSync(
 );
 const platforms = ["opencode", "deepseek-harness", "cursor"];
 const skill =
-  "---\nname: harbor-check\ndescription: Check this workspace\n---\nRead the instructions.\n";
+  "---\nname: mistyberry-check\ndescription: Check this workspace\n---\nRead the instructions.\n";
 writeFileSync("skill.md", skill);
 writeFileSync(
   "/tmp/mcp",
@@ -121,15 +121,15 @@ writeFileSync(
 );
 function apply(skills, mcp) {
   writeFileSync("profile.json", JSON.stringify({ schema: 1, skills, mcp }));
-  const plan = JSON.parse(cli("harbor-ai-runtime", "plan", "profile.json"));
-  assert.ok(JSON.parse(cli("harbor-ai-runtime", "apply", "profile.json", plan.revision)).applied);
+  const plan = JSON.parse(cli("mistyberry-ai-runtime", "plan", "profile.json"));
+  assert.ok(JSON.parse(cli("mistyberry-ai-runtime", "apply", "profile.json", plan.revision)).applied);
 }
 apply(
-  [{ name: "harbor-check", source: "skill.md", targets: platforms }],
+  [{ name: "mistyberry-check", source: "skill.md", targets: platforms }],
   [{ name: "local", command: "/tmp/mcp", args: [], targets: platforms }],
 );
 const skillFiles = [".config/opencode", ".dsh", ".cursor"].map(
-  (dir) => home + "/" + dir + "/skills/harbor-check/SKILL.md",
+  (dir) => home + "/" + dir + "/skills/mistyberry-check/SKILL.md",
 );
 for (const file of skillFiles) assert.equal(readFileSync(file, "utf8"), skill);
 assert.equal(
@@ -138,11 +138,11 @@ assert.equal(
 );
 const socket = "/tmp/ai-runtime.sock";
 const key = randomBytes(32);
-const runtime = spawn("harbor-ai-runtime", [], {
+const runtime = spawn("mistyberry-ai-runtime", [], {
   env: {
     ...process.env,
-    HARBOR_APP_SOCKET: socket,
-    HARBOR_APP_INSTANCE_TOKEN: key.toString("hex"),
+    MISTYBERRY_APP_SOCKET: socket,
+    MISTYBERRY_APP_INSTANCE_TOKEN: key.toString("hex"),
   },
   stdio: ["ignore", "ignore", "inherit"],
 });
@@ -227,7 +227,7 @@ try {
     const id = engine === "opencode" ? "local/" + model : JSON.stringify(["local", model]);
     assert.equal(catalog.engine, engine);
     if (engine === "opencode")
-      assert.ok(catalog.commands.some((cmd) => cmd.name === "harbor-check"));
+      assert.ok(catalog.commands.some((cmd) => cmd.name === "mistyberry-check"));
     assert.ok(catalog.models.some((m) => m.id === id));
     assert.equal(catalog.modes.includes("plan"), engine === "opencode");
     const turn = {

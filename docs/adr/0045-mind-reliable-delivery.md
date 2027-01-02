@@ -1,6 +1,6 @@
 # 0045 主脑事件恢复与只读交付
 
-状态为采纳。补充 [0043](0043-harbor-mind-phase1-and-voice-symbiosis.md)。
+状态为采纳。补充 [0043](0043-mistyberry-mind-phase1-and-voice-symbiosis.md)。
 
 ## 决定
 

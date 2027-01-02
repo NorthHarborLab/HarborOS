@@ -15,13 +15,13 @@ internal sealed partial class Sources(string directory)
     /// <summary>
     /// 根据内核的应用数据布局定位系统数据根目录
     /// </summary>
-    private readonly string root = Path.GetFullPath(Environment.GetEnvironmentVariable("HARBOR_DATA_DIR") ??
+    private readonly string root = Path.GetFullPath(Environment.GetEnvironmentVariable("MISTYBERRY_DATA_DIR") ??
         (Directory.GetParent(directory) is { Name: "app-data", Parent: { } parent } ? parent.FullName : directory));
 
     /// <summary>
     /// 工作区的实际目录
     /// </summary>
-    internal string Workspace => Environment.GetEnvironmentVariable("HARBOR_WORKSPACE_DIR") ?? Path.Combine(root, "workspace");
+    internal string Workspace => Environment.GetEnvironmentVariable("MISTYBERRY_WORKSPACE_DIR") ?? Path.Combine(root, "workspace");
 
     /// <summary>
     /// 判断目标是否处于给定目录中

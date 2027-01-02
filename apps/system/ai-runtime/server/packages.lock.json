@@ -16,9 +16,9 @@
       },
       "MistyBerry.AppSdk": {
         "type": "Direct",
-        "requested": "[0.6.1, )",
-        "resolved": "0.6.1",
-        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "3Afv7zFxZWa6Kh6xW+6wvGch4n1F0LJW9MrO9b5J+L7kV09ccXffKZKIfvBjqpOIqmZ7MRlDiXtogQgAk+uD8A=="
       },
       "Tomlyn": {
         "type": "Transitive",

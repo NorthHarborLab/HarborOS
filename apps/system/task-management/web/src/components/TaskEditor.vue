@@ -50,7 +50,7 @@ const executorChoice = computed({
     if (choice.startsWith("configured::")) {
       const id = choice.slice("configured::".length);
       draft.configuredExecutorId = id;
-      draft.targetService = "harbor-tasks";
+      draft.targetService = "mistyberry-tasks";
       draft.executorKey = `configured:${id}`;
       return;
     }

@@ -14,7 +14,7 @@
 
 - 新密钥按三级优先级保护：**TPM 2.0**（`tpm2.1.`）＞ **随身 U 盘加密设备**（`usbkey.1.<keyDiskId>.`，仅经受信任桌面 Shell `:8080` 内存传递）＞ **个人主密码**（`password.1.`，12 至 256 位 Argon2id）。已有记录保留原保护方式，支持显式升级保护等级；设备存在但不可读写时不会自动切换或静默降级。
 - 选择左侧文件夹，在文件夹栏点击编辑或删除。重命名会重新加密活动密钥并同步更新子目录路径。外部系统引用的旧路径需自行更新。只能删除空文件夹，软删除记录保留原路径。
-- 导出恢复包需要查看、导出及对应字段权限。工作台会按账号策略验证动态码，将当前账号的目录和未删除密钥的当前版本加密下载为 `.harborvault` 文件。恢复包上限 1.5 MiB。历史版本和 SSH CA 授权记录不在包中。
+- 导出恢复包需要查看、导出及对应字段权限。工作台会按账号策略验证动态码，将当前账号的目录和未删除密钥的当前版本加密下载为 `.mistyberryvault` 文件。恢复包上限 1.5 MiB。历史版本和 SSH CA 授权记录不在包中。
 - 导入需要新增权限、恢复包和恢复包密码。目标账号在全新根文件夹下按当前设备能力重新加密，密钥版本从 1 开始。持有包和密码的人可以在另一个有权创建密钥的账号下恢复，请分开保管。使用 HTTPS 或受信任的本机连接。
 
 ## 清单与权限
@@ -27,7 +27,7 @@
 | 启动权限模式 | `all`                                                                                                                                                                                     |
 | 启动权限     | `secret.vault/read`                                                                                                                                                                       |
 | 可选动作     | `secret.vault/reveal`、`secret.vault/create`、`secret.vault/edit`、`secret.vault/export`、`secret.vault/delete`、`secret.vault/manage-device`、`secret.ssh-ca/read`、`secret.ssh-ca/edit` |
-| SDK 制品     | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)                                                                                                           |
+| SDK 制品     | [mistyberry-desktop-sdk-1.2.3.tgz](vendor/mistyberry-desktop-sdk-1.2.3.tgz)                                                                                                           |
 
 能力声明：`secretManagement`=`true`。
 

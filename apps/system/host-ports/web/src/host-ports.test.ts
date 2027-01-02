@@ -44,12 +44,12 @@ const samplePorts: DesktopHostPortItem[] = [
     exposure: "public",
     pid: 1024,
     processName: "MistyBerry.Kernel",
-    commandLine: "/opt/harbor/MistyBerry.Kernel",
-    username: "harbor",
+    commandLine: "/opt/mistyberry/MistyBerry.Kernel",
+    username: "mistyberry",
     uid: 998,
-    workingDirectory: "/opt/harbor",
+    workingDirectory: "/opt/mistyberry",
     isProtected: true,
-    isHarborPort: true,
+    isMistyBerryPort: true,
     canPreviewPort: false,
     canTerminate: false,
   },
@@ -68,7 +68,7 @@ const samplePorts: DesktopHostPortItem[] = [
     uid: 1000,
     workingDirectory: "/srv/app",
     isProtected: false,
-    isHarborPort: false,
+    isMistyBerryPort: false,
     canPreviewPort: true,
     canTerminate: true,
   },
@@ -87,7 +87,7 @@ const samplePorts: DesktopHostPortItem[] = [
     uid: 112,
     workingDirectory: "/",
     isProtected: false,
-    isHarborPort: false,
+    isMistyBerryPort: false,
     canPreviewPort: false,
     canTerminate: true,
   },
@@ -471,7 +471,7 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
     }
     const appVue = readFileSync(resolve(srcRoot, "host-ports/HostPortsApp.vue"), "utf8");
     expect(appVue).toContain("AppSidebarLayout");
-    expect(appVue).toContain("useHarborDesktop");
+    expect(appVue).toContain("useMistyBerryDesktop");
   });
 });
 

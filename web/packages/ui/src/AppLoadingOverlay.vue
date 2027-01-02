@@ -32,7 +32,7 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
 <template>
   <div
     v-if="isShown"
-    class="harbor-loading-overlay"
+    class="mistyberry-loading-overlay"
     :class="{
       'is-fullscreen': fullscreen,
       'is-blurred': blur,
@@ -41,16 +41,16 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
     aria-busy="true"
     aria-live="polite"
   >
-    <div class="harbor-loading-overlay__card">
-      <span class="harbor-loading-spinner" aria-hidden="true" />
-      <span class="harbor-loading-overlay__text">{{ displayText }}</span>
+    <div class="mistyberry-loading-overlay__card">
+      <span class="mistyberry-loading-spinner" aria-hidden="true" />
+      <span class="mistyberry-loading-overlay__text">{{ displayText }}</span>
       <slot />
     </div>
   </div>
 </template>
 
 <style scoped>
-.harbor-loading-overlay {
+.mistyberry-loading-overlay {
   position: absolute;
   inset: 0;
   z-index: 40;
@@ -61,16 +61,16 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
   background: color-mix(in srgb, var(--canvas) 72%, transparent);
 }
 
-.harbor-loading-overlay.is-fullscreen {
+.mistyberry-loading-overlay.is-fullscreen {
   position: fixed;
   z-index: 200;
 }
 
-.harbor-loading-overlay.is-blurred {
+.mistyberry-loading-overlay.is-blurred {
   backdrop-filter: blur(8px) saturate(140%);
 }
 
-.harbor-loading-overlay__card {
+.mistyberry-loading-overlay__card {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -86,7 +86,7 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
   box-shadow: var(--shadow-soft);
 }
 
-.harbor-loading-spinner {
+.mistyberry-loading-spinner {
   display: block;
   flex: none;
   width: 22px;
@@ -94,10 +94,10 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: harbor-loading-spin 800ms linear infinite;
+  animation: mistyberry-loading-spin 800ms linear infinite;
 }
 
-.harbor-loading-overlay__text {
+.mistyberry-loading-overlay__text {
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
@@ -105,20 +105,20 @@ const displayText = computed(() => (props.text?.trim() ? props.text : t("loading
   text-align: center;
 }
 
-@keyframes harbor-loading-spin {
+@keyframes mistyberry-loading-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
 @media (forced-colors: active) {
-  .harbor-loading-overlay__card {
+  .mistyberry-loading-overlay__card {
     border-color: CanvasText;
     background: Canvas;
     color: CanvasText;
   }
 
-  .harbor-loading-spinner {
+  .mistyberry-loading-spinner {
     border-color: GrayText;
     border-top-color: Highlight;
   }

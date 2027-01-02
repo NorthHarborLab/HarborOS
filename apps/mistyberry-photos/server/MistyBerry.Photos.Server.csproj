@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <AssemblyName>mistyberry-photos-server</AssemblyName>
+    <RootNamespace>MistyBerry.Photos.Server</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations/*.sql" />
+    <EmbeddedResource Include="Scenes.json" LogicalName="Scenes.json" />
+    <Content Remove="Scenes.json" />
+    <InternalsVisibleTo Include="MistyBerry.Photos.Server.Tests" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
+    <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
+    <PackageReference Include="MistyBerry.Vector" Version="0.2.0" />
+    <PackageReference Include="MistyBerry.Inference" Version="0.3.0" />
+  </ItemGroup>
+</Project>

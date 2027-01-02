@@ -1,6 +1,6 @@
 # MistyBerry Ark 离线交接
 
-`harbor-ark` 是在可信 Linux x64 主机上独立运行的工具。输入来自 MistyBerry Mind 中逐条勾选并复核的普通记忆。工具只处理显式交付的文件，不访问在线主脑、其他应用私库、内核、模型或网络。
+`mistyberry-ark` 是在可信 Linux x64 主机上独立运行的工具。输入来自 MistyBerry Mind 中逐条勾选并复核的普通记忆。工具只处理显式交付的文件，不访问在线主脑、其他应用私库、内核、模型或网络。
 
 ## 适用范围
 
@@ -23,7 +23,7 @@ dotnet restore sdk/MistyBerry.Ark --locked-mode
 dotnet publish sdk/MistyBerry.Ark -c Release -r linux-x64 --no-restore
 ```
 
-随转移介质保存 `sdk/MistyBerry.Ark/bin/Release/net11.0/linux-x64/publish/` 中的 `harbor-ark` 与 `libe_sqlite3.so`。两者置于同一受信任目录，按发行方记录的摘要核对后再运行。下文假定该目录已加入 `PATH`。新机需要兼容的 Linux x64 系统库，无需安装 .NET、主脑或模型。归档内包含静态 HTML 阅读器、Markdown、字段说明、JSON 和 SQLite 子集，不携带执行程序或旧登录授权。
+随转移介质保存 `sdk/MistyBerry.Ark/bin/Release/net11.0/linux-x64/publish/` 中的 `mistyberry-ark` 与 `libe_sqlite3.so`。两者置于同一受信任目录，按发行方记录的摘要核对后再运行。下文假定该目录已加入 `PATH`。新机需要兼容的 Linux x64 系统库，无需安装 .NET、主脑或模型。归档内包含静态 HTML 阅读器、Markdown、字段说明、JSON 和 SQLite 子集，不携带执行程序或旧登录授权。
 
 ## 封存与分持
 
@@ -31,7 +31,7 @@ dotnet publish sdk/MistyBerry.Ark -c Release -r linux-x64 --no-restore
 
 ```bash
 umask 077
-harbor-ark seal selection.json Amber-2026.harbor-ark /media/first/one.share /media/second/two.share /media/third/three.share
+mistyberry-ark seal selection.json Amber-2026.mistyberry-ark /media/first/one.share /media/second/two.share /media/third/three.share
 ```
 
 每次封存独立生成分区密钥和封装密钥，复用 [MistyBerry.Crypto](../../kernel/MistyBerry.Crypto/PartitionKeyEnvelope.cs) 和 [2-of-3 分片](../../kernel/MistyBerry.Crypto/ShamirSecretSharing.cs)。归档与分片分别生成。任意两张同版独立分片可恢复该次选定的分区。重复、混代和损坏分片会被拒绝。不要将两张分片日常保存在同一位置或与归档共同备份。
@@ -41,9 +41,9 @@ harbor-ark seal selection.json Amber-2026.harbor-ark /media/first/one.share /med
 先断开网络，在独立账号或隔离环境中核对介质、收到的归档版本和授权清单。两位分持人应独立核验申请者身份与现行许可后再提供分片。命令里的 ID 只检查交接对象，不能证明自然人身份。持有两份分片即拥有恢复能力。传承不得依据失联时长自动解锁。下例使用示例导出账号 `123`，传承模式替换为已核实的收件人标识。
 
 ```bash
-harbor-ark verify Amber-2026.harbor-ark /media/first/one.share /media/third/three.share 123
-harbor-ark find Amber-2026.harbor-ark /media/first/one.share /media/third/three.share 123 年度
-harbor-ark restore Amber-2026.harbor-ark /media/first/one.share /media/third/three.share 123 Amber-2026
+mistyberry-ark verify Amber-2026.mistyberry-ark /media/first/one.share /media/third/three.share 123
+mistyberry-ark find Amber-2026.mistyberry-ark /media/first/one.share /media/third/three.share 123 年度
+mistyberry-ark restore Amber-2026.mistyberry-ark /media/first/one.share /media/third/three.share 123 Amber-2026
 ```
 
 `verify` 完成分区认证、文件名集合与逐项 SHA-256 核验。`find` 只对快照中的可读文本和年度结语做字面检索，不执行历史指令，不写入在线记忆。检索词和输出可能留在终端记录中。涉及私密词汇时，优先在隔离的恢复目录中使用静态阅读器的本地搜索。
@@ -55,8 +55,8 @@ harbor-ark restore Amber-2026.harbor-ark /media/first/one.share /media/third/thr
 ## 轮换与撤销
 
 ```bash
-harbor-ark rotate Amber-2026.harbor-ark /media/first/one.share /media/third/three.share 123 Amber-2026-v2.harbor-ark /media/first/v2.share /media/second/v2.share /media/third/v2.share
-harbor-ark verify Amber-2026-v2.harbor-ark /media/second/v2.share /media/third/v2.share 123
+mistyberry-ark rotate Amber-2026.mistyberry-ark /media/first/one.share /media/third/three.share 123 Amber-2026-v2.mistyberry-ark /media/first/v2.share /media/second/v2.share /media/third/v2.share
+mistyberry-ark verify Amber-2026-v2.mistyberry-ark /media/second/v2.share /media/third/v2.share 123
 ```
 
 轮换会更换分区、封装密钥和全部分片。轮换不增加资料、不改变收件人。若范围或收件人变更，须在主脑重新授权并封存。新版本拒绝旧分片，旧归档配合足够的旧分片依然可读。验证新版本后，分持人需逐一登记停用旧版本，并单独处置旧归档、旧分片、导出文件和历史明文副本。对离线流出的副本无法实施远程撤销。

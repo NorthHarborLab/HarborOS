@@ -86,7 +86,7 @@ internal static class ArkFiles
     /// <param name="paths">新归档和三份独立文件路径</param>
     internal static void Seal(ArkPayload payload, int generation, string[] paths)
     {
-        if (paths.Length != 4 || !paths[0].EndsWith(".harbor-ark", StringComparison.Ordinal) ||
+        if (paths.Length != 4 || !paths[0].EndsWith(".mistyberry-ark", StringComparison.Ordinal) ||
             paths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Count() != 4)
         {
             throw new InvalidDataException();
@@ -103,8 +103,8 @@ internal static class ArkFiles
             shares = ShamirSecretSharing.Split(master, 2, 3);
             plaintext = JsonSerializer.SerializeToUtf8Bytes(payload, ArkJson.Default.ArkPayload);
             var wrapped = PartitionKeyEnvelope.Wrap(master, partition, key, generation);
-            var ciphertext = PartitionKeyEnvelope.Encrypt(master, partition, wrapped, plaintext, "harbor-ark-v1"u8, generation);
-            var envelope = new ArkEnvelope("harbor-ark-v1", partition, generation, wrapped, ciphertext);
+            var ciphertext = PartitionKeyEnvelope.Encrypt(master, partition, wrapped, plaintext, "mistyberry-ark-v1"u8, generation);
+            var envelope = new ArkEnvelope("mistyberry-ark-v1", partition, generation, wrapped, ciphertext);
 
             for (var i = 0; i < shares.Length; i++)
             {
@@ -154,7 +154,7 @@ internal static class ArkFiles
         string path, string first, string second, string identity)
     {
         var envelope = Read(path, 16 * 1024 * 1024, ArkJson.Default.ArkEnvelope);
-        if (envelope.Format != "harbor-ark-v1" || !Guid.TryParseExact(envelope.Partition, "N", out _) ||
+        if (envelope.Format != "mistyberry-ark-v1" || !Guid.TryParseExact(envelope.Partition, "N", out _) ||
             envelope.Generation <= 0)
         {
             throw new InvalidDataException();
@@ -178,7 +178,7 @@ internal static class ArkFiles
 
             master = ShamirSecretSharing.Combine(shares);
             plaintext = PartitionKeyEnvelope.Decrypt(master, envelope.Partition, envelope.WrappedKey,
-                envelope.Ciphertext, "harbor-ark-v1"u8, envelope.Generation);
+                envelope.Ciphertext, "mistyberry-ark-v1"u8, envelope.Generation);
             var payload = JsonSerializer.Deserialize(plaintext, ArkJson.Default.ArkPayload) ?? throw new InvalidDataException();
             try
             {

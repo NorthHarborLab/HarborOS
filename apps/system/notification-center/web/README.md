@@ -19,7 +19,7 @@
 | 启动权限模式    | `all`                                                                           |
 | 启动权限        | `notification.inbox/read`                                                       |
 | 可选动作        | `notification.inbox/mark-read`                                                  |
-| SDK 制品        | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz) |
+| SDK 制品        | [mistyberry-desktop-sdk-1.2.3.tgz](vendor/mistyberry-desktop-sdk-1.2.3.tgz) |
 
 能力声明：`notificationScope`=`"inbox"`。
 

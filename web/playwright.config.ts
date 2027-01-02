@@ -1,14 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-const configuredChrome = process.env.HARBOR_TEST_CHROME;
+const configuredChrome = process.env.MISTYBERRY_TEST_CHROME;
 const systemChrome = "/opt/google/chrome/chrome";
 const executablePath = configuredChrome ?? (existsSync(systemChrome) ? systemChrome : undefined);
-const webServerCommand = process.env.HARBOR_TEST_WEB_SERVER_COMMAND ?? "corepack pnpm dev:all";
-const baseURL = process.env.HARBOR_TEST_BASE_URL ?? "http://127.0.0.1:5680";
+const webServerCommand = process.env.MISTYBERRY_TEST_WEB_SERVER_COMMAND ?? "corepack pnpm dev:all";
+const baseURL = process.env.MISTYBERRY_TEST_BASE_URL ?? "http://127.0.0.1:5680";
 
 export default defineConfig({
-  globalSetup: process.env.HARBOR_LAYOUT_APPS ? "./scripts/prepare-layout-modules.mjs" : undefined,
+  globalSetup: process.env.MISTYBERRY_LAYOUT_APPS ? "./scripts/prepare-layout-modules.mjs" : undefined,
   testDir: "./tests",
   outputDir: "test-results",
   fullyParallel: false,
@@ -26,7 +26,7 @@ export default defineConfig({
   webServer: {
     command: webServerCommand,
     url: baseURL,
-    reuseExistingServer: process.env.HARBOR_TEST_WEB_SERVER_COMMAND === undefined,
+    reuseExistingServer: process.env.MISTYBERRY_TEST_WEB_SERVER_COMMAND === undefined,
     timeout: 120_000,
   },
 });

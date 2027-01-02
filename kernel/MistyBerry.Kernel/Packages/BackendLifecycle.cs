@@ -16,12 +16,12 @@ public sealed partial class AppProcessSupervisor
     /// <param name="Identity">已降权剥离 Sudo 状态的任务执行身份</param>
     /// <param name="ExpiresAtMs">任务委派过期 UTC 毫秒时间戳</param>
     /// <param name="TaskId">显式绑定的业务任务, 为空时不得调用付费渠道</param>
-    private sealed record DelegatedCallerEntry(HarborCallerIdentity Identity, long ExpiresAtMs, string? TaskId);
+    private sealed record DelegatedCallerEntry(MistyBerryCallerIdentity Identity, long ExpiresAtMs, string? TaskId);
 
     /// <summary>
     /// 开发预览仅在当前内核实例有效
     /// </summary>
-    internal ConcurrentDictionary<string, HarborDevSessionRequest> DevSessions { get; } = new();
+    internal ConcurrentDictionary<string, MistyBerryDevSessionRequest> DevSessions { get; } = new();
 
     /// <summary>
     /// 仅使用已登记的业务任务编号归集费用, 不持久化任务令牌
@@ -31,7 +31,7 @@ public sealed partial class AppProcessSupervisor
     /// <returns>后台任务计费范围, 缺少明确委托时为空</returns>
     internal string? BillingTask(string app, IHeaderDictionary headers)
     {
-        var token = headers[HarborAppHost.HeaderDelegatedTaskToken].ToString();
+        var token = headers[MistyBerryAppHost.HeaderDelegatedTaskToken].ToString();
         return ResolveCaller(app, headers) is { AccountId: > 0 } &&
             delegatedCallers.TryGetValue((app, token), out var entry) && entry.TaskId is { Length: > 0 } id
             && id.StartsWith($"task:{app}:", StringComparison.Ordinal) ? id : null;
@@ -40,7 +40,7 @@ public sealed partial class AppProcessSupervisor
     /// <summary>
     /// 保存请求期间可核验的活跃调用者
     /// </summary>
-    private readonly ConcurrentDictionary<(string App, string Trace), HarborCallerIdentity> callers = new();
+    private readonly ConcurrentDictionary<(string App, string Trace), MistyBerryCallerIdentity> callers = new();
 
     /// <summary>
     /// 保存已显式注册的受托后台任务身份映射
@@ -55,7 +55,7 @@ public sealed partial class AppProcessSupervisor
     /// <param name="caller">原始已认证调用者</param>
     /// <param name="ttl">委派有效时长</param>
     /// <param name="taskId">可选且由内核指定的业务任务编号</param>
-    internal void RegisterDelegatedCaller(string app, string taskToken, HarborCallerIdentity caller, TimeSpan ttl, string? taskId = null)
+    internal void RegisterDelegatedCaller(string app, string taskToken, MistyBerryCallerIdentity caller, TimeSpan ttl, string? taskId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(app);
         ArgumentException.ThrowIfNullOrWhiteSpace(taskToken);
@@ -83,7 +83,7 @@ public sealed partial class AppProcessSupervisor
     /// <param name="app">软件标识</param>
     /// <param name="taskToken">后台任务令牌</param>
     /// <returns>有效任务身份或空值</returns>
-    internal HarborCallerIdentity? ResolveDelegatedCaller(string app, string? taskToken)
+    internal MistyBerryCallerIdentity? ResolveDelegatedCaller(string app, string? taskToken)
     {
         if (string.IsNullOrWhiteSpace(taskToken))
         {
@@ -110,7 +110,7 @@ public sealed partial class AppProcessSupervisor
     /// <param name="app">软件标识</param>
     /// <param name="trace">调用链路标识</param>
     /// <returns>当前请求对应的调用者或空值</returns>
-    internal HarborCallerIdentity? Caller(string app, string? trace)
+    internal MistyBerryCallerIdentity? Caller(string app, string? trace)
     {
         return string.IsNullOrWhiteSpace(trace) ? null : callers.GetValueOrDefault((app, trace));
     }
@@ -122,7 +122,7 @@ public sealed partial class AppProcessSupervisor
     /// <param name="caller">网关验证后的用户快照</param>
     /// <param name="forward">仅在本次转发期间接收新链路的回调</param>
     /// <returns>转发完成且在途身份已撤销的任务</returns>
-    internal async Task WithCallerAsync(string app, HarborCallerIdentity caller, Func<HarborCallerIdentity, Task> forward)
+    internal async Task WithCallerAsync(string app, MistyBerryCallerIdentity caller, Func<MistyBerryCallerIdentity, Task> forward)
     {
         var scoped = caller with { TraceId = Guid.NewGuid().ToString("N") };
         callers[(app, scoped.TraceId)] = scoped;
@@ -142,11 +142,11 @@ public sealed partial class AppProcessSupervisor
     /// <param name="app">经过实例令牌认证的应用</param>
     /// <param name="headers">本次 SDK 请求头</param>
     /// <returns>在途或受托身份, 无有效凭据时返回空值</returns>
-    internal HarborCallerIdentity? ResolveCaller(string app, IHeaderDictionary headers)
+    internal MistyBerryCallerIdentity? ResolveCaller(string app, IHeaderDictionary headers)
     {
         ArgumentNullException.ThrowIfNull(headers);
-        var trace = headers[HarborAppHost.HeaderTraceId];
-        var task = headers[HarborAppHost.HeaderDelegatedTaskToken];
+        var trace = headers[MistyBerryAppHost.HeaderTraceId];
+        var task = headers[MistyBerryAppHost.HeaderDelegatedTaskToken];
         return (trace.Count, task.Count) switch
         {
             (1, 0) => Caller(app, trace[0]),
@@ -309,7 +309,7 @@ public sealed partial class AppProcessSupervisor
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            using var response = await client.PostAsync("http://harbor-app.local/" + path.TrimStart('/'),
+            using var response = await client.PostAsync("http://mistyberry-app.local/" + path.TrimStart('/'),
                 new StringContent("{}", Encoding.UTF8, "application/json"), timeout.Token);
             response.EnsureSuccessStatusCode();
         }
@@ -346,7 +346,7 @@ public sealed partial class AppProcessSupervisor
         ctx.Response.Body = Stream.Null;
         // 定时回调只授予应用身份, 不借用当前在线用户或其 Sudo 状态
         var token = Guid.NewGuid().ToString("N");
-        var task = new HarborCallerIdentity(0, "cron", null, false, false, token);
+        var task = new MistyBerryCallerIdentity(0, "cron", null, false, false, token);
         RegisterDelegatedCaller(appId, token, task, TimeSpan.FromMinutes(1));
         ctx.Features.Set(new CronDelegation(token));
         try
@@ -373,25 +373,25 @@ public sealed partial class AppProcessSupervisor
     /// <param name="caller">可信账号身份</param>
     /// <returns>异步任务</returns>
     private static async Task ProxyWebSocketAsync(HttpContext context, HttpClient client, string subPath,
-        string? query, HarborCallerIdentity caller)
+        string? query, MistyBerryCallerIdentity caller)
     {
         using var upstream = new ClientWebSocket();
         var ws = upstream.Options;
-        ws.SetRequestHeader(HarborAppHost.HeaderAccountId, caller.AccountId.ToString());
-        ws.SetRequestHeader(HarborAppHost.HeaderUsername, caller.Username);
-        ws.SetRequestHeader(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
-        ws.SetRequestHeader(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
-        ws.SetRequestHeader(HarborAppHost.HeaderTraceId, caller.TraceId);
+        ws.SetRequestHeader(MistyBerryAppHost.HeaderAccountId, caller.AccountId.ToString());
+        ws.SetRequestHeader(MistyBerryAppHost.HeaderUsername, caller.Username);
+        ws.SetRequestHeader(MistyBerryAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
+        ws.SetRequestHeader(MistyBerryAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
+        ws.SetRequestHeader(MistyBerryAppHost.HeaderTraceId, caller.TraceId);
         if (caller.LinuxUid is { } uid)
         {
-            ws.SetRequestHeader(HarborAppHost.HeaderLinuxUid, uid.ToString());
+            ws.SetRequestHeader(MistyBerryAppHost.HeaderLinuxUid, uid.ToString());
         }
         foreach (var protocol in context.WebSockets.WebSocketRequestedProtocols)
         {
             ws.AddSubProtocol(protocol);
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        await upstream.ConnectAsync(new Uri("ws://harbor-app.local/" + subPath.TrimStart('/') + query), client, stop.Token);
+        await upstream.ConnectAsync(new Uri("ws://mistyberry-app.local/" + subPath.TrimStart('/') + query), client, stop.Token);
         using var downstream = await context.WebSockets.AcceptWebSocketAsync(upstream.SubProtocol);
         var send = RelayAsync(downstream, upstream, stop.Token);
         var receive = RelayAsync(upstream, downstream, stop.Token);

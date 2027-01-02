@@ -61,10 +61,10 @@ internal sealed partial class CoreApi
                         continue;
                     }
 
-                    HarborPackageManifest? manifest = null;
+                    MistyBerryPackageManifest? manifest = null;
                     try
                     {
-                        manifest = JsonSerializer.Deserialize(overlay.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+                        manifest = JsonSerializer.Deserialize(overlay.Json, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
                     }
                     catch (JsonException)
                     {
@@ -95,7 +95,7 @@ internal sealed partial class CoreApi
                             EntryUrl = entryUrl,
                             Widgets = widgets,
                             FileHandlers = handlers,
-                            HpkgBackend = overlay.HasBackend ? true : null,
+                            MbpkgBackend = overlay.HasBackend ? true : null,
                             Intents = manifest.Intents is { Count: > 0 } ? NormalizeIntents(manifest.Intents, locale) : sysItem.Intents,
                             Commands = NormalizeCommands(manifest.Commands, locale),
                             Services = NormalizeServices(manifest.Services, locale),
@@ -123,10 +123,10 @@ internal sealed partial class CoreApi
                 continue;
             }
 
-            HarborPackageManifest? manifest;
+            MistyBerryPackageManifest? manifest;
             try
             {
-                manifest = JsonSerializer.Deserialize(package.Json, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+                manifest = JsonSerializer.Deserialize(package.Json, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             }
             catch (JsonException)
             {
@@ -170,7 +170,7 @@ internal sealed partial class CoreApi
                 Permissions: sysPermissions,
                 OptionalPermissions: sysOptionalPermissions,
                 Navigation: new AppNavigationDto(true, 100, [installedCat]),
-                HpkgBackend: isSystem ? (package.HasBackend ? true : null) : package.HasBackend,
+                MbpkgBackend: isSystem ? (package.HasBackend ? true : null) : package.HasBackend,
                 Intents: NormalizeIntents(manifest.Intents, locale),
                 Commands: NormalizeCommands(manifest.Commands, locale),
                 Services: NormalizeServices(manifest.Services, locale));
@@ -185,7 +185,7 @@ internal sealed partial class CoreApi
             items.Add(new(dev.AppId, text?.Name ?? manifest.Name, "package", "apps", manifest.Icon,
                 manifest.DefaultSize, manifest.MinSize, false, PreviewUrl(dev), text?.Description ?? manifest.Description,
                 NormalizeWidgets(manifest.Widgets, locale), manifest.FileHandlers?.ToArray() ?? [], true,
-                Version: manifest.Version, Navigation: new(true, 100, [installedCat]), HpkgBackend: manifest.Backend != null,
+                Version: manifest.Version, Navigation: new(true, 100, [installedCat]), MbpkgBackend: manifest.Backend != null,
                 Intents: NormalizeIntents(manifest.Intents, locale),
                 Commands: NormalizeCommands(manifest.Commands, locale),
                 Services: NormalizeServices(manifest.Services, locale)));
@@ -200,7 +200,7 @@ internal sealed partial class CoreApi
     /// <param name="widgets">清单小组件列表</param>
     /// <param name="locale">目标语言</param>
     /// <returns>规范化小组件数组</returns>
-    private static HarborWidgetDefinition[] NormalizeWidgets(IReadOnlyList<HarborWidgetDefinition>? widgets, string locale)
+    private static MistyBerryWidgetDefinition[] NormalizeWidgets(IReadOnlyList<MistyBerryWidgetDefinition>? widgets, string locale)
     {
         if (widgets is null || widgets.Count == 0)
         {
@@ -209,10 +209,10 @@ internal sealed partial class CoreApi
 
         return widgets.Select(w =>
         {
-            var min = w.MinSize ?? new HarborWidgetSize(
+            var min = w.MinSize ?? new MistyBerryWidgetSize(
                 Math.Clamp(w.DefaultSize.Columns, 1, 12),
                 Math.Clamp(w.DefaultSize.Rows, 1, 12));
-            var max = w.MaxSize ?? new HarborWidgetSize(
+            var max = w.MaxSize ?? new MistyBerryWidgetSize(
                 Math.Clamp(Math.Max(w.DefaultSize.Columns, 6), w.DefaultSize.Columns, 12),
                 Math.Clamp(Math.Max(w.DefaultSize.Rows, 4), w.DefaultSize.Rows, 12));
             return w with
@@ -230,7 +230,7 @@ internal sealed partial class CoreApi
     /// <param name="intents">清单意图列表</param>
     /// <param name="locale">目标语言</param>
     /// <returns>规范化意图数组</returns>
-    private static HarborAppIntentDefinition[] NormalizeIntents(IReadOnlyList<HarborAppIntentDefinition>? intents, string locale)
+    private static MistyBerryAppIntentDefinition[] NormalizeIntents(IReadOnlyList<MistyBerryAppIntentDefinition>? intents, string locale)
     {
         if (intents is null || intents.Count == 0)
         {
@@ -254,7 +254,7 @@ internal sealed partial class CoreApi
     /// <param name="commands">清单命令列表</param>
     /// <param name="locale">目标语言</param>
     /// <returns>规范化命令数组</returns>
-    private static HarborAppCommandDefinition[] NormalizeCommands(IReadOnlyList<HarborAppCommandDefinition>? commands, string locale)
+    private static MistyBerryAppCommandDefinition[] NormalizeCommands(IReadOnlyList<MistyBerryAppCommandDefinition>? commands, string locale)
     {
         if (commands is null || commands.Count == 0)
         {
@@ -277,8 +277,8 @@ internal sealed partial class CoreApi
     /// <param name="services">清单服务列表</param>
     /// <param name="locale">目标语言</param>
     /// <returns>规范化服务数组或空值</returns>
-    private static HarborAppServiceDefinition[]? NormalizeServices(
-        IReadOnlyList<HarborAppServiceDefinition>? services,
+    private static MistyBerryAppServiceDefinition[]? NormalizeServices(
+        IReadOnlyList<MistyBerryAppServiceDefinition>? services,
         string locale)
     {
         if (services is null || services.Count == 0)
@@ -325,7 +325,7 @@ internal sealed partial class CoreApi
                     service.Name,
                     service.Description,
                     KernelSdkSocketHost.ResolveServiceCapability(item.Id, service),
-                    item.HpkgBackend == true));
+                    item.MbpkgBackend == true));
             }
         }
 

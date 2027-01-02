@@ -14,13 +14,13 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? "1.0.0") },
   server: {
     host: "127.0.0.1",
-    port: Number(process.env.HARBOR_MODULE_PORT ?? 5750),
+    port: Number(process.env.MISTYBERRY_MODULE_PORT ?? 5750),
     strictPort: true,
     headers: isolationHeaders,
   },
   preview: {
     host: "127.0.0.1",
-    port: Number(process.env.HARBOR_MODULE_PORT ?? 5750),
+    port: Number(process.env.MISTYBERRY_MODULE_PORT ?? 5750),
     headers: isolationHeaders,
   },
   build: { outDir: process.env.APP_OUT_DIR ?? "dist", emptyOutDir: true },

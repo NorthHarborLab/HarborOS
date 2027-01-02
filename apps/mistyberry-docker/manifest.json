@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "id": "mistyberry-docker",
+  "version": "1.1.7",
+  "name": "MistyBerry Docker",
+  "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端",
+  "icon": "mistyberry:host-docker",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1160, "height": 760 },
+  "minSize": { "width": 800, "height": 500 },
+  "backend": { "entrypoint": "mistyberry-docker-server", "idleTimeoutSeconds": 300 },
+  "capabilities": ["host.docker", "host.exec", "tasks.write", "audit.write", "notifications.send"],
+  "aptDependencies": [{ "package": "ca-certificates" }],
+  "fileHandlers": [{
+    "id": "open-compose",
+    "name": "用 MistyBerry Docker 打开",
+    "icon": "lucide:Container",
+    "extensions": [".yml", ".yaml"],
+    "supportsDirectories": false,
+    "locales": {
+      "zh-CN": { "name": "用 MistyBerry Docker 打开", "description": "导入 compose.yaml、compose.yml 或其他 YAML 编排文件" },
+      "en-US": { "name": "Open in MistyBerry Docker", "description": "Import compose.yaml, compose.yml or another YAML stack file" }
+    }
+  }],
+  "widgets": [{
+    "id": "docker-status",
+    "name": "Docker 状态",
+    "icon": "lucide:Container",
+    "defaultSize": { "columns": 2, "rows": 2 },
+    "minSize": { "columns": 2, "rows": 1 },
+    "maxSize": { "columns": 4, "rows": 3 },
+    "locales": {
+      "zh-CN": { "name": "Docker 状态", "description": "查看引擎状态和正在运行的容器数" },
+      "en-US": { "name": "Docker status", "description": "Check engine availability and running containers" }
+    }
+  }],
+  "commands": [{
+    "id": "refresh-containers",
+    "title": "刷新 Docker 容器",
+    "keywords": ["docker", "refresh", "containers", "刷新", "容器"],
+    "locales": {
+      "zh-CN": { "name": "刷新 Docker 容器", "description": "重新获取本机容器与编排项目状态" },
+      "en-US": { "name": "Refresh Docker containers", "description": "Reload local containers and Compose projects" }
+    }
+  }],
+  "locales": {
+    "zh-CN": { "name": "MistyBerry Docker", "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端" },
+    "en-US": { "name": "MistyBerry Docker", "description": "Manage containers, images, networks, volumes and Compose projects, stream logs and open interactive terminals" }
+  }
+}

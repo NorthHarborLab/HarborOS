@@ -44,7 +44,7 @@ internal sealed class Workspace(string directory, TimeProvider clock)
     /// <param name="identity">实时授权</param>
     /// <param name="uid">后端有效身份</param>
     /// <param name="write">是否为写操作</param>
-    internal static void Authorize(HarborCallerIdentity caller, HarborSdkContextResponse identity, uint uid, bool write)
+    internal static void Authorize(MistyBerryCallerIdentity caller, MistyBerrySdkContextResponse identity, uint uid, bool write)
     {
         if (identity.AppId != "ai-settings" || caller.AccountId <= 0 || !caller.IsAdmin ||
             string.IsNullOrWhiteSpace(caller.TraceId) || !identity.GrantedCapabilities.Contains("ai.settings/read"))
@@ -112,7 +112,7 @@ internal sealed class Workspace(string directory, TimeProvider clock)
     /// <param name="input">受限请求</param>
     /// <param name="ct">取消信号</param>
     /// <returns>当前清单或无敏感正文的同步结果</returns>
-    internal async Task<JsonObject> ExecuteAsync(HarborCallerIdentity caller, IHarborKernelSdkClient sdk,
+    internal async Task<JsonObject> ExecuteAsync(MistyBerryCallerIdentity caller, IMistyBerryKernelSdkClient sdk,
         uint uid, string home, string operation, JsonObject input, CancellationToken ct)
     {
         await gate.WaitAsync(ct);

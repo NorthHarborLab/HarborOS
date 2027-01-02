@@ -4,7 +4,7 @@ import { loadConfigFromFile } from "vite";
 import { resolveApplication } from "./application-catalog.mjs";
 
 export default async function prepareLayoutModules(config) {
-  const names = JSON.parse(process.env.HARBOR_LAYOUT_APPS ?? "[]");
+  const names = JSON.parse(process.env.MISTYBERRY_LAYOUT_APPS ?? "[]");
   if (!Array.isArray(names) || names.length > 3 || names.some((name) => typeof name !== "string"))
     throw new Error("Layout warmup requires at most three module names");
   if (!names.length) return;

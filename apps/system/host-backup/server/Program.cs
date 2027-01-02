@@ -43,7 +43,7 @@ internal static class Program
     /// </summary>
     /// <param name="ctx">当前请求</param>
     /// <returns>登录账号</returns>
-    private static string Actor(HttpContext ctx) => ctx.GetHarborCaller().Username;
+    private static string Actor(HttpContext ctx) => ctx.GetMistyBerryCaller().Username;
 
     /// <summary>
     /// 依据请求语言选择响应文案
@@ -59,7 +59,7 @@ internal static class Program
     /// <param name="sdk">内核能力客户端抽象</param>
     /// <param name="ct">取消信号</param>
     /// <returns>本地目标及加密能力</returns>
-    internal static async Task<Targets> TargetsAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
+    internal static async Task<Targets> TargetsAsync(IMistyBerryKernelSdkClient sdk, CancellationToken ct)
     {
         SecretOption[] options = [];
         try
@@ -70,7 +70,7 @@ internal static class Program
             options = secrets.Items.Select(s => new SecretOption(s.SecretKey, s.Name, [],
                 DateTimeOffset.FromUnixTimeMilliseconds(s.UpdatedAtMs))).ToArray();
         }
-        catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException or IOException or JsonException)
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException or IOException or JsonException)
         {
             // 密钥库不可用时仍可使用本机密钥
         }
@@ -84,10 +84,10 @@ internal static class Program
     /// </summary>
     /// <param name="runtime">应用运行时环境快照</param>
     /// <returns>通过安全检查并设置 0700 权限的数据目录绝对路径</returns>
-    private static string EnsureDataDirectory(HarborAppRuntime runtime)
+    private static string EnsureDataDirectory(MistyBerryAppRuntime runtime)
     {
         if (runtime.IsKernelHosted &&
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir)))
         {
             throw new InvalidOperationException();
         }
@@ -128,13 +128,13 @@ internal static class Program
                 (413, "backup_too_large", "备份源超过大小上限", "Backup sources exceed the size limit"),
             BadHttpRequestException or ArgumentException or JsonException or TimeZoneNotFoundException or InvalidTimeZoneException =>
                 (400, "invalid_request", "请检查备份参数", "Invalid backup settings"),
-            HarborSdkException or HttpRequestException or OperationCanceledException =>
+            MistyBerrySdkException or HttpRequestException or OperationCanceledException =>
                 (502, "sdk_unavailable", "系统能力调用失败", "OS capability unavailable"),
             _ => (500, "backup_failed", "备份操作失败", "Backup operation failed")
         };
         ctx.Response.StatusCode = status;
-        return ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(code, English(ctx) ? en : zh),
-            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+        return ctx.Response.WriteAsJsonAsync(new MistyBerrySdkErrorResponse(code, English(ctx) ? en : zh),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
     }
 
     /// <summary>
@@ -143,18 +143,18 @@ internal static class Program
     /// <param name="args">启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(BackupJson.Default, RestoreJson.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(BackupJson.Default, RestoreJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         builder.Services.AddSingleton(_ => new SemaphoreSlim(1, 1));
         builder.Services.AddSingleton(sp =>
         {
-            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            var directory = EnsureDataDirectory(sp.GetRequiredService<MistyBerryAppRuntime>());
             return new BackupStore(directory);
         });
         builder.Services.AddSingleton(sp =>
         {
-            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            var directory = EnsureDataDirectory(sp.GetRequiredService<MistyBerryAppRuntime>());
             return new Sources(directory);
         });
         builder.Services.AddSingleton(sp =>
@@ -164,12 +164,12 @@ internal static class Program
                 throw new InvalidOperationException();
             }
 
-            var directory = EnsureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            var directory = EnsureDataDirectory(sp.GetRequiredService<MistyBerryAppRuntime>());
             var archivesInstance = new Archives(
                 directory,
                 sp.GetRequiredService<Sources>(),
                 sp.GetRequiredService<BackupStore>(),
-                sp.GetRequiredService<IHarborKernelSdkClient>());
+                sp.GetRequiredService<IMistyBerryKernelSdkClient>());
             var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             if (Directory.CreateDirectory(archivesInstance.Root, mode).LinkTarget != null)
             {
@@ -182,7 +182,7 @@ internal static class Program
         builder.Services.AddSingleton(sp => new Plans(
             sp.GetRequiredService<BackupStore>(),
             sp.GetRequiredService<Archives>(),
-            sp.GetRequiredService<IHarborKernelSdkClient>(),
+            sp.GetRequiredService<IMistyBerryKernelSdkClient>(),
             sp.GetRequiredService<SemaphoreSlim>(),
             sp.GetRequiredService<ILogger<Plans>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Plans>());
@@ -194,7 +194,7 @@ internal static class Program
         var archives = app.Services.GetRequiredService<Archives>();
         var plans = app.Services.GetRequiredService<Plans>();
 
-        app.UseHarborGateway(new HarborGatewayOptions
+        app.UseMistyBerryGateway(new MistyBerryGatewayOptions
         {
             RequireCallerByDefault = false,
             EnableWebSockets = false,
@@ -203,7 +203,7 @@ internal static class Program
         {
             try
             {
-                _ = ctx.GetHarborCaller();
+                _ = ctx.GetMistyBerryCaller();
                 if (HttpMethods.IsGet(ctx.Request.Method))
                 {
                     await next(ctx);
@@ -257,7 +257,7 @@ internal static class Program
         });
         app.MapDelete("/backups/{id}", (string id) => archives.Delete(id));
         app.MapGet("/browse", (string? path) => sources.Browse(path));
-        app.MapGet("/targets", (IHarborKernelSdkClient sdkClient, CancellationToken ct) => TargetsAsync(sdkClient, ct));
+        app.MapGet("/targets", (IMistyBerryKernelSdkClient sdkClient, CancellationToken ct) => TargetsAsync(sdkClient, ct));
         app.MapGet("/plans", () => store.Plans());
         app.MapPost("/plans", (HttpContext ctx, Plan input) => plans.Save(null, input, Actor(ctx)));
         app.MapPut("/plans/{id}", (HttpContext ctx, string id, Plan input) => plans.Save(id, input, Actor(ctx)));

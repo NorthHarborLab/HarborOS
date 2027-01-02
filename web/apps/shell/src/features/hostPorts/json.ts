@@ -107,7 +107,7 @@ function parseHostPortItem(value: unknown): DesktopHostPortItem {
     uid: asNullableNumber(r.uid),
     workingDirectory: asNullableString(r.workingDirectory),
     isProtected: r.isProtected === undefined ? false : asBool(r.isProtected),
-    isHarborPort: r.isHarborPort === undefined ? false : asBool(r.isHarborPort),
+    isMistyBerryPort: r.isMistyBerryPort === undefined ? false : asBool(r.isMistyBerryPort),
     canPreviewPort: r.canPreviewPort === undefined ? false : asBool(r.canPreviewPort),
     canTerminate: r.canTerminate === undefined ? false : asBool(r.canTerminate),
   };

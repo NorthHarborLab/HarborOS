@@ -343,12 +343,12 @@ public sealed partial class M3PackageRuntimeTests
         var core = services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
         const string app = "decision-test";
         var token = await AiSpeechSdkTests.StartStubAppAsync(options, core, supervisor, app, ["ai.invoke"]);
-        using var sdk = new HarborKernelSdkClient(options.KernelSdkSocketPath, token);
+        using var sdk = new MistyBerryKernelSdkClient(options.KernelSdkSocketPath, token);
         var request = ExampleRequest() with { Purpose = "preference-scope", LocalOnly = false, MaximumUsd = 1, TimeoutMs = 5000 };
         await PutRouteAsync(new(app, account, "decision", request.Purpose, [api], "order", true, 1, true, 0, Online: [new(api, 0.1m)]));
-        var missing = await Assert.ThrowsAsync<HarborSdkException>(() => sdk.RouteCandidatesAsync(request));
+        var missing = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.RouteCandidatesAsync(request));
         Assert.Equal(403, missing.StatusCode);
-        var caller = new HarborCallerIdentity(long.Parse(account, System.Globalization.CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
+        var caller = new MistyBerryCallerIdentity(long.Parse(account, System.Globalization.CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
         await supervisor.WithCallerAsync(app, caller, async identity =>
         {
             var bound = sdk.WithCallerTrace(identity.TraceId);
@@ -366,7 +366,7 @@ public sealed partial class M3PackageRuntimeTests
             var rejected = await bound.RouteCandidatesAsync(request with { RequestId = Guid.NewGuid() });
             Assert.Equal("revoked", rejected.Status);
             Assert.Empty(rejected.Ids);
-            var denied = await Assert.ThrowsAsync<HarborSdkException>(() => bound.RouteCandidatesAsync(request));
+            var denied = await Assert.ThrowsAsync<MistyBerrySdkException>(() => bound.RouteCandidatesAsync(request));
             Assert.Equal(403, denied.StatusCode);
             Assert.Equal(2, server.Calls);
         });

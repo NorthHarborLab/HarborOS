@@ -9,7 +9,7 @@
 | Codex | App Server，模型和额度、技能、历史、归档、分叉、续接、追加消息、中断、审批及工具目录 | `~/.codex/skills` 和 `~/.codex/config.toml`，HTTP 可引用令牌环境变量 |
 | agy | 工作区、洁净室与发现统一使用 ACP，支持按能力续接、历史、分叉、审批、取消、命令、模式、模型与用量 | `~/.gemini/config/skills` 和 `~/.gemini/config/mcp_config.json` |
 | [OpenCode](https://opencode.ai/docs/cli/acp/) | `opencode acp`，按声明开放计划、构建、历史、续接和整段分叉 | [技能](https://opencode.ai/docs/skills/)位于 `~/.config/opencode/skills`，[MCP](https://opencode.ai/docs/mcp-servers/) 写入 `~/.config/opencode/opencode.json` 的 `mcp` |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) | `dsh acp`，分组模型、推理档位、历史关联和续接 | `~/.dsh/skills`。`~/.config/harbor-ai-runtime/deepseek-harness.json` 是 MistyBerry 托管的服务清单，经摘要检查后通过 ACP 注入 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) | `dsh acp`，分组模型、推理档位、历史关联和续接 | `~/.dsh/skills`。`~/.config/mistyberry-ai-runtime/deepseek-harness.json` 是 MistyBerry 托管的服务清单，经摘要检查后通过 ACP 注入 |
 | Cursor | `cursor-agent acp`，需完成本机登录，依据握手开放历史加载、输入与模式 | `~/.cursor/skills` 和 `~/.cursor/mcp.json` 的 `mcpServers` |
 | 原生 API | 内核已配置的 OpenAI 兼容模型，支持流式响应和工具调用 | 只使用本次请求显式提供的消息和工具，不加载 CLI 配置、技能或 MCP，不追加默认提示词 |
 
@@ -32,10 +32,10 @@
 从仓库根目录复制[示例目录](examples/)到自己的私有配置目录。示例使用保留的无效域名，实际应用前必须替换为自己信任的地址，或将 `mcp` 设为空数组。保留这份配置作为后续更新的一处来源。工具不在后台轮询文件。
 
 ```bash
-runtime=/var/lib/harbor-os/private-apps/ai-runtime/1.4.0/linux-x64/harbor-ai-runtime
+runtime=/var/lib/mistyberry-os/private-apps/ai-runtime/1.4.0/linux-x64/mistyberry-ai-runtime
 "$runtime" engines | jq
 "$runtime" list | jq
-config="$(mktemp -d "$HOME/harbor-ai.XXXXXXXX")"
+config="$(mktemp -d "$HOME/mistyberry-ai.XXXXXXXX")"
 cp apps/system/ai-runtime/examples/* "$config/"
 profile="$config/profile.json"
 "$runtime" plan "$profile" | jq
@@ -53,7 +53,7 @@ read -r -p '输入已核对的 revision ' revision
 - 清单必须包含 `schema: 1`、`skills` 和 `mcp`。每次提交完整期望状态。每条记录都显式选择 `targets`。移除一个目标会撤回该端托管项。删除某条记录会撤回所有端的该项。只检查托管项，`list` 不包含其他手动安装的资源。
 - 技能 `source` 为清单目录下的 Markdown 文件，顶端需要单行 `name` 和 `description`，名称须和声明一致。用 `variants` 覆盖某个平台的正文。附属文本文件通过 `files` 数组逐项声明，例如 `["references/rules.md", "scripts/check.sh"]`。相对路径从各自入口所在目录计算。仅支持 `references`、`assets`、`scripts` 下的受限文本格式，脚本按私有文本写入，不自动执行。
 - 远程 MCP 使用 HTTPS 或回环 HTTP，拒绝 URL 账号、查询参数和片段。Codex 独有的 `bearerTokenEnv` 填环境变量名。同时选中任何其他平台时，预览拒绝该令牌配置。stdio 示例见下方。命令由原生 CLI 后续启动，仅使用可信程序。清单不接收任意环境、请求头或 OAuth 令牌，切勿将秘密作为普通参数写入。
-- 管理器将归属及摘要保存在 `~/.config/harbor-ai-runtime/managed.json`。两个平台分别保留既有配置。符号链接、同名条目、外部改写或不支持的目标会使操作失败。先备份原生配置，检查手动改动后再决定合并方案。单文件原子替换，普通写入错误按相反顺序撤回。断电和并发外部修改仍需人工核对。回退 Runtime 版本不会自动修改用户配置。
+- 管理器将归属及摘要保存在 `~/.config/mistyberry-ai-runtime/managed.json`。两个平台分别保留既有配置。符号链接、同名条目、外部改写或不支持的目标会使操作失败。先备份原生配置，检查手动改动后再决定合并方案。单文件原子替换，普通写入错误按相反顺序撤回。断电和并发外部修改仍需人工核对。回退 Runtime 版本不会自动修改用户配置。
 - 变更后在新会话中确认。按需运行 `codex mcp list`、`agy mcp list`，在 AI 配置中手动刷新发现结果。该流程不授权登录，不传递账号令牌，也不会自动把平台工具暴露给洁净室。使用非默认主目录、企业托管配置或自定义技能位置时，请先检查目标路径。
 
 ```json

@@ -1,6 +1,6 @@
 # 0072 MistyBerry（雾莓）品牌迁移
 
-状态：采纳；源码重命名阶段。
+状态为历史记录，旧标识兼容约定已由 [0074](0074-mistyberry-identities.md) 取代。
 
 ## 背景与约束
 
@@ -14,6 +14,6 @@ MistyBerry 是运行于已有 Linux 的个人工作与数据平台，不是操�
 
 ## 源码与版本化 SDK 迁移
 
-.NET 源工程路径、命名空间和新 NuGet 包 ID 统一为 `MistyBerry.*`，当前应用使用新包并重新生成锁文件。前端统一采用 `@mistyberry/desktop-sdk` 2.0.0，包名与归档 `mistyberry-desktop-sdk-2.0.0.tgz` 独立于历史发布制品。旧归档和历史校验值继续保留，已应用 SQL 和加密域标识不得重写。旧编辑器归档 `@harbor/dev-editor` 仍需旧 SDK peer，Agent 仅为其保留兼容依赖；新开发只能使用新 SDK。
+.NET 源工程路径、命名空间和新 NuGet 包 ID 统一为 `MistyBerry.*`，当时的应用使用新包并重新生成锁文件。该阶段前端统一采用 `@mistyberry/desktop-sdk` 2.0.0，包名与归档 `mistyberry-desktop-sdk-2.0.0.tgz` 独立于历史发布制品。旧归档和历史校验值继续保留，已应用 SQL 和加密域标识不得重写。该阶段 Agent 为旧编辑器保留过兼容依赖，现已移除。
 
 现有持久化 app ID、已安装服务/账户、配置前缀、HTTP/UDS 兼容协议、已发布 SDK API 函数名及历史二进制名称为可识别的兼容标识，而不是新的产品品牌；如要迁移这些标识，须另行进行旧数据导入验收、旧应用授权迁移、服务切换及独立回退演练。禁止把这些历史标识作为新的用户可见品牌。

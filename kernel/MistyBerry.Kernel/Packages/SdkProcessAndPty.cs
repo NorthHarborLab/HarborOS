@@ -17,7 +17,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP WebSocket 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>连接结束响应</returns>
-    private async Task<IResult> PtyWsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> PtyWsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
         {
@@ -145,7 +145,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 请求上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>响应结果</returns>
-    private async Task<IResult> PtySignalAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> PtySignalAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["sessionId"]?.ToString() ?? string.Empty;
         if (!terminals.TryGetValue((identity.AppId, id), out var terminal))
@@ -153,7 +153,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 404, "not_found");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkHostPtySignalRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkHostPtySignalRequest).ConfigureAwait(false);
         switch (input.Signal.ToUpperInvariant())
         {
             case "SIGINT":
@@ -180,7 +180,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP WebSocket 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>连接结束结果</returns>
-    private async Task<IResult> ProcessStreamWsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ProcessStreamWsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
         {
@@ -201,7 +201,7 @@ public sealed partial class KernelSdkSocketHost
         Stream stream;
         try
         {
-            var execReq = JsonSerializer.Deserialize(startJson, Sdk.HarborSdkHostExecRequest) ?? throw new JsonException("Invalid process start payload");
+            var execReq = JsonSerializer.Deserialize(startJson, Sdk.MistyBerrySdkHostExecRequest) ?? throw new JsonException("Invalid process start payload");
             var uid = ExecutionUid(ctx, identity.AppId, execReq.RunAsCallerUid);
             var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
             var executable = ResolveExecutablePath(execReq.Executable, caller);

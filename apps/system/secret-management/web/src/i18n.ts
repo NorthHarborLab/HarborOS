@@ -611,9 +611,9 @@ export const t = createTranslator({
     "en-US": "Export Encrypted Recovery Archive",
   },
   "protectionPane.exportDesc": {
-    "zh-CN": "使用独立恢复密码导出个人文件夹与密钥快照（.harborvault），跨设备恢复不依赖原硬件。",
+    "zh-CN": "使用独立恢复密码导出个人文件夹与密钥快照（.mistyberryvault），跨设备恢复不依赖原硬件。",
     "en-US":
-      "Export personal folders and secret snapshots (.harborvault) with a separate recovery password for hardware-independent migration.",
+      "Export personal folders and secret snapshots (.mistyberryvault) with a separate recovery password for hardware-independent migration.",
   },
   "protectionPane.exportAction": {
     "zh-CN": "导出恢复包",

@@ -4,8 +4,8 @@ import { defineConfig, type Plugin } from "vite";
 
 const desktopSdkShimPath = fileURLToPath(new URL("./src/desktopSdkShim.ts", import.meta.url));
 
-const harborFilesSdkShimPlugin: Plugin = {
-  name: "harbor-files-desktop-sdk-shim",
+const mistyberryFilesSdkShimPlugin: Plugin = {
+  name: "mistyberry-files-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
     if (source !== "@mistyberry/desktop-sdk" || !importer) {
@@ -32,7 +32,7 @@ const isolationHeaders = {
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [harborFilesSdkShimPlugin, vue()],
+  plugins: [mistyberryFilesSdkShimPlugin, vue()],
   base: "./",
   server: { host: "127.0.0.1", port: 5725, strictPort: true, headers: isolationHeaders },
   preview: { host: "127.0.0.1", port: 5725, headers: isolationHeaders },

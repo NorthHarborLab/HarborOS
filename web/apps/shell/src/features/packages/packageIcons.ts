@@ -1,23 +1,23 @@
 import type { AppManifest } from "@desktop/core";
 import type { StoreCatalogPackageDto } from "./api";
 
-const board = new URL("./harbor-board.svg", import.meta.url).href;
-const mind = new URL("./harbor-mind.svg", import.meta.url).href;
-const photos = new URL("./harbor-photos.svg", import.meta.url).href;
+const board = new URL("./mistyberry-board.svg", import.meta.url).href;
+const mind = new URL("./mistyberry-mind.svg", import.meta.url).href;
+const photos = new URL("./mistyberry-photos.svg", import.meta.url).href;
 
 /** Resolve Shell artwork before installation without downloading a repository asset. */
 export function packageIconUrl(appId: string, icon: string): string | undefined {
   if (
-    appId === "harbor-board" &&
-    (icon === "harbor:harbor-board" || icon === "lucide:kanban" || icon === "icon.svg")
+    appId === "mistyberry-board" &&
+    (icon === "mistyberry:mistyberry-board" || icon === "lucide:kanban" || icon === "icon.svg")
   )
     return board;
   if (
-    appId === "harbor-mind" &&
-    (icon === "harbor:harbor-mind" || icon === "lucide:sparkles" || icon === "icon.svg")
+    appId === "mistyberry-mind" &&
+    (icon === "mistyberry:mistyberry-mind" || icon === "lucide:sparkles" || icon === "icon.svg")
   )
     return mind;
-  if (appId === "harbor-photos" && (icon === "harbor:harbor-photos" || icon === "lucide:images"))
+  if (appId === "mistyberry-photos" && (icon === "mistyberry:mistyberry-photos" || icon === "lucide:images"))
     return photos;
   return undefined;
 }

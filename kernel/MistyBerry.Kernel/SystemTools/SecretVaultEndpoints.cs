@@ -606,7 +606,7 @@ internal sealed partial class CoreApi
         var items = await ops.QueryListAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
             FROM sdk_app_tasks WHERE account_id=$account ORDER BY updated_at_ms DESC LIMIT 100
-            """, r => new MistyBerry.AppSdk.HarborSdkTaskItem(
+            """, r => new MistyBerry.AppSdk.MistyBerrySdkTaskItem(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -616,7 +616,7 @@ internal sealed partial class CoreApi
                 r.GetBoolean(6),
                 r.GetBoolean(7),
                 r.GetInt64(8)), p => p.AddWithValue("$account", SnowflakeId.Parse(User.Profile.Id)), Ct);
-        return Results.Json(new MistyBerry.AppSdk.HarborSdkTaskListResponse(items), MistyBerry.AppSdk.HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
+        return Results.Json(new MistyBerry.AppSdk.MistyBerrySdkTaskListResponse(items), MistyBerry.AppSdk.MistyBerryAppSdkJsonContext.Default.MistyBerrySdkTaskListResponse);
     }
 
     /// <summary>

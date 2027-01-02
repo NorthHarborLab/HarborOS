@@ -64,7 +64,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
     /// <summary>
     /// 隔离测试根目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-bus-mcp-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-bus-mcp-").FullName;
 
     /// <summary>
     /// 模拟上游外部服务的 HTTP 消息处理器
@@ -159,14 +159,14 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 
         // 应用发布 os.* 保留主题必须被拒绝
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            bus1.PublishAsync("third-party-app", new HarborSdkEventPublishRequest("os.disk.alert", """{"disk":"nvme0"}""")));
+            bus1.PublishAsync("third-party-app", new MistyBerrySdkEventPublishRequest("os.disk.alert", """{"disk":"nvme0"}""")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            bus1.PublishAsync("third-party-app", new HarborSdkEventPublishRequest("OS.Security.Login", """{}""")));
+            bus1.PublishAsync("third-party-app", new MistyBerrySdkEventPublishRequest("OS.Security.Login", """{}""")));
 
         // 内核内部发射器允许发布 os.* 主题
         var osSeq1 = await bus1.PublishInternalAsync("kernel.smart", "os.disk.alert", """{"disk":"nvme0n1","temp":62}""", accountId: 101);
         var osSeq2 = await bus1.PublishInternalAsync("kernel.auth", "os.session.created", """{"user":"owner"}""", accountId: 101);
-        var appSeq = await bus1.PublishAsync("harbor-notes", new HarborSdkEventPublishRequest("notes.saved", """{"id":"n1"}"""), accountId: 101);
+        var appSeq = await bus1.PublishAsync("mistyberry-notes", new MistyBerrySdkEventPublishRequest("notes.saved", """{"id":"n1"}"""), accountId: 101);
 
         Assert.True(osSeq1 < osSeq2 && osSeq2 < appSeq);
 
@@ -216,7 +216,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         var issued = await manager.IssueTicketAsync(
             "demo-agent",
             accountId: 42,
-            new HarborSdkMcpTicketIssueRequest("batch-alpha", ["events.poll", "workspace.read"], scopeJson, MaxCalls: 2, TtlSeconds: 120));
+            new MistyBerrySdkMcpTicketIssueRequest("batch-alpha", ["events.poll", "workspace.read"], scopeJson, MaxCalls: 2, TtlSeconds: 120));
 
         // 签名篡改必须失败关闭
         var tampered = issued.SignedToken[..^4] + "AAAA";
@@ -250,7 +250,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             ["allowedMethods"] = new JsonArray("GET"), ["allowedHosts"] = new JsonArray("api.example.com"),
             ["allowedSecrets"] = new JsonArray()
         };
-        var proxyTicket = await manager.IssueTicketAsync("demo-agent", 42, new HarborSdkMcpTicketIssueRequest(
+        var proxyTicket = await manager.IssueTicketAsync("demo-agent", 42, new MistyBerrySdkMcpTicketIssueRequest(
             "batch-proxy", ["secrets.proxy"], scope.ToJsonString(), 1, 120));
         var outHost = await manager.ValidateAndConsumeAsync(proxyTicket.SignedToken, "demo-agent", "secrets.proxy", args);
         Assert.False(outHost.Allowed);
@@ -270,7 +270,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal("ticket_budget_exceeded", call3.ErrorCode);
 
         // 过期票据必须拒绝 (推进逻辑时钟验证自然过期, 修改库记录验证防篡改)
-        var expiring = await manager.IssueTicketAsync("demo-agent", 42, new HarborSdkMcpTicketIssueRequest("batch-exp", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
+        var expiring = await manager.IssueTicketAsync("demo-agent", 42, new MistyBerrySdkMcpTicketIssueRequest("batch-exp", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
         clockNow += 61_000L;
         var expiredRes = await manager.ValidateAndConsumeAsync(expiring.SignedToken, "demo-agent", "host.pulse", new JsonObject());
         Assert.False(expiredRes.Allowed);
@@ -288,8 +288,8 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal("ticket_invalid_signature", dbTamperedRes.ErrorCode);
 
         // 批次即时吊销必须立即阻断同批次全部票据
-        var batchTicketA = await manager.IssueTicketAsync("demo-agent", 42, new HarborSdkMcpTicketIssueRequest("batch-kill", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
-        var batchTicketB = await manager.IssueTicketAsync("demo-agent", 42, new HarborSdkMcpTicketIssueRequest("batch-kill", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
+        var batchTicketA = await manager.IssueTicketAsync("demo-agent", 42, new MistyBerrySdkMcpTicketIssueRequest("batch-kill", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
+        var batchTicketB = await manager.IssueTicketAsync("demo-agent", 42, new MistyBerrySdkMcpTicketIssueRequest("batch-kill", ["host.pulse"], "{}", MaxCalls: 5, TtlSeconds: 60));
         var revokedCount = await manager.RevokeBatchAsync("batch-kill", "demo-agent");
         Assert.Equal(2, revokedCount);
 
@@ -316,7 +316,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         using var _au = audit;
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var recordSecret = "sk-live-harbor-9988776655";
+        var recordSecret = "sk-live-mistyberry-9988776655";
         var kvJson = """{"token":"ghp_secret_kv_1234567890"}""";
         await secretsDb.ExecuteWriteAsync("""
             INSERT INTO secret_records(id,owner_scope,secret_key,name,category,description,ciphertext,allowed_apps_csv,version,created_by,created_at_ms,updated_at_ms)
@@ -363,7 +363,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         var deniedRef = "vault:record:" + Base64UrlCodec.Encode(Encoding.UTF8.GetBytes("private.only"));
 
         // 正常出站代理: 上游收到明文, 返回给调用方的响应体与响应头全部替换为 ••••
-        var proxyResp = await proxy.ExecuteAsync("demo-agent", new HarborSdkSecretProxyRequest(
+        var proxyResp = await proxy.ExecuteAsync("demo-agent", new MistyBerrySdkSecretProxyRequest(
             "POST",
             "https://api.example.com/v1/test",
             new Dictionary<string, string> { ["Authorization"] = $"Bearer {recordRef}" },
@@ -380,7 +380,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal(SentinelSecretProxy.RedactionMask, proxyResp.Headers["X-Echo-Secret"]);
 
         capturedAuthHeader = null;
-        var pendingRequest = new HarborSdkSecretProxyRequest("POST", "https://api.example.com/approved",
+        var pendingRequest = new MistyBerrySdkSecretProxyRequest("POST", "https://api.example.com/approved",
             new Dictionary<string, string> { ["Authorization"] = $"Bearer {recordRef}" });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             proxy.ExecuteAsync("demo-agent", pendingRequest, beforeSend: _ => throw new UnauthorizedAccessException()));
@@ -388,7 +388,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 
         // 上游异常信息中的密钥明文也必须脱敏
         var errEx = await Assert.ThrowsAsync<SentinelProxyException>(() =>
-            proxy.ExecuteAsync("demo-agent", new HarborSdkSecretProxyRequest(
+            proxy.ExecuteAsync("demo-agent", new MistyBerrySdkSecretProxyRequest(
                 "GET",
                 "https://api.example.com/boom",
                 new Dictionary<string, string> { ["Authorization"] = $"Bearer {recordRef}" })));
@@ -397,7 +397,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 
         // 未授权密钥引用必须失败关闭
         var deniedEx = await Assert.ThrowsAsync<SentinelProxyException>(() =>
-            proxy.ExecuteAsync("demo-agent", new HarborSdkSecretProxyRequest(
+            proxy.ExecuteAsync("demo-agent", new MistyBerrySdkSecretProxyRequest(
                 "GET",
                 "https://api.example.com/v1/test",
                 new Dictionary<string, string> { ["Authorization"] = $"Bearer {deniedRef}" })));
@@ -412,7 +412,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Directory.CreateDirectory(Path.GetDirectoryName(workspaceFile)!);
         await File.WriteAllTextAsync(workspaceFile, "mcp-workspace-content");
 
-        var ticket = await ticketManager.IssueTicketAsync("demo-agent", 7, new HarborSdkMcpTicketIssueRequest(
+        var ticket = await ticketManager.IssueTicketAsync("demo-agent", 7, new MistyBerrySdkMcpTicketIssueRequest(
             "batch-mcp-1",
             ["workspace.read", "events.poll"],
             """{"allowedPaths":["docs"],"allowedTopics":["demo.*"],"allowedHosts":["api.example.com"]}""",
@@ -420,17 +420,17 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             TtlSeconds: 120));
 
         var listRpc = await gateway.HandleRpcAsync(
-            new HarborSdkMcpRpcRequest("2.0", "req-1", "tools/list"),
+            new MistyBerrySdkMcpRpcRequest("2.0", "req-1", "tools/list"),
             ticket.SignedToken,
             "demo-agent",
-            _ => Task.FromResult(new HarborSdkHostPulseResponse(4, 12.5, 0.2, 0.3, 0.4, 100, 1024, 512, 512, 50, null, [], 0, 0, 0, 0, null, [], now)),
+            _ => Task.FromResult(new MistyBerrySdkHostPulseResponse(4, 12.5, 0.2, 0.3, 0.4, 100, 1024, 512, 512, 50, null, [], 0, 0, 0, 0, null, [], now)),
             opts.WorkspaceDirectory);
         Assert.Null(listRpc.Error);
-        var listed = listRpc.Result!.Deserialize(KernelJsonContext.Default.HarborSdkMcpToolsListResult)!;
+        var listed = listRpc.Result!.Deserialize(KernelJsonContext.Default.MistyBerrySdkMcpToolsListResult)!;
         Assert.Equal(["events.poll", "workspace.read"], listed.Tools.Select(t => t.Name).ToArray());
 
         var readRpc = await gateway.HandleRpcAsync(
-            new HarborSdkMcpRpcRequest("2.0", "req-2", "tools/call", new JsonObject
+            new MistyBerrySdkMcpRpcRequest("2.0", "req-2", "tools/call", new JsonObject
             {
                 ["name"] = "workspace.read",
                 ["arguments"] = new JsonObject { ["path"] = "docs/hello.txt" },
@@ -440,13 +440,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             _ => throw new InvalidOperationException(),
             opts.WorkspaceDirectory);
         Assert.Null(readRpc.Error);
-        var readResult = readRpc.Result!.Deserialize(KernelJsonContext.Default.HarborSdkMcpToolCallResult)!;
+        var readResult = readRpc.Result!.Deserialize(KernelJsonContext.Default.MistyBerrySdkMcpToolCallResult)!;
         Assert.False(readResult.IsError);
         Assert.Contains("mcp-workspace-content", readResult.Content[0].Text, StringComparison.Ordinal);
 
         // 拒绝未授权工具调用并核验审计回执同时记录 success 与 denied
         var deniedRpc = await gateway.HandleRpcAsync(
-            new HarborSdkMcpRpcRequest("2.0", "req-3", "tools/call", new JsonObject
+            new MistyBerrySdkMcpRpcRequest("2.0", "req-3", "tools/call", new JsonObject
             {
                 ["name"] = "host.pulse",
                 ["arguments"] = new JsonObject(),
@@ -458,8 +458,8 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.NotNull(deniedRpc.Error);
         Assert.Equal("tool_not_allowed", deniedRpc.Error!.ErrorCode);
 
-        var arguments = new JsonObject { ["provider"] = "harbor-photos", ["query"] = "private-query" };
-        var single = new HarborSdkMcpTicketIssueRequest("photos-test", ["media.search"], new JsonObject
+        var arguments = new JsonObject { ["provider"] = "mistyberry-photos", ["query"] = "private-query" };
+        var single = new MistyBerrySdkMcpTicketIssueRequest("photos-test", ["media.search"], new JsonObject
         {
             ["purpose"] = "media.search", ["argumentDigest"] = McpArgumentDigest.Compute(arguments)
         }.ToJsonString(), 1, 120);
@@ -470,7 +470,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         }
         var media = await ticketManager.IssueTicketAsync("demo-agent", 7, single);
         var reply = await gateway.HandleRpcAsync(
-            new HarborSdkMcpRpcRequest("2.0", "search", "tools/call", new JsonObject
+            new MistyBerrySdkMcpRpcRequest("2.0", "search", "tools/call", new JsonObject
             {
                 ["name"] = "media.search", ["arguments"] = arguments
             }), media.SignedToken, "demo-agent", _ => throw new InvalidOperationException(), opts.WorkspaceDirectory,
@@ -505,15 +505,15 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         using var _au = audit;
 
         // 1. 验证 ChatPolicy 的 max_tokens 转发与策略夹紧
-        var reqWithLargeMax = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 4096);
+        var reqWithLargeMax = new MistyBerrySdkAiChatRequest(Prompt: "hello", MaxTokens: 4096);
         var clampedBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithLargeMax, streaming: false, policyMaxOutputTokens: 512);
         Assert.Equal(512, clampedBody["max_tokens"]!.GetValue<int>());
 
-        var reqWithSmallMax = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 256);
+        var reqWithSmallMax = new MistyBerrySdkAiChatRequest(Prompt: "hello", MaxTokens: 256);
         var preservedBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithSmallMax, streaming: false, policyMaxOutputTokens: 512);
         Assert.Equal(256, preservedBody["max_tokens"]!.GetValue<int>());
 
-        var reqWithoutMax = new HarborSdkAiChatRequest(Prompt: "hello");
+        var reqWithoutMax = new MistyBerrySdkAiChatRequest(Prompt: "hello");
         var policyDefaultBody = KernelSdkSocketHost.ChatPolicy("gpt-4o", reqWithoutMax, streaming: false, policyMaxOutputTokens: 768);
         Assert.Equal(768, policyDefaultBody["max_tokens"]!.GetValue<int>());
 
@@ -611,7 +611,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Equal("ai_budget_exceeded", gateDenied.ErrorCode);
 
         // 验证无显式身份时不回退在途或历史调用者, 仅接受显式受托任务身份并剥离 Sudo 标记
-        var adminCaller = new HarborCallerIdentity(88, "owner", 1000, IsAdmin: true, SudoActive: true, TraceId: "trace-old");
+        var adminCaller = new MistyBerryCallerIdentity(88, "owner", 1000, IsAdmin: true, SudoActive: true, TraceId: "trace-old");
         Assert.Null(supervisor.Caller("ai-app", null));
         Assert.Null(supervisor.Caller("ai-app", "trace-missing"));
 
@@ -619,7 +619,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         await supervisor.WithCallerAsync("ai-app", adminCaller, async active =>
         {
             Assert.Null(supervisor.ResolveCaller("ai-app", activeHeaders));
-            activeHeaders[HarborAppHost.HeaderTraceId] = active.TraceId;
+            activeHeaders[MistyBerryAppHost.HeaderTraceId] = active.TraceId;
             Assert.Equal(active, supervisor.ResolveCaller("ai-app", activeHeaders));
             Assert.Null(supervisor.ResolveCaller("other-app", activeHeaders));
             await supervisor.WithCallerAsync("ai-app", adminCaller with { AccountId = 99 }, other =>
@@ -640,13 +640,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
 
         var headers = new HeaderDictionary
         {
-            [HarborAppHost.HeaderDelegatedTaskToken] = "task-tok-1",
+            [MistyBerryAppHost.HeaderDelegatedTaskToken] = "task-tok-1",
         };
         Assert.Equal(88, supervisor.ResolveAttributionAccountId("ai-app", headers));
 
         Assert.Null(supervisor.Caller("ai-app", "task-tok-1"));
         Assert.Null(supervisor.ResolveCaller("other-app", headers));
-        headers[HarborAppHost.HeaderTraceId] = "trace-missing";
+        headers[MistyBerryAppHost.HeaderTraceId] = "trace-missing";
         Assert.Null(supervisor.ResolveCaller("ai-app", headers));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             supervisor.RegisterDelegatedCaller("ai-app", "expired", adminCaller, TimeSpan.Zero));
@@ -708,15 +708,15 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         }));
         await using var host = new KernelSdkSocketHost(opts, supervisor, core, ops, ai, vault, http, audit,
             NullLogger<KernelSdkSocketHost>.Instance);
-        await supervisor.WithCallerAsync("meter", new HarborCallerIdentity(88, "owner", 1000, false, false, "test"), async actor =>
+        await supervisor.WithCallerAsync("meter", new MistyBerryCallerIdentity(88, "owner", 1000, false, false, "test"), async actor =>
         {
             Func<Task<int>> invoke = async () =>
             {
                 var context = new DefaultHttpContext();
-                context.Request.Headers[HarborAppHost.HeaderTraceId] = actor.TraceId;
+                context.Request.Headers[MistyBerryAppHost.HeaderTraceId] = actor.TraceId;
                 using var body = new MemoryStream("""{"input":["a"]}"""u8.ToArray());
                 context.Request.Body = body;
-                var response = await host.Embeddings(context, new HarborSdkContextResponse("meter", "1", ["ai.invoke"], ""));
+                var response = await host.Embeddings(context, new MistyBerrySdkContextResponse("meter", "1", ["ai.invoke"], ""));
                 return ((IStatusCodeHttpResult)response).StatusCode ?? 200;
             };
             Assert.Equal(429, await invoke());
@@ -823,11 +823,11 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
         Assert.Null(KernelSdkSocketHost.ResolvePreviewOrigin(null, null, previewOpts));
         Assert.Null(KernelSdkSocketHost.ResolvePreviewOrigin("   ", null, previewOpts));
         Assert.Equal(
-            "https://preview.harbor.local",
-            KernelSdkSocketHost.ResolvePreviewOrigin(null, null, new KernelOptions { PublicDevPreviewOrigin = "https://preview.harbor.local/" }));
+            "https://preview.mistyberry.local",
+            KernelSdkSocketHost.ResolvePreviewOrigin(null, null, new KernelOptions { PublicDevPreviewOrigin = "https://preview.mistyberry.local/" }));
 
-        // 验证 HarborPackageManifest 与 HarborAppBackendSpec 的 Headless 零反射 AOT 序列化往返
-        var manifest = new HarborPackageManifest(
+        // 验证 MistyBerryPackageManifest 与 MistyBerryAppBackendSpec 的 Headless 零反射 AOT 序列化往返
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: "bg-indexer",
             Name: "Background Indexer",
@@ -835,13 +835,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             Version: "1.0.0",
             Icon: "lucide:cpu",
             WebEntry: "",
-            DefaultSize: new HarborWindowSize(800, 600),
-            MinSize: new HarborWindowSize(400, 300),
+            DefaultSize: new MistyBerryWindowSize(800, 600),
+            MinSize: new MistyBerryWindowSize(400, 300),
             Capabilities: ["events.bus", "host.pulse"],
-            Backend: new HarborAppBackendSpec("bg-indexer", Lifecycle: "daemon", Headless: true),
+            Backend: new MistyBerryAppBackendSpec("bg-indexer", Lifecycle: "daemon", Headless: true),
             Headless: true);
-        var json = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
-        var roundTrip = JsonSerializer.Deserialize(json, HarborAppSdkJsonContext.Default.HarborPackageManifest)!;
+        var json = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
+        var roundTrip = JsonSerializer.Deserialize(json, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)!;
         Assert.True(roundTrip.Headless);
         Assert.True(roundTrip.Backend!.Headless);
     }
@@ -869,7 +869,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 // 从零游标订阅 os.* 时, 仅让用例自己产生首条告警
                 b.Services.AddSingleton<MistyBerry.HostBridge.ITidalExecutionGate>(
                     new MistyBerry.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
-                b.Services.AddSingleton<MistyBerry.HostBridge.IHarborHostBridge>(new McpReadOnlyBridge());
+                b.Services.AddSingleton<MistyBerry.HostBridge.IMistyBerryHostBridge>(new McpReadOnlyBridge());
             });
 
         try
@@ -896,10 +896,10 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             await File.WriteAllTextAsync(scriptPath, """
                 #!/usr/bin/env python3
                 import os, socket, time, signal, sys
-                sock_path = os.environ["HARBOR_APP_SOCKET"]
-                token_out = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+                sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+                token_out = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
                 with open(token_out, "w", encoding="utf-8") as f:
-                    f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                    f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
                 if os.path.exists(sock_path):
                     os.unlink(sock_path)
                 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -924,13 +924,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 1, appId, "SDK E2E App", "Test", "1.0.0", "lucide:box", "index.html",
-                new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
+                new MistyBerryWindowSize(800, 600), new MistyBerryWindowSize(400, 300),
                 ["events.bus", "host.pulse", "host.storage", "host.services", "packages.read", "mcp.tickets", "mcp.invoke", "secrets.proxy", "ai.invoke", "preview.ticket", "service.local-files.sources", "tasks.write"],
-                new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
+                new MistyBerryAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
                 Headless: true);
-            var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
             await coreDb.ExecuteWriteAsync("""
@@ -964,12 +964,12 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             var tokenPath = Path.Combine(session.DataDirectory, "token.txt");
             var instanceToken = (await File.ReadAllTextAsync(tokenPath)).Trim();
 
-            using var sdkClient = new HarborKernelSdkClient(opts.KernelSdkSocketPath, instanceToken);
+            using var sdkClient = new MistyBerryKernelSdkClient(opts.KernelSdkSocketPath, instanceToken);
 
             var provider = manifest with
             {
                 Id = "local-files",
-                Services = [new HarborAppServiceDefinition("sources", "Sources", "/sources")]
+                Services = [new MistyBerryAppServiceDefinition("sources", "Sources", "/sources")]
             };
             await coreDb.ExecuteWriteAsync("""
                 INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms) VALUES('local-files','Files','1.0.0',1,1,'key',$manifest,1,1)
@@ -979,13 +979,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms) VALUES('123456789012345678901234567890ab',201,1001,$app,'/a',9999999999999);
                 """, p =>
             {
-                p.AddWithValue("$manifest", JsonSerializer.Serialize(provider, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                p.AddWithValue("$manifest", JsonSerializer.Serialize(provider, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
                 p.AddWithValue("$app", appId);
             });
             using var grants = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
             Assert.Contains("/a", await grants.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             const string grantRoute = "grants/123456789012345678901234567890ab";
-            var forbidden = await Assert.ThrowsAsync<HarborSdkException>(() =>
+            var forbidden = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                 sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Delete, grantRoute));
             Assert.Equal(403, forbidden.StatusCode);
             await coreDb.ExecuteWriteAsync("""
@@ -996,45 +996,45 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                         ('123456789012345678901234567890ad',202,1002,$app,'/expired',1);
                 """, p => p.AddWithValue("$app", appId));
             var accessor = new HttpContextAccessor();
-            var owner = new HarborCallerIdentity(201, "owner", 1001, true, false, "trace");
+            var owner = new MistyBerryCallerIdentity(201, "owner", 1001, true, false, "trace");
             await supervisor.WithCallerAsync(appId, owner, async scoped =>
             {
                 var previous = accessor.HttpContext;
                 try
                 {
                     accessor.HttpContext = new DefaultHttpContext();
-                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderTraceId] = scoped.TraceId;
                     await VerifyMcpSystemToolsAsync(sdkClient, coreDb, appId);
                     await VerifyGovernanceToolsAsync(sdkClient);
                     using var current = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
                     var visible = JsonNode.Parse(await current.Content.ReadAsStringAsync())!.AsArray();
                     Assert.Equal("/a", Assert.Single(visible)!["root"]!.ToString());
-                    var other = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.InvokeAppServiceAsync(
+                    var other = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.InvokeAppServiceAsync(
                         "local-files", "sources", HttpMethod.Get, "snapshot/123456789012345678901234567890ac"));
                     Assert.Equal(403, other.StatusCode);
-                    var job = new HarborSdkTaskUpsertRequest("scan", "Index", "completed", 100);
+                    var job = new MistyBerrySdkTaskUpsertRequest("scan", "Index", "completed", 100);
                     await sdkClient.UpsertTaskAsync(job);
                     await sdkClient.UpsertTaskAsync(job);
-                    var late = await sdkClient.UpsertTaskAsync(new HarborSdkTaskUpsertRequest(
+                    var late = await sdkClient.UpsertTaskAsync(new MistyBerrySdkTaskUpsertRequest(
                         appId + ":scan", "Late result", "running", 10));
                     Assert.Equal("completed", late.Status);
                     Assert.Equal("Index", late.Title);
                     var taskTicket = await sdkClient.IssueMcpTicketAsync(
-                        new HarborSdkMcpTicketIssueRequest("owner-tasks", ["tasks.list"], "{}", MaxCalls: 1, TtlSeconds: 60));
-                    var second = new HarborCallerIdentity(202, "second", 1002, true, false, "trace2");
+                        new MistyBerrySdkMcpTicketIssueRequest("owner-tasks", ["tasks.list"], "{}", MaxCalls: 1, TtlSeconds: 60));
+                    var second = new MistyBerryCallerIdentity(202, "second", 1002, true, false, "trace2");
                     await supervisor.WithCallerAsync(appId, second, async otherScope =>
                     {
-                        accessor.HttpContext!.Request.Headers[HarborAppHost.HeaderTraceId] = otherScope.TraceId;
+                        accessor.HttpContext!.Request.Headers[MistyBerryAppHost.HeaderTraceId] = otherScope.TraceId;
                         Assert.Empty((await sdkClient.ListTasksAsync()).Items);
-                        await sdkClient.UpsertTaskAsync(new HarborSdkTaskUpsertRequest("scan", "Other", "running", 10));
+                        await sdkClient.UpsertTaskAsync(new MistyBerrySdkTaskUpsertRequest("scan", "Other", "running", 10));
                         Assert.Equal("Other", Assert.Single((await sdkClient.ListTasksAsync()).Items).Title);
-                        await Assert.ThrowsAsync<HarborSdkException>(() =>
+                        await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                             sdkClient.CallMcpToolAsync(taskTicket.SignedToken, "tasks.list"));
-                        await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.GetMcpTicketStatusAsync(taskTicket.TicketId));
-                        await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.RevokeMcpTicketAsync(taskTicket.TicketId));
+                        await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.GetMcpTicketStatusAsync(taskTicket.TicketId));
+                        await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.RevokeMcpTicketAsync(taskTicket.TicketId));
                         Assert.Equal(0, (await sdkClient.RevokeMcpTicketBatchAsync("owner-tasks")).RevokedCount);
                     });
-                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderTraceId] = scoped.TraceId;
                     Assert.Equal("Index", Assert.Single((await sdkClient.ListTasksAsync()).Items).Title);
                     var taskResult = await sdkClient.CallMcpToolAsync(taskTicket.SignedToken, "tasks.list");
                     Assert.Contains("Index", Assert.Single(taskResult.Content!).Text!, StringComparison.Ordinal);
@@ -1049,9 +1049,9 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                     await coreDb.ExecuteWriteAsync("UPDATE accounts SET status='disabled' WHERE id=201");
                     await sdkHost.EventBus.PublishInternalAsync("kernel", "os.tasks.completed", "{}", 201);
                     Assert.False(await stream.MoveNextAsync());
-                    var rejected = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.PollEventsAsync("os.*"));
+                    var rejected = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.PollEventsAsync("os.*"));
                     Assert.Equal(403, rejected.StatusCode);
-                    await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ListTasksAsync());
+                    await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.ListTasksAsync());
                 }
                 finally
                 {
@@ -1063,7 +1063,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 accessor.HttpContext = new DefaultHttpContext();
                 try
                 {
-                    accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                    accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderTraceId] = scoped.TraceId;
                     using var current = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
                     var visible = JsonNode.Parse(await current.Content.ReadAsStringAsync())!.AsArray();
                     Assert.Equal("/b", Assert.Single(visible)!["root"]!.ToString());
@@ -1077,7 +1077,7 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             await coreDb.ExecuteWriteAsync("UPDATE accounts SET status='disabled' WHERE id=202");
             using var revokedGrants = await sdkClient.InvokeAppServiceAsync("local-files", "sources", HttpMethod.Get, "grants");
             Assert.Equal("[]", await revokedGrants.Content.ReadAsStringAsync());
-            var replay = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.InvokeAppServiceAsync(
+            var replay = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.InvokeAppServiceAsync(
                 "local-files", "sources", HttpMethod.Get, "snapshot/123456789012345678901234567890ab"));
             Assert.Equal(403, replay.StatusCode);
 
@@ -1087,8 +1087,8 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             Assert.True(pulse.MemoryTotalBytes > 0);
 
             // 2. /sdk/v1/ai/embeddings 未配置模型时必须返回 503 embedding_model_not_configured
-            var embEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                sdkClient.CreateEmbeddingsAsync(new HarborSdkAiEmbeddingRequest(["hello"])));
+            var embEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                sdkClient.CreateEmbeddingsAsync(new MistyBerrySdkAiEmbeddingRequest(["hello"])));
             Assert.Equal(503, embEx.StatusCode);
             Assert.Equal("embedding_model_not_configured", embEx.ErrorCode);
 
@@ -1099,13 +1099,13 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 INSERT INTO ai_models(id, provider_id, logical_name, upstream_model, input_price_per_1m, output_price_per_1m, is_default, enabled, created_at_ms, updated_at_ms)
                 VALUES(1, 1, 'mock-embed', 'mock-v1', '0', '0', 1, 1, $now, $now);
                 """, p => p.AddWithValue("$now", now));
-            var mockEmb = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                sdkClient.CreateEmbeddingsAsync(new HarborSdkAiEmbeddingRequest(["hello"], "mock-embed")));
+            var mockEmb = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                sdkClient.CreateEmbeddingsAsync(new MistyBerrySdkAiEmbeddingRequest(["hello"], "mock-embed")));
             Assert.Equal("embedding_model_not_configured", mockEmb.ErrorCode);
 
             // 3. /sdk/v1/events/publish 拦截 os.* 并通过 SSE Channel 实时接收内核内部事件
-            var aclEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                sdkClient.PublishEventAsync(new HarborSdkEventPublishRequest("os.fake", "{}")));
+            var aclEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                sdkClient.PublishEventAsync(new MistyBerrySdkEventPublishRequest("os.fake", "{}")));
             Assert.Equal(403, aclEx.StatusCode);
             Assert.Equal("topic_forbidden", aclEx.ErrorCode);
 
@@ -1131,12 +1131,12 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
                 INSERT INTO os_event_log(sequence,topic,publisher_app_id,account_id,payload_json,created_at_ms)
                 VALUES(70000,'os.sources.changed','kernel',0,'{}',1);
                 """);
-            var expiredEvent = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.PollEventsAsync("os.*", 1));
+            var expiredEvent = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.PollEventsAsync("os.*", 1));
             Assert.Equal(410, expiredEvent.StatusCode);
             Assert.Equal(70000, Assert.Single((await sdkClient.PollEventsAsync("os.*")).Items).Id);
 
             // 4. /sdk/v1/tickets/* 与 /sdk/v1/mcp/rpc 全链路
-            var issued = await sdkClient.IssueMcpTicketAsync(new HarborSdkMcpTicketIssueRequest("batch-e2e", ["host.pulse"], "{}", MaxCalls: 3, TtlSeconds: 120));
+            var issued = await sdkClient.IssueMcpTicketAsync(new MistyBerrySdkMcpTicketIssueRequest("batch-e2e", ["host.pulse"], "{}", MaxCalls: 3, TtlSeconds: 120));
             var listedTools = await sdkClient.ListMcpToolsAsync(issued.SignedToken);
             Assert.Single(listedTools.Tools);
             Assert.Equal("host.pulse", listedTools.Tools[0].Name);
@@ -1151,16 +1151,16 @@ public sealed partial class KernelBusMcpAndSdkTests : IAsyncLifetime
             var revoked = await sdkClient.RevokeMcpTicketBatchAsync("batch-e2e");
             Assert.Equal(1, revoked.RevokedCount);
 
-            var revokedCallEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
+            var revokedCallEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                 sdkClient.CallMcpToolAsync(issued.SignedToken, "host.pulse"));
             Assert.Equal("ticket_revoked", revokedCallEx.ErrorCode);
 
             // 5. /sdk/v1/preview/tickets 支持 IPv6 并拒绝缺失主机的盲目 127.0.0.1 回退
-            var ipv6Preview = await sdkClient.IssuePreviewTicketAsync(new HarborSdkPreviewTicketRequest(5173, "/", "[2001:db8::9]:81", "https"));
+            var ipv6Preview = await sdkClient.IssuePreviewTicketAsync(new MistyBerrySdkPreviewTicketRequest(5173, "/", "[2001:db8::9]:81", "https"));
             Assert.Equal("https://[2001:db8::9]:83", ipv6Preview.PreviewOrigin);
 
-            var missingHostEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                sdkClient.IssuePreviewTicketAsync(new HarborSdkPreviewTicketRequest(5173, "/")));
+            var missingHostEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                sdkClient.IssuePreviewTicketAsync(new MistyBerrySdkPreviewTicketRequest(5173, "/")));
             Assert.Equal(400, missingHostEx.StatusCode);
             Assert.Equal("preview_host_required", missingHostEx.ErrorCode);
 

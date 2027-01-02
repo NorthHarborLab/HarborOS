@@ -201,7 +201,7 @@ public sealed class OperationReceiptTests : IDisposable
         using var audit = new RollingAuditStore(root.FullName);
         await InitializeAsync(db);
         var service = new GovernanceService(db, audit);
-        var identity = new HarborSdkContextResponse("writer", "1", [], "");
+        var identity = new MistyBerrySdkContextResponse("writer", "1", [], "");
         var args = new JsonObject { ["method"] = "POST", ["url"] = "https://example.invalid/call?x=1", ["body"] = "original" };
         var intent = new OperationIntent(11, "writer", "1", "work", Guid.NewGuid().ToString("N"), "proxy.write",
             "POST https://example.invalid/call", McpArgumentDigest.Compute(args), 0, 600);
@@ -213,8 +213,8 @@ public sealed class OperationReceiptTests : IDisposable
         Func<CancellationToken, Task<string>> proxy = _ =>
         {
             count++;
-            return Task.FromResult(JsonSerializer.Serialize(new HarborSdkSecretProxyResponse(status,
-                new Dictionary<string, string>(), "private"), KernelJsonContext.Default.HarborSdkSecretProxyResponse));
+            return Task.FromResult(JsonSerializer.Serialize(new MistyBerrySdkSecretProxyResponse(status,
+                new Dictionary<string, string>(), "private"), KernelJsonContext.Default.MistyBerrySdkSecretProxyResponse));
         };
         foreach (var (key, value) in new[] { ("method", "PUT"), ("body", "changed"), ("url", "https://example.invalid/call?x=2") })
         {

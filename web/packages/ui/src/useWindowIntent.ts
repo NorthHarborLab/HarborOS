@@ -3,4 +3,4 @@ export {
   type UseWindowIntentOptions,
   type UseWindowIntentReturn,
   type WindowIntentClientLike,
-} from "./useHarborDesktop";
+} from "./useMistyBerryDesktop";

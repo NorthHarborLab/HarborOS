@@ -20,7 +20,7 @@ export function initial(a: Action, key: string): Draft {
     model.fileSystemType = d?.fileSystemType;
   switch (kind) {
     case "Mount":
-      model.mountPoint = "/mnt/harbor/";
+      model.mountPoint = "/mnt/mistyberry/";
       break;
     case "Unmount":
     case "ResizePartition":
@@ -55,7 +55,7 @@ export function initial(a: Action, key: string): Draft {
       model.raidSpeedMaxKib = r?.syncSpeedMaxKib;
       break;
     case "LuksOpen":
-      model.luksMapperName = "harbor_crypt_";
+      model.luksMapperName = "mistyberry_crypt_";
       break;
     case "LuksClose":
       model.luksMapperName = v?.activeMapperName;

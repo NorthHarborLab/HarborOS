@@ -8,7 +8,7 @@ internal sealed partial class FileApi
     /// <summary>
     /// 网关为当前文件请求确认的调用方身份
     /// </summary>
-    private readonly HarborCallerIdentity caller;
+    private readonly MistyBerryCallerIdentity caller;
 
     /// <summary>
     /// 当前账号主目录
@@ -67,7 +67,7 @@ internal sealed partial class FileApi
     /// <param name="req">网关请求</param>
     /// <param name="input">解析后的正文</param>
     /// <param name="useEnglish">是否使用英文</param>
-    internal FileApi(HarborCallerIdentity identity, HttpRequest req, JsonObject input, bool useEnglish)
+    internal FileApi(MistyBerryCallerIdentity identity, HttpRequest req, JsonObject input, bool useEnglish)
     {
         caller = identity;
         home = LinuxAccounts.Home(caller);

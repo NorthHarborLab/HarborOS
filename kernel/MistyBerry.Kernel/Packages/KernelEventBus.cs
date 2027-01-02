@@ -28,7 +28,7 @@ internal sealed class KernelEventBus
     /// <summary>
     /// 内存回退模式下的按序事件列表
     /// </summary>
-    private readonly List<(HarborSdkEvent Item, long Account)> memoryEvents = [];
+    private readonly List<(MistyBerrySdkEvent Item, long Account)> memoryEvents = [];
 
     /// <summary>
     /// 活跃实时订阅通道注册表
@@ -59,7 +59,7 @@ internal sealed class KernelEventBus
     /// </summary>
     /// <param name="reader">只读事件通道</param>
     /// <param name="unsubscribe">释放订阅的回调</param>
-    internal sealed class EventSubscription(ChannelReader<HarborSdkEvent> reader, Action unsubscribe) : IDisposable
+    internal sealed class EventSubscription(ChannelReader<MistyBerrySdkEvent> reader, Action unsubscribe) : IDisposable
     {
         /// <summary>
         /// 标记订阅是否已释放
@@ -69,7 +69,7 @@ internal sealed class KernelEventBus
         /// <summary>
         /// 获取实时事件通道读取器
         /// </summary>
-        internal ChannelReader<HarborSdkEvent> Reader => reader;
+        internal ChannelReader<MistyBerrySdkEvent> Reader => reader;
 
         /// <summary>
         /// 注销订阅并关闭底层通道
@@ -88,7 +88,7 @@ internal sealed class KernelEventBus
     /// </summary>
     /// <param name="TopicPattern">订阅的主题或通配前缀</param>
     /// <param name="Channel">推送事件的有界通道</param>
-    private sealed record SubscriptionEntry(string TopicPattern, Channel<HarborSdkEvent> Channel);
+    private sealed record SubscriptionEntry(string TopicPattern, Channel<MistyBerrySdkEvent> Channel);
 
     /// <summary>
     /// 判断主题是否属于仅供内核内部发射器使用的保留命名空间
@@ -139,7 +139,7 @@ internal sealed class KernelEventBus
     internal EventSubscription Subscribe(string topicPattern, int capacity = 256)
     {
         var normalized = string.IsNullOrWhiteSpace(topicPattern) ? "*" : topicPattern.Trim();
-        var channel = Channel.CreateBounded<HarborSdkEvent>(new BoundedChannelOptions(Math.Clamp(capacity, 16, 4096))
+        var channel = Channel.CreateBounded<MistyBerrySdkEvent>(new BoundedChannelOptions(Math.Clamp(capacity, 16, 4096))
         {
             SingleReader = true,
             SingleWriter = false,
@@ -162,7 +162,7 @@ internal sealed class KernelEventBus
     /// <param name="appId">发布软件标识</param>
     /// <param name="input">事件发布请求</param>
     /// <returns>系统分配的单调事件序号</returns>
-    internal long Publish(string appId, HarborSdkEventPublishRequest input) =>
+    internal long Publish(string appId, MistyBerrySdkEventPublishRequest input) =>
         PublishAsync(appId, input, accountId: 0, isKernelInternal: false, CancellationToken.None).GetAwaiter().GetResult();
 
     /// <summary>
@@ -180,7 +180,7 @@ internal sealed class KernelEventBus
         string payloadJson,
         long accountId = 0,
         CancellationToken ct = default) =>
-        PublishAsync(source, new HarborSdkEventPublishRequest(topic, payloadJson), accountId, isKernelInternal: true, ct);
+        PublishAsync(source, new MistyBerrySdkEventPublishRequest(topic, payloadJson), accountId, isKernelInternal: true, ct);
 
     /// <summary>
     /// 持久化发布事件并实时广播至全部匹配的通道订阅者
@@ -195,7 +195,7 @@ internal sealed class KernelEventBus
     /// <returns>系统分配的单调事件序号</returns>
     internal async Task<long> PublishAsync(
         string appId,
-        HarborSdkEventPublishRequest input,
+        MistyBerrySdkEventPublishRequest input,
         long accountId = 0,
         bool isKernelInternal = false,
         CancellationToken ct = default, string? operationId = null, string? digest = null)
@@ -216,7 +216,7 @@ internal sealed class KernelEventBus
         }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        HarborSdkEvent created;
+        MistyBerrySdkEvent created;
         if (opsDb is not null)
         {
             var id = await opsDb.ExecuteInWriteTransactionAsync(async (session, token) =>
@@ -272,14 +272,14 @@ internal sealed class KernelEventBus
                 // 已发布的操作返回旧序号, 不向实时订阅者再次广播
                 return -id;
             }
-            created = new HarborSdkEvent(id, topic, input.PayloadJson, appId, now);
+            created = new MistyBerrySdkEvent(id, topic, input.PayloadJson, appId, now);
         }
         else
         {
             lock (memoryLock)
             {
                 var id = Interlocked.Increment(ref memorySequence);
-                created = new HarborSdkEvent(id, topic, input.PayloadJson, appId, now);
+                created = new MistyBerrySdkEvent(id, topic, input.PayloadJson, appId, now);
                 memoryEvents.Add((created, accountId));
                 if (memoryEvents.Count > MemoryRetentionLimit)
                 {
@@ -299,7 +299,7 @@ internal sealed class KernelEventBus
     /// <param name="afterId">已读取的事件序号</param>
     /// <param name="limit">返回条数上限</param>
     /// <returns>按序号升序排列的事件响应</returns>
-    internal HarborSdkEventPollResponse Poll(string topic, long afterId, int limit) =>
+    internal MistyBerrySdkEventPollResponse Poll(string topic, long afterId, int limit) =>
         PollAsync(topic, afterId, limit, CancellationToken.None).GetAwaiter().GetResult();
 
     /// <summary>
@@ -311,7 +311,7 @@ internal sealed class KernelEventBus
     /// <param name="ct">取消令牌</param>
     /// <param name="callerAccountId">可选调用方账号过滤标识 (传入时仅返回公共与本账号事件)</param>
     /// <returns>按序号升序排列的事件响应</returns>
-    internal async Task<HarborSdkEventPollResponse> PollAsync(
+    internal async Task<MistyBerrySdkEventPollResponse> PollAsync(
         string topic,
         long afterId,
         int limit,
@@ -323,7 +323,7 @@ internal sealed class KernelEventBus
 
         if (opsDb is not null)
         {
-            List<HarborSdkEvent> rows;
+            List<MistyBerrySdkEvent> rows;
             var accountFilter = callerAccountId.HasValue
                 ? " AND (account_id = 0 OR account_id = $account)"
                 : string.Empty;
@@ -388,7 +388,7 @@ internal sealed class KernelEventBus
                 }, ct).ConfigureAwait(false);
             }
 
-            return new HarborSdkEventPollResponse(rows);
+            return new MistyBerrySdkEventPollResponse(rows);
         }
 
         lock (memoryLock)
@@ -399,7 +399,7 @@ internal sealed class KernelEventBus
                 .Where(item => item.Id > afterId && MatchesTopic(pattern, item.Topic))
                 .Take(clamped)
                 .ToArray();
-            return new HarborSdkEventPollResponse(matched);
+            return new MistyBerrySdkEventPollResponse(matched);
         }
     }
 
@@ -407,7 +407,7 @@ internal sealed class KernelEventBus
     /// 向所有匹配主题模式的实时订阅通道推送新事件
     /// </summary>
     /// <param name="evt">已持久化的事件对象</param>
-    private void Broadcast(HarborSdkEvent evt)
+    private void Broadcast(MistyBerrySdkEvent evt)
     {
         foreach (var pair in subscriptions)
         {
@@ -423,6 +423,6 @@ internal sealed class KernelEventBus
     /// </summary>
     /// <param name="row">数据库查询行</param>
     /// <returns>事件契约对象</returns>
-    private static HarborSdkEvent MapEventRow(SqliteRow row) =>
+    private static MistyBerrySdkEvent MapEventRow(SqliteRow row) =>
         new(row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetInt64(4));
 }

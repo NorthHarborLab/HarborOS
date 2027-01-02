@@ -61,7 +61,7 @@ public static class NodeIdentityCrypto
     /// <summary>
     /// 端到端信封协议版本域分隔标签
     /// </summary>
-    private const string ProtocolDomain = "harbor.node-e2ee.v1";
+    private const string ProtocolDomain = "mistyberry.node-e2ee.v1";
 
     /// <summary>
     /// 生成包含 ECDSA P-256 签名与 ECDH P-256 协商密钥的节点身份密钥对

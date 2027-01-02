@@ -84,12 +84,12 @@ internal sealed record CodexMcp() : McpFormat(".codex/config.toml", true)
     /// <summary>
     /// 托管配置段起点
     /// </summary>
-    private const string Begin = "# >>> Harbor AI Runtime MCP v1\n";
+    private const string Begin = "# >>> MistyBerry AI Runtime MCP v1\n";
 
     /// <summary>
     /// 托管配置段终点
     /// </summary>
-    private const string End = "# <<< Harbor AI Runtime MCP v1\n";
+    private const string End = "# <<< MistyBerry AI Runtime MCP v1\n";
 
     /// <summary>
     /// 将已排除控制字符的字符串编码为单行 TOML 基本字符串

@@ -170,10 +170,10 @@ function onDrop(event: DragEvent) {
   const dt = event.dataTransfer;
   if (!dt) return;
   const added: OverlayReferenceChip[] = [];
-  const rawHarbor = dt.getData("application/x-harbor-ref");
-  if (rawHarbor) {
+  const rawMistyBerry = dt.getData("application/x-mistyberry-ref");
+  if (rawMistyBerry) {
     try {
-      const parsed = JSON.parse(rawHarbor) as Record<string, unknown>;
+      const parsed = JSON.parse(rawMistyBerry) as Record<string, unknown>;
       const kind =
         parsed.kind === "file" || parsed.kind === "window" || parsed.kind === "text"
           ? parsed.kind

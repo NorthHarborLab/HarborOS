@@ -24,7 +24,7 @@ internal sealed record Launch(long Owner, LaunchInput Input, Profile? Host, stri
 /// <param name="sdk">内核 SDK 客户端抽象</param>
 /// <param name="ssh">远程认证服务</param>
 /// <param name="directory">私有目录</param>
-internal sealed class Sessions(ProfileStore store, IHarborKernelSdkClient sdk, Ssh ssh, string directory)
+internal sealed class Sessions(ProfileStore store, IMistyBerryKernelSdkClient sdk, Ssh ssh, string directory)
 {
     /// <summary>
     /// 等待消费的随机票据
@@ -54,7 +54,7 @@ internal sealed class Sessions(ProfileStore store, IHarborKernelSdkClient sdk, S
     /// <param name="caller">账号身份</param>
     /// <param name="input">会话请求</param>
     /// <returns>启动参数</returns>
-    private Launch Validate(HarborCallerIdentity caller, LaunchInput input)
+    private Launch Validate(MistyBerryCallerIdentity caller, LaunchInput input)
     {
         if (input.Sudo == true && !caller.SudoActive)
         {
@@ -106,7 +106,7 @@ internal sealed class Sessions(ProfileStore store, IHarborKernelSdkClient sdk, S
     /// <param name="caller">请求身份</param>
     /// <param name="input">终端参数</param>
     /// <returns>票据描述</returns>
-    internal TerminalTicket Issue(HarborCallerIdentity caller, LaunchInput input)
+    internal TerminalTicket Issue(MistyBerryCallerIdentity caller, LaunchInput input)
     {
         var launch = Validate(caller, input);
         foreach (var pair in pending)

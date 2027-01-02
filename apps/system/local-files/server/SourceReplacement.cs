@@ -88,7 +88,7 @@ internal sealed partial class HostLocalFileExecutor
             {
                 throw Denied();
             }
-            var backup = $"harbor-{Guid.NewGuid():N}.bak";
+            var backup = $"mistyberry-{Guid.NewGuid():N}.bak";
             var backupPath = Child(folder, backup);
             var pinned = Path.Combine(parent.Reference, Path.GetFileName(path));
             var temp = Path.Combine(parent.Reference, backup);

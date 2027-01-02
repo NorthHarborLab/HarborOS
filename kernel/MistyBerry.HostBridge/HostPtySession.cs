@@ -65,9 +65,9 @@ public sealed class HostPtySession : IAsyncDisposable
     {
         var executable = command?.ExecutablePath ?? Environment.ProcessPath!;
         var dotnet = Path.GetFileName(executable) == "dotnet";
-        if (command == null && !dotnet && Path.GetFileName(executable) != "harbor-host-agent")
+        if (command == null && !dotnet && Path.GetFileName(executable) != "mistyberry-host-agent")
         {
-            executable = Path.Combine(AppContext.BaseDirectory, "harbor-host-agent");
+            executable = Path.Combine(AppContext.BaseDirectory, "mistyberry-host-agent");
         }
         var info = new ProcessStartInfo(executable)
         {
@@ -84,7 +84,7 @@ public sealed class HostPtySession : IAsyncDisposable
         info.Environment["PATH"] = HostEnvironmentSanitizer.DefaultUnixPath;
         if (command == null && dotnet)
         {
-            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "harbor-host-agent.dll"));
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "mistyberry-host-agent.dll"));
         }
         foreach (var arg in command?.LeadingArguments ?? [])
         {

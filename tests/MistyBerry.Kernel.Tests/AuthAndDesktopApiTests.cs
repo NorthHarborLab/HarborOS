@@ -19,7 +19,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
     /// <summary>
     /// 隔离的测试目录
     /// </summary>
-    private readonly string directory = Directory.CreateTempSubdirectory("harbor-auth-").FullName;
+    private readonly string directory = Directory.CreateTempSubdirectory("mistyberry-auth-").FullName;
 
     /// <summary>
     /// 为当前测试启动的隔离内核实例
@@ -107,7 +107,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         if (response.Headers.TryGetValues("Set-Cookie", out var values))
         {
             var cookie = Assert.Single(values);
-            Assert.StartsWith("harbor_session=", cookie);
+            Assert.StartsWith("mistyberry_session=", cookie);
             Assert.DoesNotContain("secure", cookie, StringComparison.OrdinalIgnoreCase);
             client.DefaultRequestHeaders.Remove("Cookie");
             if (status != 204)
@@ -175,7 +175,7 @@ public sealed class AuthAndDesktopApiTests : IAsyncDisposable
         Assert.Equal("http://192.168.1.50:82/system-packages/notification-center/1.0.28/index.html", zh[0].GetProperty("entryUrl").GetString());
         Assert.False(zh[0].TryGetProperty("permissionMode", out _));
         Assert.False(zh[0].TryGetProperty("aiManagement", out _));
-        Assert.False(zh[0].TryGetProperty("hpkgBackend", out _));
+        Assert.False(zh[0].TryGetProperty("mbpkgBackend", out _));
         await Db.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id,name,active_version,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
             VALUES('demo','示例','1.0','test',

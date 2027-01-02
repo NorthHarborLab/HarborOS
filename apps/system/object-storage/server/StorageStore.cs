@@ -17,7 +17,7 @@ internal sealed class StorageStore : IDisposable
     /// <summary>
     /// 内核认证的调用者
     /// </summary>
-    private readonly HarborCallerIdentity caller;
+    private readonly MistyBerryCallerIdentity caller;
 
     /// <summary>
     /// 本地桶根目录
@@ -29,7 +29,7 @@ internal sealed class StorageStore : IDisposable
     /// </summary>
     /// <param name="directory">应用私有目录</param>
     /// <param name="identity">已认证身份</param>
-    internal StorageStore(string directory, HarborCallerIdentity identity)
+    internal StorageStore(string directory, MistyBerryCallerIdentity identity)
     {
         Root = Path.Combine(directory, "local-buckets");
         caller = identity;
@@ -140,7 +140,7 @@ internal sealed class StorageStore : IDisposable
     internal static void Initialize(string directory)
     {
         Directory.CreateDirectory(directory);
-        using (var store = new StorageStore(directory, new HarborCallerIdentity(0, "", null, false, false, "")))
+        using (var store = new StorageStore(directory, new MistyBerryCallerIdentity(0, "", null, false, false, "")))
         {
             Paths.DirectoryRoot(store.Root);
             Paths.DirectoryRoot(Paths.Resolve(store.Root, "local-oss"));

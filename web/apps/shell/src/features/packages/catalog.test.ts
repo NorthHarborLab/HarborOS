@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StoreCatalogPackageDto } from "./api";
 import { buildCatalog, parsePreferences, packageChanges, indexStatus } from "./catalog";
 
-const active = { appId: "harbor-photos", activeVersion: "0.7.5", publisherKeyId: "official" };
+const active = { appId: "mistyberry-photos", activeVersion: "0.7.5", publisherKeyId: "official" };
 
 function photo(
   version: string,
@@ -14,7 +14,7 @@ function photo(
     packageFileName: `photos-${version}.mbpkg`,
     description: "",
     version,
-    icon: "harbor:harbor-photos",
+    icon: "mistyberry:mistyberry-photos",
     hasBackend: true,
     publisherKeyId: active.publisherKeyId,
     signatureTrusted: true,

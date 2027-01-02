@@ -305,7 +305,7 @@ export function createAuditManagementBridge(options: {
       try {
         const link = document.createElement("a");
         link.href = url;
-        link.download = "harbor-audit-" + id + "." + format;
+        link.download = "mistyberry-audit-" + id + "." + format;
         link.click();
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 0);

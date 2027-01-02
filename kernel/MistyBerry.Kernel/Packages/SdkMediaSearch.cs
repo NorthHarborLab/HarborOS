@@ -64,10 +64,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ct">查询取消信号</param>
     /// <param name="tool">已由前台单次票绑定的只读工具</param>
     /// <returns>不含媒体元数据的结果引用或白名单模型状态</returns>
-    private async Task<string> SearchMediaAsync(HttpContext ctx, HarborSdkContextResponse identity, long account,
+    private async Task<string> SearchMediaAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, long account,
         string ticket, JsonObject? args, CancellationToken ct, string tool)
     {
-        const string provider = "harbor-photos";
+        const string provider = "mistyberry-photos";
         var input = PhotoToolInput(tool, args ?? throw new ArgumentException(), identity.AppId);
         var route = tool == "media.search" ? "search" : "query";
         if (account <= 0 || supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers)?.AccountId != account ||
@@ -86,7 +86,7 @@ public sealed partial class KernelSdkSocketHost
         proxy.Request.ContentType = "application/json";
         proxy.Request.ContentLength = bytes.Length;
         proxy.Request.Body = body;
-        proxy.Request.Headers[HarborAppHost.HeaderTraceId] = ctx.Request.Headers[HarborAppHost.HeaderTraceId];
+        proxy.Request.Headers[MistyBerryAppHost.HeaderTraceId] = ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId];
         proxy.Request.RouteValues["targetAppId"] = provider;
         proxy.Request.RouteValues["serviceId"] = "media-search";
         proxy.Request.RouteValues["subPath"] = route;

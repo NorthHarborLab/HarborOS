@@ -45,10 +45,10 @@ internal sealed partial class CoreApi
         var playback = normalizedSubPath.StartsWith("/_playback/", StringComparison.Ordinal);
         var ticket = playback ? IssuePlayback(purpose, TokenHash()) :
             Tickets.IssueTicket(purpose, TokenHash(), TimeSpan.FromSeconds(60));
-        var query = QueryString.Create("__harbor_ticket", ticket);
+        var query = QueryString.Create("__mistyberry_ticket", ticket);
         if (input["query"] is System.Text.Json.Nodes.JsonObject args)
         {
-            foreach (var pair in args.Where(pair => !pair.Key.Equals("__harbor_ticket", StringComparison.OrdinalIgnoreCase)))
+            foreach (var pair in args.Where(pair => !pair.Key.Equals("__mistyberry_ticket", StringComparison.OrdinalIgnoreCase)))
             {
                 query = query.Add(pair.Key, pair.Value?.ToString() ?? "");
             }
@@ -67,11 +67,11 @@ internal sealed partial class CoreApi
     /// </summary>
     /// <param name="dev">开发预览会话</param>
     /// <returns>处理结果</returns>
-    private string PreviewUrl(HarborDevSessionRequest dev)
+    private string PreviewUrl(MistyBerryDevSessionRequest dev)
     {
         var ticket = Tickets.IssueTicket(KernelApplication.DevPreviewTicketPurpose, $"port={dev.FrontendPort}", TimeSpan.FromSeconds(60));
         var origin = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion).DevPreviewOrigin.TrimEnd('/');
-        return $"{origin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect=%2F";
+        return $"{origin}/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect=%2F";
     }
 
     /// <summary>
@@ -89,8 +89,8 @@ internal sealed partial class CoreApi
             Supervisor.DevSessions.TryRemove(RouteAppId, out _);
             return Results.NoContent();
         }
-        var json = HarborAppSdkJsonContext.Default;
-        var dev = await Read(json.HarborDevSessionRequest);
+        var json = MistyBerryAppSdkJsonContext.Default;
+        var dev = await Read(json.MistyBerryDevSessionRequest);
         if (dev.AppId is not { Length: > 0 and <= 100 } || dev.AppId != dev.Manifest?.Id ||
             dev.AppId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-') || SystemPackageWhitelist.IsSystemPackage(dev.AppId) ||
             !Path.IsPathFullyQualified(dev.BackendSocket ?? "") || dev.FrontendPort is < 1024 or > 65535 ||
@@ -99,7 +99,7 @@ internal sealed partial class CoreApi
             return Error();
         }
         Supervisor.DevSessions[dev.AppId] = dev;
-        return Results.Json(new HarborDevSessionResponse(dev.AppId, PreviewUrl(dev)), json.HarborDevSessionResponse);
+        return Results.Json(new MistyBerryDevSessionResponse(dev.AppId, PreviewUrl(dev)), json.MistyBerryDevSessionResponse);
     }
 
     /// <summary>

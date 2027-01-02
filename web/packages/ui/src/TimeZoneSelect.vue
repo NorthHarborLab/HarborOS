@@ -308,16 +308,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="harbor-tz-select" @focusout="onFocusOut">
+  <div ref="rootRef" class="mistyberry-tz-select" @focusout="onFocusOut">
     <div
-      class="harbor-tz-control"
+      class="mistyberry-tz-control"
       :class="{
         'is-open': open,
         'is-disabled': disabled,
         'is-invalid': Boolean(validationMessage),
       }"
     >
-      <Clock :size="14" class="harbor-tz-icon" aria-hidden="true" />
+      <Clock :size="14" class="mistyberry-tz-icon" aria-hidden="true" />
       <input
         :id="effectiveId"
         ref="inputRef"
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
         role="combobox"
         autocomplete="off"
         spellcheck="false"
-        class="harbor-tz-input"
+        class="mistyberry-tz-input"
         :data-testid="testId"
         :aria-label="ariaLabel"
         :aria-expanded="open"
@@ -338,13 +338,13 @@ onBeforeUnmount(() => {
         @focus="openDropdown"
         @keydown="onKeydown"
       />
-      <span v-if="currentOffsetBadge && !open" class="harbor-tz-offset">{{
+      <span v-if="currentOffsetBadge && !open" class="mistyberry-tz-offset">{{
         currentOffsetBadge
       }}</span>
       <button
         v-if="allowEmpty && currentValue && !disabled"
         type="button"
-        class="harbor-tz-action"
+        class="mistyberry-tz-action"
         aria-label="清除时区"
         tabindex="-1"
         @mousedown.prevent
@@ -354,24 +354,24 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="harbor-tz-action"
+        class="mistyberry-tz-action"
         :disabled="disabled"
         aria-label="展开时区列表"
         tabindex="-1"
         @mousedown.prevent
         @click="toggleDropdown"
       >
-        <ChevronDown :size="14" class="harbor-tz-chevron" :class="{ rotated: open }" />
+        <ChevronDown :size="14" class="mistyberry-tz-chevron" :class="{ rotated: open }" />
       </button>
     </div>
 
-    <div v-if="open" class="harbor-tz-popover">
-      <div v-if="showQuickActions && quickChoices.length" class="harbor-tz-quick">
+    <div v-if="open" class="mistyberry-tz-popover">
+      <div v-if="showQuickActions && quickChoices.length" class="mistyberry-tz-quick">
         <button
           v-for="item in quickChoices"
           :key="item.value"
           type="button"
-          class="harbor-tz-chip"
+          class="mistyberry-tz-chip"
           :class="{ active: currentValue === item.value }"
           @mousedown.prevent
           @click="selectOption(item.value)"
@@ -379,13 +379,13 @@ onBeforeUnmount(() => {
           {{ item.label }}
         </button>
       </div>
-      <div :id="listboxId" role="listbox" class="harbor-tz-list">
+      <div :id="listboxId" role="listbox" class="mistyberry-tz-list">
         <button
           v-for="(option, index) in filteredOptions"
           :key="option.value"
           type="button"
           role="option"
-          class="harbor-tz-option"
+          class="mistyberry-tz-option"
           :class="{
             'is-active': index === activeIndex,
             'is-selected': option.value === currentValue,
@@ -395,37 +395,37 @@ onBeforeUnmount(() => {
           @mousedown.prevent
           @click="selectOption(option.value)"
         >
-          <span class="harbor-tz-option-main">
-            <span class="harbor-tz-option-name">{{ option.shortLabel || option.value }}</span>
-            <span class="harbor-tz-option-id">{{ option.value }}</span>
+          <span class="mistyberry-tz-option-main">
+            <span class="mistyberry-tz-option-name">{{ option.shortLabel || option.value }}</span>
+            <span class="mistyberry-tz-option-id">{{ option.value }}</span>
           </span>
-          <span class="harbor-tz-option-meta">
-            <span v-if="option.offsetLabel" class="harbor-tz-option-offset">{{
+          <span class="mistyberry-tz-option-meta">
+            <span v-if="option.offsetLabel" class="mistyberry-tz-option-offset">{{
               option.offsetLabel
             }}</span>
-            <Check v-if="option.value === currentValue" :size="14" class="harbor-tz-check" />
+            <Check v-if="option.value === currentValue" :size="14" class="mistyberry-tz-check" />
           </span>
         </button>
-        <p v-if="!filteredOptions.length" class="harbor-tz-empty">未找到匹配的时区</p>
+        <p v-if="!filteredOptions.length" class="mistyberry-tz-empty">未找到匹配的时区</p>
       </div>
     </div>
 
-    <p v-if="validationMessage" class="harbor-tz-error" role="alert">{{ validationMessage }}</p>
-    <p v-else-if="showPreview && previewText" class="harbor-tz-preview">
+    <p v-if="validationMessage" class="mistyberry-tz-error" role="alert">{{ validationMessage }}</p>
+    <p v-else-if="showPreview && previewText" class="mistyberry-tz-preview">
       当前时间预览：{{ previewText }}
     </p>
   </div>
 </template>
 
 <style scoped>
-.harbor-tz-select {
+.mistyberry-tz-select {
   position: relative;
   display: grid;
   gap: 4px;
   min-width: 0;
   width: 100%;
 }
-.harbor-tz-control {
+.mistyberry-tz-control {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -439,29 +439,29 @@ onBeforeUnmount(() => {
     border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out),
     background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
-.harbor-tz-control:hover:not(.is-disabled) {
+.mistyberry-tz-control:hover:not(.is-disabled) {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
 }
-.harbor-tz-control:focus-within:not(.is-disabled),
-.harbor-tz-control.is-open:not(.is-disabled) {
+.mistyberry-tz-control:focus-within:not(.is-disabled),
+.mistyberry-tz-control.is-open:not(.is-disabled) {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
-.harbor-tz-control.is-invalid {
+.mistyberry-tz-control.is-invalid {
   border-color: var(--danger);
 }
-.harbor-tz-control.is-disabled {
+.mistyberry-tz-control.is-disabled {
   color: var(--text-muted);
   background: var(--surface-muted);
   opacity: 0.72;
   cursor: not-allowed;
 }
-.harbor-tz-icon {
+.mistyberry-tz-icon {
   display: block;
   flex: none;
   color: var(--text-muted);
 }
-.harbor-tz-select .harbor-tz-control input.harbor-tz-input {
+.mistyberry-tz-select .mistyberry-tz-control input.mistyberry-tz-input {
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
@@ -476,17 +476,17 @@ onBeforeUnmount(() => {
   font-size: 13px;
   line-height: 1.4;
 }
-.harbor-tz-select .harbor-tz-control input.harbor-tz-input::placeholder {
+.mistyberry-tz-select .mistyberry-tz-control input.mistyberry-tz-input::placeholder {
   color: var(--text-subtle);
   font-family: var(--font-sans);
 }
-.harbor-tz-select .harbor-tz-control input.harbor-tz-input:focus,
-.harbor-tz-select .harbor-tz-control input.harbor-tz-input:focus-visible {
+.mistyberry-tz-select .mistyberry-tz-control input.mistyberry-tz-input:focus,
+.mistyberry-tz-select .mistyberry-tz-control input.mistyberry-tz-input:focus-visible {
   border: 0;
   outline: none;
   box-shadow: none;
 }
-.harbor-tz-offset {
+.mistyberry-tz-offset {
   flex: none;
   padding: 1px 6px;
   color: var(--text-muted);
@@ -497,7 +497,7 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.harbor-tz-action {
+.mistyberry-tz-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -511,25 +511,25 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   cursor: pointer;
 }
-.harbor-tz-action:hover:not(:disabled) {
+.mistyberry-tz-action:hover:not(:disabled) {
   color: var(--text-strong);
   background: var(--control-hover);
 }
-.harbor-tz-action:disabled {
+.mistyberry-tz-action:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
-.harbor-tz-action > svg {
+.mistyberry-tz-action > svg {
   display: block;
   flex: none;
 }
-.harbor-tz-chevron {
+.mistyberry-tz-chevron {
   transition: transform var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
-.harbor-tz-chevron.rotated {
+.mistyberry-tz-chevron.rotated {
   transform: rotate(180deg);
 }
-.harbor-tz-popover {
+.mistyberry-tz-popover {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   box-shadow: var(--shadow-soft);
 }
-.harbor-tz-quick {
+.mistyberry-tz-quick {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -550,7 +550,7 @@ onBeforeUnmount(() => {
   background: var(--surface-muted);
   border-bottom: 1px solid var(--border);
 }
-.harbor-tz-chip {
+.mistyberry-tz-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -565,22 +565,22 @@ onBeforeUnmount(() => {
   cursor: pointer;
   white-space: nowrap;
 }
-.harbor-tz-chip:hover {
+.mistyberry-tz-chip:hover {
   background: var(--control-hover);
 }
-.harbor-tz-chip.active {
+.mistyberry-tz-chip.active {
   color: var(--accent-text);
   background: var(--accent-soft);
   border-color: var(--accent-border);
 }
-.harbor-tz-list {
+.mistyberry-tz-list {
   display: grid;
   max-height: 240px;
   overflow-y: auto;
   padding: 4px;
   gap: 2px;
 }
-.harbor-tz-option {
+.mistyberry-tz-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -596,26 +596,26 @@ onBeforeUnmount(() => {
   text-align: left;
   cursor: pointer;
 }
-.harbor-tz-option.is-active {
+.mistyberry-tz-option.is-active {
   background: var(--control-hover);
 }
-.harbor-tz-option.is-selected {
+.mistyberry-tz-option.is-selected {
   color: var(--accent-text);
   background: var(--accent-soft);
 }
-.harbor-tz-option-main {
+.mistyberry-tz-option-main {
   display: flex;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
   overflow: hidden;
 }
-.harbor-tz-option-name {
+.mistyberry-tz-option-name {
   flex: none;
   font-weight: 500;
   white-space: nowrap;
 }
-.harbor-tz-option-id {
+.mistyberry-tz-option-id {
   overflow: hidden;
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -623,37 +623,37 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.harbor-tz-option-meta {
+.mistyberry-tz-option-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: none;
 }
-.harbor-tz-option-offset {
+.mistyberry-tz-option-offset {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.harbor-tz-check {
+.mistyberry-tz-check {
   display: block;
   flex: none;
   color: var(--accent);
 }
-.harbor-tz-empty {
+.mistyberry-tz-empty {
   margin: 0;
   padding: 12px 8px;
   color: var(--text-muted);
   font-size: 12px;
   text-align: center;
 }
-.harbor-tz-error {
+.mistyberry-tz-error {
   margin: 0;
   color: var(--danger);
   font-size: 12px;
 }
-.harbor-tz-preview {
+.mistyberry-tz-preview {
   margin: 0;
   color: var(--text-muted);
   font-size: 12px;

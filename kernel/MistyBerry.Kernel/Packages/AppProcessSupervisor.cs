@@ -35,7 +35,7 @@ public sealed record RunningAppSession(string AppId, string Version, int Pid, st
 /// <param name="logger">监管日志</param>
 /// <param name="hostBridge">可选宿主机特权守护桥接客户端</param>
 public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDatabase coreDb,
-    ILogger<AppProcessSupervisor> logger, IHarborHostBridge? hostBridge = null) : IHostedService, IAsyncDisposable
+    ILogger<AppProcessSupervisor> logger, IMistyBerryHostBridge? hostBridge = null) : IHostedService, IAsyncDisposable
 {
     /// <summary>
     /// 单次启动拥有的进程与连接池
@@ -69,7 +69,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         /// <summary>
         /// 后端运行期间固定的生命周期策略
         /// </summary>
-        internal HarborAppBackendSpec? Policy { get; init; }
+        internal MistyBerryAppBackendSpec? Policy { get; init; }
 
         /// <summary>
         /// 最后活动时间
@@ -262,7 +262,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 Server = r.GetNullableString(3), Manifest = r.GetString(4), IsSystem = r.GetBoolean(5)
             }, p => p.AddWithValue("$id", appId), ct);
         if (row == null || (appId == RuntimeId && !row.IsSystem) || !row.Enabled || !row.Backend || string.IsNullOrWhiteSpace(row.Server) ||
-            JsonSerializer.Deserialize(row.Manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest)?.Backend is not { } spec)
+            JsonSerializer.Deserialize(row.Manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)?.Backend is not { } spec)
         {
             throw new InvalidOperationException("Application backend unavailable");
         }
@@ -295,7 +295,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         string appId,
         string version,
         string serverDir,
-        HarborAppBackendSpec spec,
+        MistyBerryAppBackendSpec spec,
         bool? forceSystemdScope,
         CancellationToken ct)
     {
@@ -323,15 +323,15 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         var quotaMode = ConfigureResourceQuotaStartInfo(start, exe, spec, forceSystemdScope);
         var injectedEnv = new Dictionary<string, string>
         {
-            [HarborAppHost.EnvAppSocket] = socket,
-            [HarborAppHost.EnvAppDataDir] = data.FullName,
-            [HarborAppHost.EnvKernelSdkSocket] = options.KernelSdkSocketPath,
-            [HarborAppHost.EnvInstanceToken] = token,
-            ["HARBOR_RESOURCE_QUOTA_MODE"] = quotaMode
+            [MistyBerryAppHost.EnvAppSocket] = socket,
+            [MistyBerryAppHost.EnvAppDataDir] = data.FullName,
+            [MistyBerryAppHost.EnvKernelSdkSocket] = options.KernelSdkSocketPath,
+            [MistyBerryAppHost.EnvInstanceToken] = token,
+            ["MISTYBERRY_RESOURCE_QUOTA_MODE"] = quotaMode
         };
         if (spec.MaxMemoryMb is > 0)
         {
-            injectedEnv["HARBOR_MAX_MEMORY_MB"] = spec.MaxMemoryMb.Value.ToString(CultureInfo.InvariantCulture);
+            injectedEnv["MISTYBERRY_MAX_MEMORY_MB"] = spec.MaxMemoryMb.Value.ToString(CultureInfo.InvariantCulture);
         }
 
         HostEnvironmentSanitizer.Sanitize(start, injectedEnv);
@@ -599,7 +599,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     /// <param name="forceSystemdScope">可选测试覆写开关</param>
     /// <returns>生效模式标识 (systemd-cgroup-v2, nice-soft-limit 或 none)</returns>
     public static string ResolveQuotaEnforcementMode(
-        HarborAppBackendSpec spec,
+        MistyBerryAppBackendSpec spec,
         bool? forceSystemdScope = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -638,7 +638,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     public static string ConfigureResourceQuotaStartInfo(
         ProcessStartInfo start,
         string executable,
-        HarborAppBackendSpec spec,
+        MistyBerryAppBackendSpec spec,
         bool? forceSystemdScope = null)
     {
         ArgumentNullException.ThrowIfNull(start);
@@ -667,7 +667,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
                 if (start.Environment.TryGetValue("INVOCATION_ID", out var id) &&
                     id is { Length: 32 } && Guid.TryParseExact(id, "N", out var invocation))
                 {
-                    start.ArgumentList.Add($"--unit=harbor-app-{invocation:N}-{Guid.NewGuid():N}.scope");
+                    start.ArgumentList.Add($"--unit=mistyberry-app-{invocation:N}-{Guid.NewGuid():N}.scope");
                     start.ArgumentList.Add("--property=TimeoutStopSec=3s");
                 }
             }
@@ -745,9 +745,9 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
         var toRemove = new List<string>();
         foreach (var key in start.Environment.Keys)
         {
-            if (string.Equals(key, "HARBOR_HOST_AGENT_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "HARBOR_HOST_AGENT_AUTH_TOKEN_FILE", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "Harbor__HostAgentAuthTokenFile", StringComparison.OrdinalIgnoreCase) ||
+            if (string.Equals(key, "MISTYBERRY_HOST_AGENT_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "MISTYBERRY_HOST_AGENT_AUTH_TOKEN_FILE", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "MistyBerry__HostAgentAuthTokenFile", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(key, "CREDENTIALS_DIRECTORY", StringComparison.OrdinalIgnoreCase) ||
                 key.Contains("HOST_AGENT_AUTH", StringComparison.OrdinalIgnoreCase) ||
                 key.Contains("HOSTAGENTAUTH", StringComparison.OrdinalIgnoreCase))
@@ -964,7 +964,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     /// <param name="subPath">后端相对路径</param>
     /// <param name="caller">可信调用身份</param>
     /// <returns>代理任务</returns>
-    public async Task ProxyHttpAsync(HttpContext context, string appId, string subPath, HarborCallerIdentity caller)
+    public async Task ProxyHttpAsync(HttpContext context, string appId, string subPath, MistyBerryCallerIdentity caller)
     {
         var ct = context.RequestAborted;
         if (appId == RuntimeId)
@@ -1039,19 +1039,19 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
     /// <param name="subPath">后端相对路径</param>
     /// <param name="caller">可信调用身份</param>
     /// <returns>异步任务</returns>
-    private static async Task ForwardAsync(HttpContext context, HttpClient client, string subPath, HarborCallerIdentity caller)
+    private static async Task ForwardAsync(HttpContext context, HttpClient client, string subPath, MistyBerryCallerIdentity caller)
     {
         var ct = context.RequestAborted;
         var req = context.Request;
-        var query = req.Query.ContainsKey("__harbor_ticket")
-            ? QueryString.Create(req.Query.Where(q => !q.Key.Equals("__harbor_ticket", StringComparison.OrdinalIgnoreCase))).Value : req.QueryString.Value;
+        var query = req.Query.ContainsKey("__mistyberry_ticket")
+            ? QueryString.Create(req.Query.Where(q => !q.Key.Equals("__mistyberry_ticket", StringComparison.OrdinalIgnoreCase))).Value : req.QueryString.Value;
         if (context.WebSockets.IsWebSocketRequest)
         {
             await ProxyWebSocketAsync(context, client, subPath, query, caller);
             return;
         }
         using (var message = new HttpRequestMessage(new HttpMethod(req.Method),
-            "http://harbor-app.local/" + subPath.TrimStart('/') + query))
+            "http://mistyberry-app.local/" + subPath.TrimStart('/') + query))
         {
             if (req.ContentLength > 0 || req.Headers.ContainsKey("Transfer-Encoding") ||
                 context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
@@ -1063,7 +1063,7 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
             excluded.UnionWith(["Cookie", "Authorization", "Host", "Accept-Language"]);
             foreach (var header in req.Headers)
             {
-                if (excluded.Contains(header.Key) || header.Key.StartsWith("X-Harbor-", StringComparison.OrdinalIgnoreCase))
+                if (excluded.Contains(header.Key) || header.Key.StartsWith("X-MistyBerry-", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -1076,41 +1076,41 @@ public sealed partial class AppProcessSupervisor(KernelOptions options, SqliteDa
 
             if (context.Features.Get<BrowserMcpDispatch>() is not null)
             {
-                message.Headers.Add("X-Harbor-Browser-Mcp", "1");
+                message.Headers.Add("X-MistyBerry-Browser-Mcp", "1");
             }
             if (context.Features.Get<McpTaskDispatch>() is { } check)
             {
-                message.Headers.Add("X-Harbor-Workspace-Check", check.Id);
+                message.Headers.Add("X-MistyBerry-Workspace-Check", check.Id);
             }
             if (context.Features.Get<SourceScope>() is { } scope)
             {
-                message.Headers.Add("X-Harbor-Source-Root", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(scope.Root)));
-                message.Headers.Add("X-Harbor-Source-Generation", scope.Id);
+                message.Headers.Add("X-MistyBerry-Source-Root", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(scope.Root)));
+                message.Headers.Add("X-MistyBerry-Source-Generation", scope.Id);
                 if (scope.Preview is not null)
                 {
-                    message.Headers.Add("X-Harbor-Source-Preview", scope.Preview);
+                    message.Headers.Add("X-MistyBerry-Source-Preview", scope.Preview);
                 }
                 if (scope.Cursor is not null)
                 {
-                    message.Headers.Add("X-Harbor-Source-Cursor", scope.Cursor);
+                    message.Headers.Add("X-MistyBerry-Source-Cursor", scope.Cursor);
                 }
             }
-            message.Headers.Add(HarborAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
-            message.Headers.Add(HarborAppHost.HeaderUsername, caller.Username);
+            message.Headers.Add(MistyBerryAppHost.HeaderAccountId, caller.AccountId.ToString(CultureInfo.InvariantCulture));
+            message.Headers.Add(MistyBerryAppHost.HeaderUsername, caller.Username);
             if (caller.LinuxUid is { } uid)
             {
-                message.Headers.Add(HarborAppHost.HeaderLinuxUid, uid.ToString(CultureInfo.InvariantCulture));
+                message.Headers.Add(MistyBerryAppHost.HeaderLinuxUid, uid.ToString(CultureInfo.InvariantCulture));
             }
 
-            message.Headers.Add(HarborAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
-            message.Headers.Add(HarborAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
+            message.Headers.Add(MistyBerryAppHost.HeaderIsAdmin, caller.IsAdmin ? "1" : "0");
+            message.Headers.Add(MistyBerryAppHost.HeaderSudoActive, caller.SudoActive ? "1" : "0");
             if (context.Features.Get<CronDelegation>() is { } task)
             {
-                message.Headers.Add(HarborAppHost.HeaderDelegatedTaskToken, task.Token);
+                message.Headers.Add(MistyBerryAppHost.HeaderDelegatedTaskToken, task.Token);
             }
             else
             {
-                message.Headers.Add(HarborAppHost.HeaderTraceId, caller.TraceId);
+                message.Headers.Add(MistyBerryAppHost.HeaderTraceId, caller.TraceId);
             }
             message.Headers.TryAddWithoutValidation("Accept-Language", req.Headers.AcceptLanguage.Count > 0
                 ? req.Headers.AcceptLanguage.ToString() : Core.KernelLocalizer.Locale(context));

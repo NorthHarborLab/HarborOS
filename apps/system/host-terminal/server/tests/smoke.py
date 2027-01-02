@@ -14,8 +14,8 @@ import threading
 import time
 
 SERVER = Path(__file__).resolve().parents[1]
-BINARY = SERVER / "bin/Release/net11.0/linux-x64/publish/harbor-terminal-server"
-CALLER = {"X-Harbor-Account-Id": "42", "X-Harbor-Username": "tester"}
+BINARY = SERVER / "bin/Release/net11.0/linux-x64/publish/mistyberry-terminal-server"
+CALLER = {"X-MistyBerry-Account-Id": "42", "X-MistyBerry-Username": "tester"}
 
 
 class Kernel(http.server.BaseHTTPRequestHandler):
@@ -90,7 +90,7 @@ def frame(reader):
 def websocket(path, expected=101, owner=42):
     with connect() as sock, sock.makefile("rb") as reader:
         key = base64.b64encode(os.urandom(16)).decode()
-        sock.sendall((f"GET {path} HTTP/1.1\r\nHost: localhost\r\nX-Harbor-Account-Id: {owner}\r\n"
+        sock.sendall((f"GET {path} HTTP/1.1\r\nHost: localhost\r\nX-MistyBerry-Account-Id: {owner}\r\n"
                       "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
                       f"Sec-WebSocket-Key: {key}\r\n\r\n").encode())
         status = reader.readline()
@@ -108,7 +108,7 @@ def test_local():
     item = request("POST", "/hosts", body)
     assert item["groupName"] == "group"
     url = "/hosts/" + item["id"]
-    assert request("GET", "/hosts", headers={"X-Harbor-Account-Id": "99"})["total"] == 0
+    assert request("GET", "/hosts", headers={"X-MistyBerry-Account-Id": "99"})["total"] == 0
     request("PUT", url, {**body, "version": item["version"], "name": "Changed"})
     request("PUT", url, {**body, "version": item["version"]}, 409)
     request("DELETE", url)
@@ -119,7 +119,7 @@ def test_local():
     with websocket(ticket["wsPath"], 401, owner=73):
         pass
     sudo = request("POST", "/ticket", dict(targetKind="local", sudo=True),
-                   headers={**CALLER, "X-Harbor-Sudo-Active": "1"})
+                   headers={**CALLER, "X-MistyBerry-Sudo-Active": "1"})
     with websocket(sudo["wsPath"], 403):
         pass
     with websocket("/ws?targetKind=local&cols=999999999999", 400):
@@ -169,7 +169,7 @@ def test_local():
     job = request("POST", "/sftp/transfers", dict(hostId="local", direction="upload",
                   localPath=str(source), remotePath=root + "/dest"))
     cancel = "/sftp/transfers/" + job["id"] + "/cancel"
-    request("POST", cancel, status=404, headers={"X-Harbor-Account-Id": "73"})
+    request("POST", cancel, status=404, headers={"X-MistyBerry-Account-Id": "73"})
     assert request("POST", cancel)["status"] == "cancelled"
     print("Local profiles, SDK relay, tickets and file operations passed")
 
@@ -189,8 +189,8 @@ def run(test):
     with tempfile.TemporaryDirectory(dir=SERVER / "obj") as tmp, contextlib.chdir(tmp):
         with socketserver.UnixStreamServer("sdk.sock", Kernel) as sdk:
             threading.Thread(target=sdk.serve_forever, daemon=True).start()
-            env = dict(os.environ, HARBOR_APP_DATA_DIR=tmp, HARBOR_APP_SOCKET="app.sock",
-                       HARBOR_KERNEL_SDK_SOCKET="sdk.sock", HARBOR_APP_INSTANCE_TOKEN="fixture",
+            env = dict(os.environ, MISTYBERRY_APP_DATA_DIR=tmp, MISTYBERRY_APP_SOCKET="app.sock",
+                       MISTYBERRY_KERNEL_SDK_SOCKET="sdk.sock", MISTYBERRY_APP_INSTANCE_TOKEN="fixture",
                        Logging__LogLevel__Default="Warning")
             proc = subprocess.Popen([BINARY], env=env)
             try:

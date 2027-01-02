@@ -20,15 +20,15 @@ public sealed partial class AppProcessSupervisor
     /// <param name="ct">取消信号</param>
     /// <param name="requireUsage">调试请求要求上游提供完整用量</param>
     /// <returns>回复, 用量, 工具, 完成原因及是否已流式输出</returns>
-    internal async Task<(string, UpstreamUsage, IReadOnlyList<HarborSdkAiToolCall>?, string?, bool)> ChatRuntimeAsync(
-        HarborSdkAiChatRequest input, JsonObject policy, Func<JsonObject, Task<HttpResponseMessage>> send,
+    internal async Task<(string, UpstreamUsage, IReadOnlyList<MistyBerrySdkAiToolCall>?, string?, bool)> ChatRuntimeAsync(
+        MistyBerrySdkAiChatRequest input, JsonObject policy, Func<JsonObject, Task<HttpResponseMessage>> send,
         Func<string, Task>? emit, CancellationToken ct, bool requireUsage = false)
     {
         var events = false;
         var command = new JsonObject
         {
             ["operation"] = "chat",
-            ["request"] = JsonSerializer.SerializeToNode(input, HarborAppSdkJsonContext.Default.HarborSdkAiChatRequest)
+            ["request"] = JsonSerializer.SerializeToNode(input, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiChatRequest)
         };
         var result = await InvokeRuntimeAsync(command, async channel =>
         {
@@ -69,7 +69,7 @@ public sealed partial class AppProcessSupervisor
         }
         var calls = result["calls"]?.AsArray() ?? throw new InvalidDataException();
         return (result["text"]!.ToString(), new UpstreamUsage(prompt ?? 0, completion ?? 0),
-            calls.Count == 0 ? null : calls.Select(call => new HarborSdkAiToolCall(
+            calls.Count == 0 ? null : calls.Select(call => new MistyBerrySdkAiToolCall(
                 call!["id"]!.ToString(), call["name"]!.ToString(), call["arguments"]!.ToString())).ToArray(),
             result["reason"]?.ToString(), events && emit is not null);
     }

@@ -21,7 +21,7 @@ internal sealed partial class RuntimeSession
         var hello = await rpc.RequestAsync("initialize", w => new JsonObject
         {
             ["protocolVersion"] = 1, ["clientCapabilities"] = new JsonObject(),
-            ["clientInfo"] = new JsonObject { ["name"] = "harbor-ai", ["version"] = "1.4.0" }
+            ["clientInfo"] = new JsonObject { ["name"] = "mistyberry-ai", ["version"] = "1.4.0" }
         }.WriteTo(w), ct);
         if (hello.GetField("protocolVersion") is not { ValueKind: JsonValueKind.Number } version || version.GetInt32() != 1)
         {
@@ -172,7 +172,7 @@ internal sealed partial class RuntimeSession
     /// <param name="emit">应用事件接收器</param>
     /// <param name="ct">取消信号</param>
     /// <returns>原生会话编号及本次用量</returns>
-    private async Task<JsonObject> RunAcpAsync(JsonObject input, Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit, CancellationToken ct)
+    private async Task<JsonObject> RunAcpAsync(JsonObject input, Func<MistyBerrySdkAiCliTurnEvent, CancellationToken, Task> emit, CancellationToken ct)
     {
         var cwd = input["cwd"]!.ToString();
         var isolated = input["cleanroom"]!.GetValue<bool>();
@@ -181,7 +181,7 @@ internal sealed partial class RuntimeSession
         var text = input["prompt"]!.ToString();
         if (isolated && input["instructions"]?.ToString() is { Length: > 0 } instructions)
         {
-            text = $"<harbor_commander_instructions>\n{instructions.Trim()}\n</harbor_commander_instructions>\n\n{text}";
+            text = $"<mistyberry_commander_instructions>\n{instructions.Trim()}\n</mistyberry_commander_instructions>\n\n{text}";
         }
         var active = false;
         var remaining = 262144;
@@ -239,8 +239,8 @@ internal sealed partial class RuntimeSession
         {
             servers.Add((JsonNode)new JsonObject
             {
-                ["name"] = bridge, ["command"] = "/run/harbor-mcp/bin/harbor-mcp-bridge",
-                ["args"] = new JsonArray("--socket", "/run/harbor-mcp/sock/mcp.sock"), ["env"] = new JsonArray()
+                ["name"] = bridge, ["command"] = "/run/mistyberry-mcp/bin/mistyberry-mcp-bridge",
+                ["args"] = new JsonArray("--socket", "/run/mistyberry-mcp/sock/mcp.sock"), ["env"] = new JsonArray()
             });
         }
         var start = new JsonObject { ["cwd"] = cwd, ["mcpServers"] = servers };
@@ -322,7 +322,7 @@ internal sealed partial class RuntimeSession
     /// <param name="update">会话更新体</param>
     /// <param name="remaining">可展示工具信息剩余字符数</param>
     /// <returns>允许显示的事件或空值</returns>
-    internal static HarborSdkAiCliTurnEvent? AcpEvent(JsonElement update, ref int remaining)
+    internal static MistyBerrySdkAiCliTurnEvent? AcpEvent(JsonElement update, ref int remaining)
     {
         var kind = update.GetString("sessionUpdate");
         if (kind is "agent_message_chunk" or "agent_thought_chunk")

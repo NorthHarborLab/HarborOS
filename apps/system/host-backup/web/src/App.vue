@@ -5,7 +5,7 @@ import {
   createDesktopClient,
   useAppFeedback,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
 } from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, ref } from "vue";
 import { resource } from "./api";
@@ -45,7 +45,7 @@ async function refreshAccess() {
   }
 }
 
-const { client, readyPromise } = useHarborDesktop({
+const { client, readyPromise } = useMistyBerryDesktop({
   client: rawClient,
   destroyOnDispose: true,
   onReady: async (context) => {

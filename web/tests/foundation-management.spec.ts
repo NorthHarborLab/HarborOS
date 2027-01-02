@@ -39,7 +39,7 @@ test("permission catalog edits and restores display fields for registered nodes"
     expectedVersion: "0",
   });
   expect(state.writes[0]?.path).toContain(
-    "/api/identity/admin/permission-catalog/resource/harbor-identity/fixture.resource/display",
+    "/api/identity/admin/permission-catalog/resource/mistyberry-identity/fixture.resource/display",
   );
   await expect(frame.getByText("已自定义", { exact: true }).first()).toBeVisible();
   await openPermissionDisplayEditor(frame, "修改后的资源");
@@ -91,7 +91,7 @@ test("permission catalog edits administrator endpoint access through the desktop
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => state.writes.at(-1)?.body).toContain('"isEnabled":false');
   expect(state.writes.at(-1)?.path).toBe(
-    "/api/identity/admin/permission-catalog/endpoints/harbor-identity/fixture-admin-get/access",
+    "/api/identity/admin/permission-catalog/endpoints/mistyberry-identity/fixture-admin-get/access",
   );
 });
 

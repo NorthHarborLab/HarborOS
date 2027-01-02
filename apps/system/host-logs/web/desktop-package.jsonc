@@ -1,10 +1,10 @@
 {
   "id": "host-logs",
   "packageName": "@mistyberry/host-logs",
-  "version": "1.2.5",
+  "version": "1.2.7",
   "name": "系统日志",
   "menuId": "host.logs",
-  "icon": "harbor:host-logs",
+  "icon": "mistyberry:host-logs",
   "description": "查看、备份和清理 Journald 系统日志，巡检宿主机开发工具链与包源配置",
   "entry": "index.html",
   "protocolVersion": 1,

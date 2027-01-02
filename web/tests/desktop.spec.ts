@@ -198,7 +198,7 @@ test("passwordless login keeps the account and cancels the pending device prompt
 });
 
 test("a 401 clears the desktop session and never admits cached credentials", async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("harbor-desktop-session", "stale-token"));
+  await page.addInitScript(() => sessionStorage.setItem("mistyberry-desktop-session", "stale-token"));
   await page.route("**/api/identity/auth/me", (route) =>
     json(route, { code: "session_expired", message: "会话已失效" }, 401),
   );
@@ -209,7 +209,7 @@ test("a 401 clears the desktop session and never admits cached credentials", asy
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "登录你的 Linux 桌面" })).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => sessionStorage.getItem("harbor-desktop-session")))
+    .poll(() => page.evaluate(() => sessionStorage.getItem("mistyberry-desktop-session")))
     .toBeNull();
 });
 
@@ -252,7 +252,7 @@ test("collects device trust before MFA and replaces the password form with the c
 });
 
 test("reload resumes an MFA challenge without requesting full access", async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("harbor-desktop-session", "mfa-token"));
+  await page.addInitScript(() => sessionStorage.setItem("mistyberry-desktop-session", "mfa-token"));
   let accessRequests = 0;
   await page.route("**/api/identity/auth/me", (route) =>
     json(route, {
@@ -279,7 +279,7 @@ test("reload resumes an MFA challenge without requesting full access", async ({ 
 
 test("temporary identity failure keeps the session and offers retry", async ({ page }) => {
   await installSession(page);
-  await page.addInitScript(() => sessionStorage.setItem("harbor-desktop-session", "retry-token"));
+  await page.addInitScript(() => sessionStorage.setItem("mistyberry-desktop-session", "retry-token"));
   let attempts = 0;
   await page.unroute("**/api/identity/auth/me");
   await page.unroute("**/api/identity/admin/access**");
@@ -314,7 +314,7 @@ test("temporary identity failure keeps the session and offers retry", async ({ p
   await expect(page.getByText("身份服务暂不可用")).toBeVisible();
   await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => sessionStorage.getItem("harbor-desktop-session")))
+    .poll(() => page.evaluate(() => sessionStorage.getItem("mistyberry-desktop-session")))
     .toBe("retry-token");
   await page.getByRole("button", { name: "重试" }).click();
   await expect(page.getByRole("button", { name: "开始菜单", exact: true })).toBeEnabled();

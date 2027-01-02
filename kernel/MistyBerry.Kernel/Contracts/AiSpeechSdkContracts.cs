@@ -7,7 +7,7 @@ namespace MistyBerry.Kernel.Contracts;
 /// </summary>
 /// <param name="Id">上游音色唯一标识</param>
 /// <param name="Name">本地化或用户可读音色名称</param>
-public sealed record HarborAiSpeechVoiceOptionDto(
+public sealed record MistyBerryAiSpeechVoiceOptionDto(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("name")] string Name);
 
@@ -18,20 +18,20 @@ public sealed record HarborAiSpeechVoiceOptionDto(
 /// <param name="ProviderProtocol">供应商协议标识 (如 volcengine-speech 或 openai-compatible)</param>
 /// <param name="Capabilities">模型能力列表字符串</param>
 /// <param name="Voices">可选音色清单</param>
-public sealed record HarborAiSpeechModelDto(
+public sealed record MistyBerryAiSpeechModelDto(
     [property: JsonPropertyName("logicalName")] string LogicalName,
     [property: JsonPropertyName("providerProtocol")] string ProviderProtocol,
     [property: JsonPropertyName("capabilities")] string Capabilities,
-    [property: JsonPropertyName("voices")] HarborAiSpeechVoiceOptionDto[] Voices);
+    [property: JsonPropertyName("voices")] MistyBerryAiSpeechVoiceOptionDto[] Voices);
 
 /// <summary>
 /// 描述内核 SDK 返回的可用语音合成与语音转写模型目录
 /// </summary>
 /// <param name="SynthesisModels">已启用的语音合成模型列表</param>
 /// <param name="TranscriptionModels">已启用的语音识别模型列表</param>
-public sealed record HarborAiSpeechCatalogResponse(
-    [property: JsonPropertyName("synthesisModels")] HarborAiSpeechModelDto[] SynthesisModels,
-    [property: JsonPropertyName("transcriptionModels")] HarborAiSpeechModelDto[] TranscriptionModels);
+public sealed record MistyBerryAiSpeechCatalogResponse(
+    [property: JsonPropertyName("synthesisModels")] MistyBerryAiSpeechModelDto[] SynthesisModels,
+    [property: JsonPropertyName("transcriptionModels")] MistyBerryAiSpeechModelDto[] TranscriptionModels);
 
 /// <summary>
 /// 描述应用通过内核 SDK 发起受控文本转语音合成的请求载荷
@@ -41,7 +41,7 @@ public sealed record HarborAiSpeechCatalogResponse(
 /// <param name="VoiceId">可选指定音色标识, 为空时选用该模型首个配置音色</param>
 /// <param name="SpeedRatio">语速倍率 (0.5 到 2.0, 默认 1.0)</param>
 /// <param name="Format">目标音频编码格式 (mp3 或 wav, 默认 mp3)</param>
-public sealed record HarborAiSpeechSynthesizeRequest(
+public sealed record MistyBerryAiSpeechSynthesizeRequest(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("modelLogicalName")] string? ModelLogicalName = null,
     [property: JsonPropertyName("voiceId")] string? VoiceId = null,
@@ -58,7 +58,7 @@ public sealed record HarborAiSpeechSynthesizeRequest(
 /// <param name="CharacterCount">本次计费字符数</param>
 /// <param name="CostDecimal">本次结算的美元成本十进制字符串</param>
 /// <param name="DurationMs">上游合成耗时毫秒数</param>
-public sealed record HarborAiSpeechSynthesizeResponse(
+public sealed record MistyBerryAiSpeechSynthesizeResponse(
     [property: JsonPropertyName("modelLogicalName")] string ModelLogicalName,
     [property: JsonPropertyName("voiceId")] string VoiceId,
     [property: JsonPropertyName("mimeType")] string MimeType,
@@ -74,7 +74,7 @@ public sealed record HarborAiSpeechSynthesizeResponse(
 /// <param name="MimeType">音频 MIME 类型 (如 audio/webm, audio/wav, audio/ogg)</param>
 /// <param name="Language">可选语言提示码 (如 zh 或 en)</param>
 /// <param name="ModelLogicalName">可选指定语音转写逻辑模型名</param>
-public sealed record HarborAiAudioTranscriptionRequest(
+public sealed record MistyBerryAiAudioTranscriptionRequest(
     [property: JsonPropertyName("audioBase64")] string AudioBase64,
     [property: JsonPropertyName("mimeType")] string MimeType = "audio/wav",
     [property: JsonPropertyName("language")] string? Language = null,
@@ -88,7 +88,7 @@ public sealed record HarborAiAudioTranscriptionRequest(
 /// <param name="Language">识别语言代码</param>
 /// <param name="CostDecimal">本次结算的美元成本十进制字符串</param>
 /// <param name="DurationMs">转写耗时毫秒数</param>
-public sealed record HarborAiAudioTranscriptionResponse(
+public sealed record MistyBerryAiAudioTranscriptionResponse(
     [property: JsonPropertyName("modelLogicalName")] string ModelLogicalName,
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("language")] string? Language,
@@ -98,13 +98,13 @@ public sealed record HarborAiAudioTranscriptionResponse(
 /// <summary>
 /// 为内核 SDK 语音合成与语音转写契约注册 Native AOT 零反射 JSON 序列化元数据
 /// </summary>
-[JsonSerializable(typeof(HarborAiSpeechVoiceOptionDto))]
-[JsonSerializable(typeof(HarborAiSpeechVoiceOptionDto[]))]
-[JsonSerializable(typeof(HarborAiSpeechModelDto))]
-[JsonSerializable(typeof(HarborAiSpeechModelDto[]))]
-[JsonSerializable(typeof(HarborAiSpeechCatalogResponse))]
-[JsonSerializable(typeof(HarborAiSpeechSynthesizeRequest))]
-[JsonSerializable(typeof(HarborAiSpeechSynthesizeResponse))]
-[JsonSerializable(typeof(HarborAiAudioTranscriptionRequest))]
-[JsonSerializable(typeof(HarborAiAudioTranscriptionResponse))]
+[JsonSerializable(typeof(MistyBerryAiSpeechVoiceOptionDto))]
+[JsonSerializable(typeof(MistyBerryAiSpeechVoiceOptionDto[]))]
+[JsonSerializable(typeof(MistyBerryAiSpeechModelDto))]
+[JsonSerializable(typeof(MistyBerryAiSpeechModelDto[]))]
+[JsonSerializable(typeof(MistyBerryAiSpeechCatalogResponse))]
+[JsonSerializable(typeof(MistyBerryAiSpeechSynthesizeRequest))]
+[JsonSerializable(typeof(MistyBerryAiSpeechSynthesizeResponse))]
+[JsonSerializable(typeof(MistyBerryAiAudioTranscriptionRequest))]
+[JsonSerializable(typeof(MistyBerryAiAudioTranscriptionResponse))]
 public sealed partial class KernelJsonContext;

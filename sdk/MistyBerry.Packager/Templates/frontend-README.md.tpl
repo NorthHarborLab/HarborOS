@@ -6,7 +6,7 @@ This pure-frontend `.mbpkg` project (`backend: null`) consumes the versioned `@m
 
 ```bash
 (cd web && pnpm install)
-"${HARBOR_CLI:-harbor-packager}" check .
+"${MISTYBERRY_CLI:-mistyberry-packager}" check .
 (cd web && pnpm dev)
 ```
 
@@ -20,13 +20,13 @@ Keep publisher private keys outside the build environment and out of source cont
 
 ```bash
 ./build-mbpkg.sh
-"${HARBOR_CLI:-harbor-packager}" check stage
+"${MISTYBERRY_CLI:-mistyberry-packager}" check stage
 ```
 
 2. **Sign and verify in a trusted signing environment**:
 
 ```bash
-(umask 077 && "${HARBOR_CLI:-harbor-packager}" keygen private.pem public.pem)
-"${HARBOR_CLI:-harbor-packager}" pack stage __APP_ID__.mbpkg private.pem public.pem
-"${HARBOR_CLI:-harbor-packager}" verify __APP_ID__.mbpkg public.pem
+(umask 077 && "${MISTYBERRY_CLI:-mistyberry-packager}" keygen private.pem public.pem)
+"${MISTYBERRY_CLI:-mistyberry-packager}" pack stage __APP_ID__.mbpkg private.pem public.pem
+"${MISTYBERRY_CLI:-mistyberry-packager}" verify __APP_ID__.mbpkg public.pem
 ```

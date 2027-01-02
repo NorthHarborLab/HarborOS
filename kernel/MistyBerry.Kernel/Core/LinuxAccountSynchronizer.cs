@@ -18,7 +18,7 @@ internal static class LinuxAccountSynchronizer
     /// <param name="ct">取消令牌</param>
     /// <returns>宿主机 Linux 用户记录数组</returns>
     internal static async Task<HostLinuxUserRecord[]> FetchHostUsersAsync(
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         bool includeSystemAccounts,
         CancellationToken ct)
     {
@@ -47,7 +47,7 @@ internal static class LinuxAccountSynchronizer
     /// <returns>同步统计摘要</returns>
     internal static async Task<LinuxUserSyncResponse> SyncAllAsync(
         SqliteDatabase db,
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         string? preferredAdmin,
         CancellationToken ct)
     {
@@ -71,7 +71,7 @@ internal static class LinuxAccountSynchronizer
     /// <returns>是否同步了匹配用户</returns>
     internal static async Task<bool> SyncSingleForLoginAsync(
         SqliteDatabase db,
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         string? username,
         CancellationToken ct)
     {

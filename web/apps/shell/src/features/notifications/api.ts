@@ -6,7 +6,7 @@ import type {
 } from "./types";
 import { request } from "../auth/api";
 
-interface HarborInboxMessage {
+interface MistyBerryInboxMessage {
   id: string;
   severity: string;
   source: string;
@@ -16,12 +16,12 @@ interface HarborInboxMessage {
   createdAtMs: number;
 }
 
-interface HarborInboxPage {
-  items: HarborInboxMessage[];
+interface MistyBerryInboxPage {
+  items: MistyBerryInboxMessage[];
   unreadCount: number;
 }
 
-function toNotification(msg: HarborInboxMessage): DesktopNotification {
+function toNotification(msg: MistyBerryInboxMessage): DesktopNotification {
   return {
     id: msg.id,
     appId: msg.source || "system",
@@ -38,7 +38,7 @@ function toNotification(msg: HarborInboxMessage): DesktopNotification {
   };
 }
 
-function toSummary(page: HarborInboxPage): DesktopNotificationSummary {
+function toSummary(page: MistyBerryInboxPage): DesktopNotificationSummary {
   const counts = new Map<string, number>();
   for (const item of page.items) {
     if (item.isRead) continue;
@@ -61,7 +61,7 @@ export function parseSummary(value: unknown): DesktopNotificationSummary {
       modules: Array.isArray(data.modules) ? data.modules : [],
     };
   }
-  return toSummary((value ?? { items: [], unreadCount: 0 }) as HarborInboxPage);
+  return toSummary((value ?? { items: [], unreadCount: 0 }) as MistyBerryInboxPage);
 }
 
 export function parseNotification(value: unknown): DesktopNotification {
@@ -69,7 +69,7 @@ export function parseNotification(value: unknown): DesktopNotification {
 }
 
 export function parsePage(value: unknown): DesktopNotificationPage {
-  const raw = (value ?? { items: [], unreadCount: 0 }) as HarborInboxPage;
+  const raw = (value ?? { items: [], unreadCount: 0 }) as MistyBerryInboxPage;
   const items = Array.isArray(raw.items) ? raw.items.map(toNotification) : [];
   return {
     items,
@@ -102,7 +102,7 @@ export function parseSseChunk(buffer: string): {
 }
 
 export const notificationApi = {
-  summary: async () => toSummary(await request<HarborInboxPage>("/api/desktop/inbox")),
+  summary: async () => toSummary(await request<MistyBerryInboxPage>("/api/desktop/inbox")),
   list: async (
     appId: string,
     _cursor?: string,
@@ -112,7 +112,7 @@ export const notificationApi = {
   ): Promise<DesktopNotificationPage> => {
     void _cursor;
     void _limit;
-    const raw = await request<HarborInboxPage>("/api/desktop/inbox", { signal });
+    const raw = await request<MistyBerryInboxPage>("/api/desktop/inbox", { signal });
     const all = (raw.items ?? []).map(toNotification);
     const filtered = all.filter((item) => {
       if (appId && item.appId !== appId) return false;
@@ -129,7 +129,7 @@ export const notificationApi = {
     // Native inbox endpoints are account scoped. Check the full batch before any
     // write on behalf of an app. Only the manifest's empty inbox scope spans apps.
     if (appId) {
-      const raw = await request<HarborInboxPage>("/api/desktop/inbox", { signal });
+      const raw = await request<MistyBerryInboxPage>("/api/desktop/inbox", { signal });
       const owned = new Set(
         raw.items.filter((item) => (item.source || "system") === appId).map((item) => item.id),
       );
@@ -150,11 +150,11 @@ export const notificationApi = {
         });
       }
     }
-    return toSummary(await request<HarborInboxPage>("/api/desktop/inbox", { signal }));
+    return toSummary(await request<MistyBerryInboxPage>("/api/desktop/inbox", { signal }));
   },
   async clearInbox(scope: "read" | "all", _cursor: string) {
     void _cursor;
-    const raw = await request<HarborInboxPage>("/api/desktop/inbox/clear", {
+    const raw = await request<MistyBerryInboxPage>("/api/desktop/inbox/clear", {
       method: "POST",
       body: JSON.stringify({ scope }),
     });

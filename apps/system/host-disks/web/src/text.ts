@@ -6,7 +6,7 @@ const english = {
   "SMART 中文词条": "SMART dictionary entry",
   "请选择 MistyBerry.Secrets 引用和可用字段":
     "Choose a MistyBerry.Secrets reference and an available field.",
-  "挂载点必须为 /mnt/harbor/ 下的单个合法名称": "Use a single valid name under /mnt/harbor/.",
+  "挂载点必须为 /mnt/mistyberry/ 下的单个合法名称": "Use a single valid name under /mnt/mistyberry/.",
   确认删除: "Confirm deletion",
   保存: "Save",
   已保存: "Saved",

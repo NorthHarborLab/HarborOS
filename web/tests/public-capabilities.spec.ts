@@ -76,8 +76,9 @@ test("about desktop layout displays the existing desktop logo", async ({ page })
   await installSession(page);
   await page.goto("/");
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await page.getByRole("button", { name: "关于桌面", exact: true }).click();
-  const about = page.getByRole("dialog", { name: "关于 MistyBerry Desktop", exact: true });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator("#settings-tab-about").click();
+  const about = page.getByTestId("settings-panel-about");
   const logo = about.getByRole("img", { name: "MistyBerry Desktop Logo", exact: true });
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("src", "/login-assets/mistyberry-mark.png");

@@ -66,7 +66,7 @@ public sealed partial class KernelSdkSocketHost
  /// <param name="ctx">HTTP 请求上下文</param>
  /// <param name="identity">调用应用身份</param>
  /// <returns>脱敏后的语音模型目录 JSON 响应</returns>
-    private async Task<IResult> ListAiSpeechModelsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListAiSpeechModelsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (accountId <= 0 || !await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "ai.invoke").ConfigureAwait(false))
@@ -91,25 +91,25 @@ public sealed partial class KernelSdkSocketHost
                 r.GetNullableString(6)),
             cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
 
-        var synthesis = new List<HarborAiSpeechModelDto>();
-        var transcription = new List<HarborAiSpeechModelDto>();
+        var synthesis = new List<MistyBerryAiSpeechModelDto>();
+        var transcription = new List<MistyBerryAiSpeechModelDto>();
         foreach (var row in rows)
         {
             var (caps, voices, _) = ParseSpeechMetadata(row.Protocol, row.MetadataJson);
             if (IsSpeechSynthesisRoute(row.Protocol, row.UpstreamModel, caps))
             {
-                synthesis.Add(new HarborAiSpeechModelDto(row.LogicalName, row.Protocol, caps, voices));
+                synthesis.Add(new MistyBerryAiSpeechModelDto(row.LogicalName, row.Protocol, caps, voices));
             }
 
             if (IsAudioTranscriptionRoute(row.Protocol, row.UpstreamModel, caps))
             {
-                transcription.Add(new HarborAiSpeechModelDto(row.LogicalName, row.Protocol, caps, []));
+                transcription.Add(new MistyBerryAiSpeechModelDto(row.LogicalName, row.Protocol, caps, []));
             }
         }
 
         return Results.Json(
-            new HarborAiSpeechCatalogResponse(synthesis.ToArray(), transcription.ToArray()),
-            KernelJsonContext.Default.HarborAiSpeechCatalogResponse);
+            new MistyBerryAiSpeechCatalogResponse(synthesis.ToArray(), transcription.ToArray()),
+            KernelJsonContext.Default.MistyBerryAiSpeechCatalogResponse);
     }
 
  /// <summary>
@@ -118,7 +118,7 @@ public sealed partial class KernelSdkSocketHost
  /// <param name="ctx">HTTP 请求上下文</param>
  /// <param name="identity">调用应用身份</param>
  /// <returns>音频 Base64 响应或稳定错误码</returns>
-    private async Task<IResult> SynthesizeSpeechAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> SynthesizeSpeechAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
@@ -127,7 +127,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await Input(ctx, KernelJsonContext.Default.HarborAiSpeechSynthesizeRequest).ConfigureAwait(false);
+        var input = await Input(ctx, KernelJsonContext.Default.MistyBerryAiSpeechSynthesizeRequest).ConfigureAwait(false);
         var text = (input.Text ?? string.Empty).Trim();
         if (text.Length == 0 || text.Length > MaxSpeechSynthesisCharacters ||
             !double.IsFinite(input.SpeedRatio) || input.SpeedRatio is < 0.5 or > 2.0)
@@ -147,7 +147,7 @@ public sealed partial class KernelSdkSocketHost
         var charCount = CountUnicodeScalarCharacters(text);
         var isMock = IsMockSpeechProvider(route.Protocol, route.BaseUrl);
         var taskScope = supervisor.BillingTask(identity.AppId, ctx.Request.Headers);
-        if (taskScope is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (taskScope is null && ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             return Error(ctx, 403, "ai_budget_required");
         }
@@ -242,7 +242,7 @@ public sealed partial class KernelSdkSocketHost
             }
 
             return Results.Json(
-                new HarborAiSpeechSynthesizeResponse(
+                new MistyBerryAiSpeechSynthesizeResponse(
                     route.LogicalName,
                     selectedVoice,
                     mimeType,
@@ -250,7 +250,7 @@ public sealed partial class KernelSdkSocketHost
                     charCount,
                     costText,
                     watch.ElapsedMilliseconds),
-                KernelJsonContext.Default.HarborAiSpeechSynthesizeResponse);
+                KernelJsonContext.Default.MistyBerryAiSpeechSynthesizeResponse);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or InvalidOperationException)
         {
@@ -286,7 +286,7 @@ public sealed partial class KernelSdkSocketHost
  /// <param name="ctx">HTTP 请求上下文</param>
  /// <param name="identity">调用应用身份</param>
  /// <returns>转写文本响应或稳定错误码</returns>
-    private async Task<IResult> TranscribeAudioAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> TranscribeAudioAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
@@ -295,7 +295,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await Input(ctx, KernelJsonContext.Default.HarborAiAudioTranscriptionRequest).ConfigureAwait(false);
+        var input = await Input(ctx, KernelJsonContext.Default.MistyBerryAiAudioTranscriptionRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.AudioBase64))
         {
             return Error(ctx, 400, "invalid_request");
@@ -324,7 +324,7 @@ public sealed partial class KernelSdkSocketHost
 
         var isMock = IsMockSpeechProvider(route.Protocol, route.BaseUrl);
         var taskScope = supervisor.BillingTask(identity.AppId, ctx.Request.Headers);
-        if (taskScope is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (taskScope is null && ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             return Error(ctx, 403, "ai_budget_required");
         }
@@ -410,13 +410,13 @@ public sealed partial class KernelSdkSocketHost
             }
 
             return Results.Json(
-                new HarborAiAudioTranscriptionResponse(
+                new MistyBerryAiAudioTranscriptionResponse(
                     route.LogicalName,
                     transcript,
                     input.Language,
                     costText,
                     watch.ElapsedMilliseconds),
-                KernelJsonContext.Default.HarborAiAudioTranscriptionResponse);
+                KernelJsonContext.Default.MistyBerryAiAudioTranscriptionResponse);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or InvalidOperationException)
         {
@@ -498,14 +498,14 @@ public sealed partial class KernelSdkSocketHost
  /// <param name="protocol">供应商协议标识</param>
  /// <param name="metadataJson">模型元数据 JSON 文本</param>
  /// <returns>能力字符串, 音色数组及每千字符美元单价</returns>
-    private static (string Capabilities, HarborAiSpeechVoiceOptionDto[] Voices, decimal UsdPerThousandChars) ParseSpeechMetadata(
+    private static (string Capabilities, MistyBerryAiSpeechVoiceOptionDto[] Voices, decimal UsdPerThousandChars) ParseSpeechMetadata(
         string protocol,
         string? metadataJson)
     {
         var capabilities = string.Equals(protocol, "volcengine-speech", StringComparison.OrdinalIgnoreCase)
             ? "SpeechSynthesis"
             : string.Empty;
-        var voices = new List<HarborAiSpeechVoiceOptionDto>();
+        var voices = new List<MistyBerryAiSpeechVoiceOptionDto>();
         var usdPerThousand = 0.02m;
 
         if (!string.IsNullOrWhiteSpace(metadataJson))
@@ -528,7 +528,7 @@ public sealed partial class KernelSdkSocketHost
                                 vObj["id"]?.ToString() is { Length: > 0 } vid &&
                                 vObj["name"]?.ToString() is { Length: > 0 } vname)
                             {
-                                voices.Add(new HarborAiSpeechVoiceOptionDto(vid.Trim(), vname.Trim()));
+                                voices.Add(new MistyBerryAiSpeechVoiceOptionDto(vid.Trim(), vname.Trim()));
                             }
                         }
                     }
@@ -552,7 +552,7 @@ public sealed partial class KernelSdkSocketHost
 
         if (voices.Count == 0)
         {
-            voices.Add(new HarborAiSpeechVoiceOptionDto("alloy", "MistyBerry Silicon Default"));
+            voices.Add(new MistyBerryAiSpeechVoiceOptionDto("alloy", "MistyBerry Silicon Default"));
         }
 
         return (capabilities, voices.ToArray(), usdPerThousand);
@@ -620,7 +620,7 @@ public sealed partial class KernelSdkSocketHost
  /// <param name="requestedVoiceId">请求音色标识</param>
  /// <param name="voices">模型可用音色列表</param>
  /// <returns>有效音色标识</returns>
-    private static string ResolveVoiceId(string? requestedVoiceId, HarborAiSpeechVoiceOptionDto[] voices)
+    private static string ResolveVoiceId(string? requestedVoiceId, MistyBerryAiSpeechVoiceOptionDto[] voices)
     {
         if (!string.IsNullOrWhiteSpace(requestedVoiceId))
         {
@@ -734,7 +734,7 @@ public sealed partial class KernelSdkSocketHost
             "apiKey",
             "api_key",
             "value") ?? throw new InvalidDataException("Missing speech credential");
-        var appId = MistyBerry.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(rawSecret, "appId", "app_id") ?? "harbor";
+        var appId = MistyBerry.Kernel.SystemTools.SecretVaultService.ExtractCredentialField(rawSecret, "appId", "app_id") ?? "mistyberry";
 
         var endpoint = route.BaseUrl.TrimEnd('/') + "/api/v1/tts";
         var payload = await supervisor.InvokeRuntimeAsync(new JsonObject

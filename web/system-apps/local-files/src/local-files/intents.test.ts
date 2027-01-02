@@ -357,29 +357,29 @@ describe("local-files inbound reveal-path intent parsing & fallback navigation",
 
   it("falls back to parent directory and highlights target item when reading target as directory throws non-directory error", async () => {
     const targetFile = makeEntry({
-      path: "/opt/harbor/MistyBerry.Workbench",
-      parentPath: "/opt/harbor",
+      path: "/opt/mistyberry/MistyBerry.Workbench",
+      parentPath: "/opt/mistyberry",
       name: "MistyBerry.Workbench",
       extension: "",
     });
     const readDirectory = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error("目标路径不是目录"), { status: 400 }))
-      .mockResolvedValueOnce(makeDirectoryList("/opt/harbor", [targetFile]));
+      .mockResolvedValueOnce(makeDirectoryList("/opt/mistyberry", [targetFile]));
 
     const result = await resolveRevealPathNavigation({
-      rawPath: "/opt/harbor/MistyBerry.Workbench",
+      rawPath: "/opt/mistyberry/MistyBerry.Workbench",
       homePath: "/home/hope",
       readDirectory,
     });
 
     expect(result?.fellBackToParent).toBe(true);
-    expect(result?.revealedDirectoryPath).toBe("/opt/harbor");
-    expect(result?.highlightedPath).toBe("/opt/harbor/MistyBerry.Workbench");
-    expect(readDirectory).toHaveBeenNthCalledWith(1, "/opt/harbor/MistyBerry.Workbench", {
+    expect(result?.revealedDirectoryPath).toBe("/opt/mistyberry");
+    expect(result?.highlightedPath).toBe("/opt/mistyberry/MistyBerry.Workbench");
+    expect(readDirectory).toHaveBeenNthCalledWith(1, "/opt/mistyberry/MistyBerry.Workbench", {
       ensureHidden: false,
     });
-    expect(readDirectory).toHaveBeenNthCalledWith(2, "/opt/harbor", {
+    expect(readDirectory).toHaveBeenNthCalledWith(2, "/opt/mistyberry", {
       ensureHidden: false,
     });
   });

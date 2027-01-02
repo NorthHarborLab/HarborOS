@@ -17,7 +17,7 @@ internal static class HostPartitionAndFilesystemExecutor
     /// <param name="point">绝对挂载路径</param>
     internal static void ValidateMount(string? point)
     {
-        Require(Regex.IsMatch(point ?? "", @"\A/mnt/harbor/[a-z0-9][a-z0-9_-]{0,46}[a-z0-9]\z"),
+        Require(Regex.IsMatch(point ?? "", @"\A/mnt/mistyberry/[a-z0-9][a-z0-9_-]{0,46}[a-z0-9]\z"),
             "disk_invalid_mount_point", "必须使用受控挂载目录");
         for (var dir = new DirectoryInfo(point!); dir is not null; dir = dir.Parent)
         {

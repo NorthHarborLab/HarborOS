@@ -271,8 +271,8 @@ export function parseDevEngineCatalog(value: unknown): DesktopDevEngineCatalog {
   const protocol = asString(result.protocol);
   const engine = parseEngineKind(result.engine);
   if (
-    (protocol !== "acp" && protocol !== "app-server" && protocol !== "harbor-ai") ||
-    protocol !== (engine === "codex" ? "app-server" : engine === "custom" ? "harbor-ai" : "acp")
+    (protocol !== "acp" && protocol !== "app-server" && protocol !== "mistyberry-ai") ||
+    protocol !== (engine === "codex" ? "app-server" : engine === "custom" ? "mistyberry-ai" : "acp")
   )
     throw new Error("引擎协议与标识不匹配");
   const models = extractList(result.models, "模型").map((item) => {

@@ -6,8 +6,8 @@ if (( $# != 0 )); then
 fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-stage="${HARBOR_STAGE_PARENT:-$root}/__APP_ID__"
-if [[ -z "${HARBOR_STAGE_PARENT:-}" ]]; then
+stage="${MISTYBERRY_STAGE_PARENT:-$root}/__APP_ID__"
+if [[ -z "${MISTYBERRY_STAGE_PARENT:-}" ]]; then
   stage="$root/stage"
   rm -rf -- "$stage"
 fi

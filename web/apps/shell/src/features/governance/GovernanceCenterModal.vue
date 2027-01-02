@@ -41,8 +41,8 @@ let breakGlassTimer: ReturnType<typeof setInterval> | undefined;
 
 function getBreakGlassHoldSeconds(): number {
   if (typeof window !== "undefined") {
-    const override = (window as { __HARBOR_TEST_TIMELOCK_SECONDS__?: number })
-      .__HARBOR_TEST_TIMELOCK_SECONDS__;
+    const override = (window as { __MISTYBERRY_TEST_TIMELOCK_SECONDS__?: number })
+      .__MISTYBERRY_TEST_TIMELOCK_SECONDS__;
     if (typeof override === "number" && override >= 0 && Number.isFinite(override)) {
       return Math.floor(override);
     }

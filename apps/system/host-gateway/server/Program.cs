@@ -15,17 +15,17 @@ internal static class Program
     /// <param name="args">进程参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(GatewayJson.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(GatewayJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         var app = builder.Build();
-        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
-        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir)))
         {
-            throw new InvalidOperationException($"托管模式下缺少必需环境变量 {HarborAppHost.EnvAppDataDir}");
+            throw new InvalidOperationException($"托管模式下缺少必需环境变量 {MistyBerryAppHost.EnvAppDataDir}");
         }
         var directory = runtime.DataDir;
-        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        var sdk = app.Services.GetRequiredService<IMistyBerryKernelSdkClient>();
         var store = new GatewayStore(directory);
         using (var http = new HttpClient(new SocketsHttpHandler
         {
@@ -34,7 +34,7 @@ internal static class Program
         {
             var certificates = new Certificates(directory, store, sdk);
             var gateway = new Gateway(store, sdk, http, directory, certificates.Folder);
-            app.UseHarborGateway(new HarborGatewayOptions
+            app.UseMistyBerryGateway(new MistyBerryGatewayOptions
             {
                 RequireCallerByDefault = false,
                 EnableWebSockets = false
@@ -43,7 +43,7 @@ internal static class Program
             {
                 try
                 {
-                    _ = ctx.GetHarborCaller();
+                    _ = ctx.GetMistyBerryCaller();
                     await next(ctx);
                 }
                 catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
@@ -52,7 +52,7 @@ internal static class Program
                     {
                         GatewayError e => e,
                         UnauthorizedAccessException => new GatewayError(403, "access_denied", "无访问权限", "Access denied"),
-                        HarborSdkException e => new GatewayError(e.StatusCode, e.ErrorCode, "系统能力调用失败", "OS capability unavailable"),
+                        MistyBerrySdkException e => new GatewayError(e.StatusCode, e.ErrorCode, "系统能力调用失败", "OS capability unavailable"),
                         BadHttpRequestException or ArgumentException or CryptographicException or JsonException or FormatException
                             => GatewayError.Invalid(),
                         OperationCanceledException => new GatewayError(504, "timeout", "操作超时", "Request timed out"),
@@ -63,8 +63,8 @@ internal static class Program
                         app.Logger.LogError("Gateway request failed: {Code}, {Trace}", error.Code, ctx.TraceIdentifier);
                     }
                     ctx.Response.StatusCode = error.Status;
-                    await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(error.Code,
-                        English(ctx) ? error.English : error.Message), HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                    await ctx.Response.WriteAsJsonAsync(new MistyBerrySdkErrorResponse(error.Code,
+                        English(ctx) ? error.English : error.Message), MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                 }
             });
             app.MapGet("/status", (CancellationToken ct) => gateway.OverviewAsync(ct));
@@ -90,7 +90,7 @@ internal static class Program
             app.MapGet("/config-preview", (string? engine) => gateway.Render(engine ?? "caddy"));
             app.MapPost("/render-config", (EngineInput input) => gateway.Render(input.Engine));
             app.MapPost("/apply", (HttpContext ctx, EngineInput input) => gateway.ApplyAsync(
-                input.Engine, ctx.GetHarborCaller(), English(ctx), ctx.RequestAborted));
+                input.Engine, ctx.GetMistyBerryCaller(), English(ctx), ctx.RequestAborted));
             MapCertificates(app, store, certificates);
             app.Run();
         }

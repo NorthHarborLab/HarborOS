@@ -140,7 +140,7 @@ describe("SDK 1.2.0 布局与宿主级反馈合规自检", () => {
 
     const appSource = fs.readFileSync(path.join(srcRoot, "host-logs/HostLogsApp.vue"), "utf8");
     expect(appSource).toContain("AppSidebarLayout");
-    expect(appSource).toContain("useHarborDesktop");
+    expect(appSource).toContain("useMistyBerryDesktop");
 
     for (const filePath of files) {
       const content = fs.readFileSync(filePath, "utf8");

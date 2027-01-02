@@ -1,17 +1,19 @@
 # SDK 契约与版本管理
 
+[独立身份基线](adr/0074-mistyberry-identities.md) 要求全新安装。下文的版本兼容矩阵仅适用于本基线之后的版本。
+
 ## 区分制品
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `@mistyberry/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `2.0.0`（`.artifacts/sdk/npm/mistyberry-desktop-sdk-2.0.0.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
-| `MistyBerry.AppSdk` | [SDK 工程](../sdk/MistyBerry.AppSdk/) | 独立后端 | 当前基线 `0.6.0`（`.artifacts/sdk/nuget/MistyBerry.AppSdk.0.6.0.nupkg`）及 `packages.lock.json` |
+| `@mistyberry/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `3.0.0`（`.artifacts/sdk/npm/mistyberry-desktop-sdk-3.0.0.tgz`），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `MistyBerry.AppSdk` | [SDK 工程](../sdk/MistyBerry.AppSdk/) | 独立后端 | 当前基线 `1.0.0`（`.artifacts/sdk/nuget/MistyBerry.AppSdk.1.0.0.nupkg`）及 `packages.lock.json` |
 | `MistyBerry.Sqlite` | [SQLite 访问层](../kernel/MistyBerry.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `MistyBerry.Vector` | [向量计算](../sdk/MistyBerry.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
-| `MistyBerry.Inference` | [推理进程池](../sdk/MistyBerry.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.2.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
-| `MistyBerry.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置与 Agent 后端 | 当前基线 `1.4.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
-| 应用清单 | [HarborPackageManifest](../sdk/MistyBerry.AppSdk/HarborPackageManifest.cs) | Packager、内核、应用 | `manifest.json`（`schemaVersion: 1`，Schema 见 `docs/schemas/manifest.schema.json`）与应用 `version` |
-| UDS、HTTP、事件与工具 | [后端客户端](../sdk/MistyBerry.AppSdk/HarborKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
+| `MistyBerry.Inference` | [推理进程池](../sdk/MistyBerry.Inference/) | 相册与本机 CPU 推理后端 | 当前基线 `0.3.0`，按账号与用途隔离进程树并强制物理内存硬上限 |
+| `MistyBerry.AiRuntime.Management` | [引擎与本机同步](../apps/system/ai-runtime/management/) | AI 配置与 Agent 后端 | 当前基线 `2.0.0`，以 NuGet 锁定，适用范围见 [AI 服务兼容性](#ai-服务兼容性) |
+| 应用清单 | [MistyBerryPackageManifest](../sdk/MistyBerry.AppSdk/MistyBerryPackageManifest.cs) | Packager、内核、应用 | `manifest.json`（`schemaVersion: 1`，Schema 见 `docs/schemas/manifest.schema.json`）与应用 `version` |
+| UDS、HTTP、事件与工具 | [后端客户端](../sdk/MistyBerry.AppSdk/MistyBerryKernelSdkClient.cs)、[桌面协议](../web/packages/contracts/) | 内核、Shell、应用 | 对外路径、字段、权限、错误码和行为的兼容性测试 |
 
 应用版本、清单格式、SDK 版本与内核版本独立演进。禁止把 `@desktop/*`、工作区链接或 SDK 源代码路径泄露到交付包中。
 
@@ -93,7 +95,7 @@ MistyBerry Agent 1.1.0 使用 `MistyBerry.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 
 
 浏览器用 `appBackend.createStreamTicket` 取得直连 URL。普通流票据只能使用一次。专用 `/_playback/` 路径的 GET 视频引用允许同会话在 30 分钟内多次请求同一路径并按 Range 定位。不可携带额外查询参数，重新登录或重启内核后须重新获取。详见 [ADR 0007](adr/0007-photo-library.md)。
 
-通过 `HarborKernelSdkClient.InvokeAppServiceAsync` 访问目标 `local-files` 的 `sources` 服务。应用实例凭据、在途身份和授权由内核核实，应用不能提供替代根路径。重复授权同一根会轮换代次。
+通过 `MistyBerryKernelSdkClient.InvokeAppServiceAsync` 访问目标 `local-files` 的 `sources` 服务。应用实例凭据、在途身份和授权由内核核实，应用不能提供替代根路径。重复授权同一根会轮换代次。
 
 | 方法与子路径 | 语义 |
 | --- | --- |
@@ -112,7 +114,7 @@ MistyBerry Agent 1.1.0 使用 `MistyBerry.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 
 | `POST media-result/{id}` | 当前检索提供方在交付结果前核销一次引用。内核复核票据、双方软件和当前账号。成功无正文 |
 | `DELETE grants/{id}` | 仅在途授权人可撤销。已不存在时重复调用无副作用 |
 
-负载抢占时暂停并延后重试。文件遍历仍需检查整个授权根，游标用于减少传输及写入量。事件日志最多保留 65,536 条。轮询和 SSE 首次响应头 `X-Harbor-First-Event` 表示最早保留序号。游标过期返回 HTTP 410，重新读取权威快照后从保留窗口起点回放，按业务键去重。不要用事件代替授权核验。
+负载抢占时暂停并延后重试。文件遍历仍需检查整个授权根，游标用于减少传输及写入量。事件日志最多保留 65,536 条。轮询和 SSE 首次响应头 `X-MistyBerry-First-Event` 表示最早保留序号。游标过期返回 HTTP 410，重新读取权威快照后从保留窗口起点回放，按业务键去重。不要用事件代替授权核验。
 
 `RunLowPriorityBatchAsync` 只在许可有效时调用工作器。内核按采样结果签发 800 毫秒许可，撤销、过期或失联应停止派发。工作器必须传递取消令牌，在短事务内提交结果并持久化游标。长时文件扫描由内核单独监视，最长 15 秒。
 
@@ -135,13 +137,13 @@ MistyBerry Agent 1.1.0 使用 `MistyBerry.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 
 }
 ```
 
-提供者实现 `GET <pathPrefix>/roots`，对在途账号核权，返回 JSON 数组，如 `[{"id":"workspace-1","root":"/home/demo/project"}]`。目录必须归当前账号且在主目录内。有限期的授权另返回 `expires` 毫秒时间戳，续期或重新授权须轮换 `id`。禁止返回其他账号路径、令牌和业务数据。实际示例见 [Code](../apps/harbor-code/server/Program.cs)、[Agent](../apps/harbor-agent/server/Workspaces.cs) 和[相册](../apps/harbor-photos/server/Program.cs)。
+提供者实现 `GET <pathPrefix>/roots`，对在途账号核权，返回 JSON 数组，如 `[{"id":"workspace-1","root":"/home/demo/project"}]`。目录必须归当前账号且在主目录内。有限期的授权另返回 `expires` 毫秒时间戳，续期或重新授权须轮换 `id`。禁止返回其他账号路径、令牌和业务数据。实际示例见 [Code](../apps/mistyberry-code/server/Program.cs)、[Agent](../apps/mistyberry-agent/server/Workspaces.cs) 和[相册](../apps/mistyberry-photos/server/Program.cs)。
 
 文件管理通过 `GET /libraries` 获取按键分组的名称，通过 `GET /libraries/{key}` 合并第一层内容，支持 `page`、`pageSize` 和 `search`。根路径由提供者给出，经过文件权限与隐私检查，用户输入不能替换。库无可用提供者时返回 404，全部提供者故障时返回 503，交付前来源变化时返回 409。
 
 ### 协作与写入边界
 
-桌面选择器对外发布单独确认。普通目录读取许可不包含分享或写入原件。对方只能访问已发布的版本，角色、原件访问和有效期逐次生效。相册的新共享默认只提供去元数据的派生预览。动态相册同步以发布时目录代次为上限。见[共享说明](harbor-photos.md#共享与收件)。
+桌面选择器对外发布单独确认。普通目录读取许可不包含分享或写入原件。对方只能访问已发布的版本，角色、原件访问和有效期逐次生效。相册的新共享默认只提供去元数据的派生预览。动态相册同步以发布时目录代次为上限。见[共享说明](mistyberry-photos.md#共享与收件)。
 
 用户通过 `dialogs.saveFile` 授予单个目标。签发时不存在的文件首次写入遇到重名会失败，避免在选择与提交之间覆盖其他写入。相册导入仅接受匹配格式的媒体，提交后回读核对，既有相同内容可确认成功。移动和回收使用文件管理的 `review-files` 意图，文件管理重查当前普通用户权限并二次确认。
 
@@ -155,14 +157,14 @@ MistyBerry Agent 1.1.0 使用 `MistyBerry.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 
 
 相册 0.6.0 在查找与结果兑换时复查隐私可见性。已隔离、检查中和私密相册条目均不交付。客户端口令、密钥、检测类别和私密相册接口不进入 MCP 服务。应用另有权限读取的 Files 原件仍由文件服务自己的授权约束。见[隐私决策](adr/0009-photo-privacy.md)。
 
-从 MistyBerry Agent 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
+从 MistyBerry Agent 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.mistyberry-photos.media-search`。不向对话或模型发送查询及结果。提供方相册声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
 
 1. 在途后端申请只含目标工具的一次票据，最长使用窗口由本次请求的 120 秒及结果表期限共同限制。`scopeJson` 必须包含工具名 `purpose` 和规范参数的 SHA-256 小写十六进制摘要 `argumentDigest`，见[工具契约](adr/0026-mcp-tools.md)。通配票据和混合票据均被拒绝。
-2. 通过 `CallMcpToolAsync` 传入 `{"provider":"harbor-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集。此 MCP 入口至多取 100 条文本候选，交付和兑换分别核权。相册内的画面与融合检索另外支持分批补足失效候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
-3. 用 `client.intents.send({ appId: "harbor-photos", intent: "open-results", payload: { reference } })` 打开相册。相册复核当前版本与目录，内核再检查发起方权限、账号、票据撤销和期限。引用一次性使用，进程重启、过期或容量淘汰后需要重查。未安装、禁用或失权时拒绝交付。
-4. [MistyBerry Agent 请求实现](../apps/harbor-agent/server/Photos.cs)、[内核代理](../kernel/MistyBerry.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/harbor-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
+2. 通过 `CallMcpToolAsync` 传入 `{"provider":"mistyberry-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集。此 MCP 入口至多取 100 条文本候选，交付和兑换分别核权。相册内的画面与融合检索另外支持分批补足失效候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
+3. 用 `client.intents.send({ appId: "mistyberry-photos", intent: "open-results", payload: { reference } })` 打开相册。相册复核当前版本与目录，内核再检查发起方权限、账号、票据撤销和期限。引用一次性使用，进程重启、过期或容量淘汰后需要重查。未安装、禁用或失权时拒绝交付。
+4. [MistyBerry Agent 请求实现](../apps/mistyberry-agent/server/Photos.cs)、[内核代理](../kernel/MistyBerry.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/mistyberry-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
 
-所有工具的 `provider` 都是 `harbor-photos`，下表列出除此以外的必填参数。不接受其他参数。`media.*` 结果一律通过上述相册前台意图兑换，`models.*` 只返回当前账号的 `models` 数组，不提供安装、分析启用或写入操作。
+所有工具的 `provider` 都是 `mistyberry-photos`，下表列出除此以外的必填参数。不接受其他参数。`media.*` 结果一律通过上述相册前台意图兑换，`models.*` 只返回当前账号的 `models` 数组，不提供安装、分析启用或写入操作。
 
 | 工具 | 其他参数 | 结果 |
 | --- | --- | --- |
@@ -216,10 +218,10 @@ Agent 1.3.0 的前台 `POST /checks/files.search`、`/checks/files.stat`、`/che
 | `files.*`、`media.*`、`models.*` | 各自的应用服务权限和提供方授权，字段与结果见上文 |
 | `secrets.proxy` | 同名能力，限一个 `allowedHosts` 目标和一个 `allowedMethods` 方法，显式列出 `allowedSecrets`。直接 SDK 代理限 GET 和 HEAD。外发写还需 `mcp.write`、操作号和人工批准 |
 | `approvals.request`、`approvals.status`、`audit.query`、`operations.receipt` | 只限当前账号和应用的 `operationId`。申请另传 `operationKind`、`targetVersion`、`inputDigest`、`costMicros`、`ttlSeconds`。工具不能替人批准 |
-| `agent.tasks.create`、`agent.tasks.status`、`agent.tasks.cancel` | `service.harbor-agent.tasks`，由 MistyBerry Agent 执行受控派工、状态查询和取消 |
+| `agent.tasks.create`、`agent.tasks.status`、`agent.tasks.cancel` | `service.mistyberry-agent.tasks`，由 MistyBerry Agent 执行受控派工、状态查询和取消 |
 | `ai.quota` | `ai.invoke`，只读当前账号与应用的预算及本机 CLI 配额摘要 |
-| `browser.observe`、`browser.interact`、`browser.takeover` | `service.harbor-browser.browser-mcp`，均使用单次票。后台委托仅允许在有效授权下观察匿名仓。人工接管期间拒绝观察与交互，敏感提交另需审批。见 [ADR 0038](adr/0038-harbor-browser-sandbox-and-mind-governance.md) |
-| `board.workspaces.match`、`board.workspaces.inspect`、`board.tasks.search`、`board.workspaces.create`、`board.tasks.create`、`board.tasks.update`、`board.tasks.link` | `service.harbor-board.board-mcp`，均使用单次票且不开放硬删除工具。前三项只读工具支持有效后台只读委托；后四项写工具仅限前台按 `operationId`（更新另校验 `expectedRevision`）幂等执行。见 [ADR 0042](adr/0042-harbor-board-whiteboard-and-mcp.md) |
+| `browser.observe`、`browser.interact`、`browser.takeover` | `service.mistyberry-browser.browser-mcp`，均使用单次票。后台委托仅允许在有效授权下观察匿名仓。人工接管期间拒绝观察与交互，敏感提交另需审批。见 [ADR 0038](adr/0038-mistyberry-browser-sandbox-and-mind-governance.md) |
+| `board.workspaces.match`、`board.workspaces.inspect`、`board.tasks.search`、`board.workspaces.create`、`board.tasks.create`、`board.tasks.update`、`board.tasks.link` | `service.mistyberry-board.board-mcp`，均使用单次票且不开放硬删除工具。前三项只读工具支持有效后台只读委托；后四项写工具仅限前台按 `operationId`（更新另校验 `expectedRevision`）幂等执行。见 [ADR 0042](adr/0042-mistyberry-board-whiteboard-and-mcp.md) |
 
 `operationId` 用 32 位小写十六进制数表示。外发写申请使用 `proxy.write`，费用为零，目标为大写方法、空格与不含查询串的 HTTPS 地址，输入摘要按去掉 `operationId` 后的完整工具参数计算。实际取票仍须绑定含操作号的参数。丢失回执先查状态，禁止自动重发外部写。
 
@@ -261,46 +263,46 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 本轮保持 `@mistyberry/desktop-sdk` 为 `1.1.0-dev.3` 不变（`.artifacts/sdk/npm/` 归档字节一致），新增以下向后兼容能力（见 [ADR 0032](adr/0032-background-yielding-and-tree-limits.md)、[ADR 0033](adr/0033-desktop-governance-and-companion-bridge.md) 与 [ADR 0034](adr/0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)）：
 
 - **`MistyBerry.AppSdk 0.2.0-dev.5`**：
-  - `HarborAppBackendSpec` 新增可选 `MaxTasks` 与 `LowPriorityCpuWeight`，由内核 `AppProcessSupervisor` 转为 `systemd-run --scope` 的 `MemorySwapMax=0`、`TasksMax`、`CPUWeight`、`IOWeight` 参数（无 cgroup 时退化为 `/usr/bin/nice -n 10` 并向子进程注入 `HARBOR_RESOURCE_QUOTA_MODE` 与 `HARBOR_MAX_MEMORY_MB`）。
+  - `MistyBerryAppBackendSpec` 新增可选 `MaxTasks` 与 `LowPriorityCpuWeight`，由内核 `AppProcessSupervisor` 转为 `systemd-run --scope` 的 `MemorySwapMax=0`、`TasksMax`、`CPUWeight`、`IOWeight` 参数（无 cgroup 时退化为 `/usr/bin/nice -n 10` 并向子进程注入 `MISTYBERRY_RESOURCE_QUOTA_MODE` 与 `MISTYBERRY_MAX_MEMORY_MB`）。
   - 伴生状态与提议卡片：`PUT/GET /sdk/v1/companion/state`、`POST/GET /sdk/v1/companion/proposals`、`GET /sdk/v1/companion/proposals/{proposalId}`（需 `companion.manage` 能力）；桌面端通过 `GET /api/desktop/companion/snapshot` 与 `POST /api/desktop/companion/proposals/{id}/decide` 持久化决策，`rejected` / `grounded` 后相同 `dedupeKey` 不再重复弹窗。
   - 脱敏活跃度聚合：`POST /api/desktop/presence`（浏览器节流上报 `active`/`idle`/`locked`、空闲秒数与焦点）与 `GET /sdk/v1/desktop/presence`（需 `presence.read` 能力）。
   - 账号级持久后台只读委托：`GET /api/governance/delegations`、`PUT/DELETE /api/governance/delegations/{appId}` 及 `POST /sdk/v1/delegations/lease`（最长 300 秒、剥离 Sudo）；配合 `McpTool.AllowBackgroundRead` 仅放行只读工具，暂停或撤销立即吊销关联票据。
   - 单层受限 MCP 子委托：`POST /sdk/v1/tickets/subdelegate`（严禁递归二跳，工具与范围必须收敛为父票据子集，额度与期限不得超过父票据剩余值；撤销父票据或同批次立即级联失效子票据）。
-  - 洁净室 CLI 扩展：`HarborSdkAiCliTurnRequest` 新增可选 `McpSignedTicket` 与 `McpServerName`，内核在 `cleanroom` 模式下写入受控 `AGENTS.md`，并通过 `harbor-mcp-bridge` 与单轮 Unix 套接字接入唯一绑定的能力票据。
+  - 洁净室 CLI 扩展：`MistyBerrySdkAiCliTurnRequest` 新增可选 `McpSignedTicket` 与 `McpServerName`，内核在 `cleanroom` 模式下写入受控 `AGENTS.md`，并通过 `mistyberry-mcp-bridge` 与单轮 Unix 套接字接入唯一绑定的能力票据。
 - **`MistyBerry.Inference 0.1.0-dev.3`**：
   - 新增 `ProcessTreeResourceMonitor`（递归采集 Linux `/proc/{pid}/task/*/children` 与 `statm` 真实 RSS）、`CpuInferencePoolDiagnostics`、`InferenceResourceLimitException` 与 `ExecuteTransientCommandAsync`（将短时解码/识别子进程纳入同一进程树物理内存硬上限与 90% 高水位空闲驱逐）。
   - 新增 `LocalTextEmbeddingEngine` 与 `LocalTextEmbeddingManifest`：内核 `POST /sdk/v1/ai/embeddings` 支持 `protocol == "local-cpu"`，执行零出网 CPU 推理、权重 SHA-256 校验、冷启动 L2 归一化探针（误差 `<= 1e-4`）并按零费用记账；缺失清单返回 `503 local_embedding_model_missing`，校验或执行失败返回 `502 local_embedding_verification_failed`。
-- **`MistyBerry.McpBridge`**：独立零引用 Native AOT CLI（`harbor-mcp-bridge --socket <path>`），仅转发有长度上限（256 KiB）的 JSON-RPC 2.0 行帧，不接触内核套接字或任何凭据。
-- **受控派工与工具目录扩容**：静态 MCP 目录增至 33 项，新增 `agent.tasks.create`、`agent.tasks.status`（允许后台只读委托）与 `agent.tasks.cancel`，由 `harbor-agent 1.4.0` 的 `tasks` 服务（`/dispatch/tasks*`）按 `(owner, operationId)` 幂等执行。
+- **`MistyBerry.McpBridge`**：独立零引用 Native AOT CLI（`mistyberry-mcp-bridge --socket <path>`），仅转发有长度上限（256 KiB）的 JSON-RPC 2.0 行帧，不接触内核套接字或任何凭据。
+- **受控派工与工具目录扩容**：静态 MCP 目录增至 33 项，新增 `agent.tasks.create`、`agent.tasks.status`（允许后台只读委托）与 `agent.tasks.cancel`，由 `mistyberry-agent 1.4.0` 的 `tasks` 服务（`/dispatch/tasks*`）按 `(owner, operationId)` 幂等执行。
 - **Forge 离线源构建验证**：`scripts/verify/forge-sandbox-verify.sh` 新增 `--build-source`、`--sdk-dir` 与 `--nuget-cache`，在 `bwrap --unshare-net`（隔离签名私钥与宿主机根目录）下执行 `--locked-mode` 离线还原、测试与 Native AOT 发布，并在报告 JSON 写入 `offlineBuild` 字段。
 
-## Wave 2 增量（`MistyBerry.AppSdk 0.2.0-dev.6` 与 `harbor-agent 1.5.0`）
+## Wave 2 增量（`MistyBerry.AppSdk 0.2.0-dev.6` 与 `mistyberry-agent 1.5.0`）
 
 本轮保持 `@mistyberry/desktop-sdk` 为 `1.1.0-dev.3` 字节不变，仅导出 `MistyBerry.AppSdk 0.2.0-dev.6` NuGet 制品（详见 [ADR 0035](adr/0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)）：
 
-- **`GET /sdk/v1/ai/budget-summary`（`GetAiBudgetSummaryAsync`）**：需 `ai.invoke` 能力，返回 `HarborSdkAiBudgetSummaryResponse`（当日 UTC 已消费/预占/未核对金额、策略作用域与在途并发、以及非阻塞的本机 CLI 配额缓存快照 `CliQuotas`）。
+- **`GET /sdk/v1/ai/budget-summary`（`GetAiBudgetSummaryAsync`）**：需 `ai.invoke` 能力，返回 `MistyBerrySdkAiBudgetSummaryResponse`（当日 UTC 已消费/预占/未核对金额、策略作用域与在途并发、以及非阻塞的本机 CLI 配额缓存快照 `CliQuotas`）。
 - **MCP 静态工具 `ai.quota`**：静态目录由 33 项增至 34 项；声明 `AllowBackgroundRead: true` 与 `Reusable: true`，严禁泄露私钥、token 或原始 prompt。
 - **MistyBerry Agent `1.5.0` `/dispatch/tasks` 闭环**：
-  - `POST /dispatch/tasks` 后台真实执行 `read-only-analysis`（`plan` 模式）或 `isolated-worktree`（创建 `harbor-dispatch/{taskId}` 分支工作树并登记为共享工作区，绝不写入主分支），采集 `baseCommit`、`worktreeBranch`、`changedFilesCount`、`insertions`、`deletions`、`diffStat` 与 `diffSummary`。
+  - `POST /dispatch/tasks` 后台真实执行 `read-only-analysis`（`plan` 模式）或 `isolated-worktree`（创建 `mistyberry-dispatch/{taskId}` 分支工作树并登记为共享工作区，绝不写入主分支），采集 `baseCommit`、`worktreeBranch`、`changedFilesCount`、`insertions`、`deletions`、`diffStat` 与 `diffSummary`。
   - 新增 `GET /dispatch/tasks/{id}/rework` 对比基准提交与当前隔离工作树状态；`SdkMcpAgentDispatch.cs` 白名单投影同步返回上述遥测字段。
 
 ## 中间版本升级（`@mistyberry/desktop-sdk 1.2.1` 与 `MistyBerry.AppSdk 0.3.0`）
 
-22 个系统包与原有 8 款独立应用及新增的 [MistyBerry Browser](../apps/harbor-browser/README.md) 于 `1.2.0` / `0.3.0` 周期完成标准布局与 SDK 升级（设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。随后 `@mistyberry/desktop-sdk` 发布补丁版本 **`1.2.1`**，以内置零依赖合成层 rAF 动效引擎（`@desktop/ui/motionEngine`）替换专有许可依赖 `gsap`（见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），100% 保持既有公开 API、过渡时长与缓动语义兼容，同时严格保留已发布的 `1.2.0` 归档字节不变。前端应用按锁定版本消费 `@mistyberry/desktop-sdk` 归档，后端按实际引用锁定 NuGet 依赖；升级时核对归档摘要。
+22 个系统包与原有 8 款独立应用及新增的 [MistyBerry Browser](../apps/mistyberry-browser/README.md) 于 `1.2.0` / `0.3.0` 周期完成标准布局与 SDK 升级（设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。随后 `@mistyberry/desktop-sdk` 发布补丁版本 **`1.2.1`**，以内置零依赖合成层 rAF 动效引擎（`@desktop/ui/motionEngine`）替换专有许可依赖 `gsap`（见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），100% 保持既有公开 API、过渡时长与缓动语义兼容，同时严格保留已发布的 `1.2.0` 归档字节不变。前端应用按锁定版本消费 `@mistyberry/desktop-sdk` 归档，后端按实际引用锁定 NuGet 依赖；升级时核对归档摘要。
 
 | 制品名称 | 该次升级版本 | 导出产物路径 | 核心增量摘要 |
 | --- | --- | --- | --- |
-| `@mistyberry/desktop-sdk` | `1.2.1` | `.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz` | 标准布局体系（`AppSidebarLayout` 可收缩图标侧栏等）、内置零依赖合成层动效引擎（`1.2.1` 移除 `gsap`）、`AppPageTransition`、`useAppLoading`、`useHarborDesktop`、`useAppFeedback`、`createAppClient`、`appBackend` JSON/二进制/SSE/`HarborBackendError`、`createTranslator` 插值、`startDesktopPreview` 浮动调试栏 |
-| `MistyBerry.AppSdk` | `0.3.0` | `.artifacts/sdk/nuget/MistyBerry.AppSdk.0.3.0.nupkg` | `IHarborKernelSdkClient`、`WithDelegatedTask` / `WithCallerTrace` 显式作用域、`HarborAppHost` 零反射宿主套件（`AddHarborApp`、`UseHarborGateway`、`HARBOR_DEV_LISTEN_HTTP`）、`HarborMcpCanonicalizer`、`FakeHarborKernelSdkClient` |
+| `@mistyberry/desktop-sdk` | `1.2.1` | `.artifacts/sdk/npm/mistyberry-desktop-sdk-1.2.1.tgz` | 标准布局体系（`AppSidebarLayout` 可收缩图标侧栏等）、内置零依赖合成层动效引擎（`1.2.1` 移除 `gsap`）、`AppPageTransition`、`useAppLoading`、`useMistyBerryDesktop`、`useAppFeedback`、`createAppClient`、`appBackend` JSON/二进制/SSE/`MistyBerryBackendError`、`createTranslator` 插值、`startDesktopPreview` 浮动调试栏 |
+| `MistyBerry.AppSdk` | `0.3.0` | `.artifacts/sdk/nuget/MistyBerry.AppSdk.0.3.0.nupkg` | `IMistyBerryKernelSdkClient`、`WithDelegatedTask` / `WithCallerTrace` 显式作用域、`MistyBerryAppHost` 零反射宿主套件（`AddMistyBerryApp`、`UseMistyBerryGateway`、`MISTYBERRY_DEV_LISTEN_HTTP`）、`MistyBerryMcpCanonicalizer`、`FakeMistyBerryKernelSdkClient` |
 | `MistyBerry.Sqlite` | `0.3.0` | `.artifacts/sdk/nuget/MistyBerry.Sqlite.0.3.0.nupkg` | 与 `0.3.0` SDK 对齐的嵌入式 SQLite（WAL）写门控与迁移运行时 |
 | `MistyBerry.Vector` | `0.2.0` | `.artifacts/sdk/nuget/MistyBerry.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
 | `MistyBerry.Inference` | `0.2.0` | `.artifacts/sdk/nuget/MistyBerry.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
 
-### 前端 SDK `2.0.x` 公开 API 与示例（当前基线 `2.0.0`）
+### 前端 SDK `3.0.x` 公开 API 与示例（当前基线 `3.0.0`）
 
-AI 配置与 MistyBerry Agent 使用 2.0.0，其他前端沿用各自锁定的 1.5.0。[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)列出每个应用的确切版本和各版归档的 SHA-512。升级时按[工程手册](engineering.md)同步应用依赖、锁文件与归档。
+所有应用统一使用 3.0.0。[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)列出每个应用的确切版本和各版归档的 SHA-512。升级时按[工程手册](engineering.md)同步应用依赖、锁文件与归档。
 
-前端 2.0.0 保持握手协议版本 1。`desktopCliEngines` 和 `isDesktopCliEngine` 统一引擎标识校验。工作区目录保留 `loginRequired` 和 `off` 推理档位。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
+前端 3.0.0 保持握手协议版本 1。`desktopCliEngines` 和 `isDesktopCliEngine` 统一引擎标识校验。工作区目录保留 `loginRequired` 和 `off` 推理档位。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
 
 | Shell 握手字段 | 最早支持的桌面 SDK | 缺少该字段时的处理 |
 | --- | --- | --- |
@@ -313,7 +315,7 @@ AI 配置与 MistyBerry Agent 使用 2.0.0，其他前端沿用各自锁定的 1
 `1.3.0` 新增可选的窗口能力，协议版本仍为 1。默认使用系统标题栏。普通应用在握手结果包含 `windowFrame` 时可请求无标题栏。旧 Shell、组件、移动分享与独立预览保持默认布局。仅控制调用方自己的窗口。
 
 ```ts
-const { client, context } = useHarborDesktop()
+const { client, context } = useMistyBerryDesktop()
 const frame = shallowRef<DesktopWindowFrameState>()
 const stop = client.window.onFrameChanged(value => { frame.value = value })
 onBeforeUnmount(stop)
@@ -364,15 +366,15 @@ if (context.value?.windowToolbar && frame.value?.header === false && !frame.valu
 
 - **客户端门面与组合函数**：
   - `createAppClient(options?)`：面向第三方应用的精简公开客户端门面，仅暴露通用应用能力（窗口、对话框、剪贴板、存储、通知、意图、`tip`、`message`、`appBackend` 等），隐藏 20+ 系统私有管理接口；`createDesktopClient()` 保持 100% 向后兼容供 22 项系统包使用。
-  - `useHarborDesktop(options?)`：自动封装客户端初始化、`bindModuleTheme` 主题绑定、`client.ready()` 握手、`window-opened` 监听与卸载自动回收，暴露响应式 `context`、`mode`、`isWidget`、`locale`、`timeZone`、`isReady`、`error`；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
-  - `useAppFeedback(client?)`：封装宿主级 `tip`（`info` / `success` / `warning` / `error` / `failed`）、`message`（`info` / `success` / `warning` / `error` / `failed` / `question` / `confirm`）与 `notifyError(err, fallbackMessage)`（自动识别 `HarborBackendError` / `Error` 提取本地化消息并调用 `client.tip.error`）。**所有应用严禁在页面内手写提示横幅（`.banner` / `.alert`）、页内自建 Toast 或调用 `window.alert` / `confirm`，统一通过 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面外壳弹出。**
+  - `useMistyBerryDesktop(options?)`：自动封装客户端初始化、`bindModuleTheme` 主题绑定、`client.ready()` 握手、`window-opened` 监听与卸载自动回收，暴露响应式 `context`、`mode`、`isWidget`、`locale`、`timeZone`、`isReady`、`error`；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
+  - `useAppFeedback(client?)`：封装宿主级 `tip`（`info` / `success` / `warning` / `error` / `failed`）、`message`（`info` / `success` / `warning` / `error` / `failed` / `question` / `confirm`）与 `notifyError(err, fallbackMessage)`（自动识别 `MistyBerryBackendError` / `Error` 提取本地化消息并调用 `client.tip.error`）。**所有应用严禁在页面内手写提示横幅（`.banner` / `.alert`）、页内自建 Toast 或调用 `window.alert` / `confirm`，统一通过 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面外壳弹出。**
 - **标准布局、页面过渡与防闪烁加载（详见 [UI 设计规范](ui-design-system.md)）**：
   - `@mistyberry/desktop-sdk/ui/layout`（及根入口）：`AppSidebarLayout`（展开 `204px` / 收缩仅图标 `52px`、窄窗自动折叠、键盘方向键导航、右侧无重复 `<h1>` 双标题）、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout`、`AppContextBar` 与 `useAppLayout`。
   - `AppPageTransition`：基于内置零依赖合成层动效引擎（`@desktop/ui/motionEngine`，`1.2.1` 起移除 `gsap` 依赖，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)）的页面/Tab 切换过渡（`<= 220ms`，自动尊重 `prefers-reduced-motion`），与 `useMotion`、`MotionTransition`、`vInteractive` 保持 100% 公开 API 兼容。
   - `useAppLoading(options?)` + `AppLoadingOverlay` / `AppLoadingState`：并发引用计数与默认 `100ms` 防闪烁延迟控制器（`isLoading`、`visible`、`text`、`start`、`stop`、`withLoading`）。
   - 合规原子组件：`SquareSwitch`、`SearchBox`、`EmptyState`、`AppIcon`、`FormModal`、`EnumTag`、`CopyButton`、`MotionTransition`（`FeedbackToast` 仅供宿主外壳与本地预览层渲染，业务应用严禁页内自建挂载，统一走 `useAppFeedback()` / `client.tip.*` / `client.message.*`）。
 - **强类型 `appBackend`、国际化插值与本地预览**：
-  - `client.appBackend` 支持 `getJson<T>`、`postJson<T>`、`putJson<T>`、`deleteJson<T>`、`requestBytes`（支持 `Uint8Array` / `ArrayBuffer` 请求体、`timeoutMs` 与 `AbortSignal`）以及基于 `createStreamTicket` + `fetch` 流逐帧解析的 `streamSse`（支持 `GET`/`POST`）；非 2xx 响应统一抛出 `HarborBackendError`（含 `status`、`code`、`message`）。
+  - `client.appBackend` 支持 `getJson<T>`、`postJson<T>`、`putJson<T>`、`deleteJson<T>`、`requestBytes`（支持 `Uint8Array` / `ArrayBuffer` 请求体、`timeoutMs` 与 `AbortSignal`）以及基于 `createStreamTicket` + `fetch` 流逐帧解析的 `streamSse`（支持 `GET`/`POST`）；非 2xx 响应统一抛出 `MistyBerryBackendError`（含 `status`、`code`、`message`）。
   - `createTranslator` 支持类型安全占位符插值 `t("summary.count", { count: 5 })`，配套导出 `useDesktopFormatters()`。
   - `@mistyberry/desktop-sdk/devtools` 的 `startDesktopPreview` 默认强调色对齐 `#0067C0`，内置可折叠浮动调试栏（一键热切换 Light/Dark、6 组预设强调色、`zh-CN`/`en-US`、`window`/`widget`）、完整宿主级浮动 `feedback.tip` 与 `feedback.message` 预览渲染（不抛 `PREVIEW_NOT_CONFIGURED`）及宿主能力默认模拟回退。
 
@@ -385,7 +387,7 @@ import {
   createTranslator,
   useAppFeedback,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
 } from "@mistyberry/desktop-sdk";
 
@@ -397,7 +399,7 @@ const t = createTranslator({
   loadFailed: { "zh-CN": "加载记录失败", "en-US": "Failed to load items" },
 });
 
-const { client } = useHarborDesktop();
+const { client } = useMistyBerryDesktop();
 const feedback = useAppFeedback(client);
 const loading = useAppLoading({ delayMs: 100 });
 
@@ -448,19 +450,19 @@ onMounted(() => {
 
 ### 后端 SDK `0.3.0` 公开 API 与示例
 
-- **`IHarborKernelSdkClient` 与显式身份作用域**：
-  - `HarborKernelSdkClient` 实现 `IHarborKernelSdkClient`，便于依赖注入与纯内存测试替换。
-  - `client.WithDelegatedTask(string delegatedTaskToken)` 与 `client.WithCallerTrace(string traceId)` 返回轻量级不可变 `IHarborKernelSdkClient` 视图，在该视图发出的全部 HTTP 与 WebSocket 请求上显式注入 `X-Harbor-Task-Token` 或 `X-Harbor-Trace-Id`。当应用在后台 `Channel<T>` 或异步工作器中脱离当前 `HttpContext` 时，必须持有显式绑定了委托任务令牌的作用域客户端，严禁依赖 `AsyncLocal` 或隐式身份回退。
+- **`IMistyBerryKernelSdkClient` 与显式身份作用域**：
+  - `MistyBerryKernelSdkClient` 实现 `IMistyBerryKernelSdkClient`，便于依赖注入与纯内存测试替换。
+  - `client.WithDelegatedTask(string delegatedTaskToken)` 与 `client.WithCallerTrace(string traceId)` 返回轻量级不可变 `IMistyBerryKernelSdkClient` 视图，在该视图发出的全部 HTTP 与 WebSocket 请求上显式注入 `X-MistyBerry-Task-Token` 或 `X-MistyBerry-Trace-Id`。当应用在后台 `Channel<T>` 或异步工作器中脱离当前 `HttpContext` 时，必须持有显式绑定了委托任务令牌的作用域客户端，严禁依赖 `AsyncLocal` 或隐式身份回退。
   - 客户端内部统一采用定长源生成 `JsonBody` 序列化，并对幂等 `GET` 在目标 UDS 首次唤醒瞬态连接失败（尚未写入请求字节）时执行 1–2 次安全短退避重试。
-- **`HarborAppHost` 零反射宿主套件**：
-  - `HarborAppHost.CreateAppBuilder(args)`：存在 `HARBOR_APP_SOCKET` 时监听标准 Unix 域套接字；仅当未设置 `HARBOR_APP_SOCKET` 且未设置 `HARBOR_APP_INSTANCE_TOKEN`、并显式配置 `HARBOR_DEV_LISTEN_HTTP`（仅接受 `127.0.0.1` 或 `localhost` 回环地址）时，绑定本地回环 HTTP 端口用于独立开发调试；同时保留 `CreateSlimSocketBuilder` 向后兼容。
-  - `builder.AddHarborApp(params JsonSerializerContext[] jsonContexts)`：自动串联业务 `JsonSerializerContext` 与 `HarborAppSdkJsonContext.Default`，注册 `HarborAppRuntime`（`DataDir`、`IsKernelHosted`、`MaxMemoryMb`、`ResourceQuotaMode`）及 `IHarborKernelSdkClient`（独立回环开发模式下可回退默认 `FakeHarborKernelSdkClient`）。
-  - `app.UseHarborGateway(HarborGatewayOptions? options = null)`：解析网关转发的 `HarborCallerIdentity` 存入 `HttpContext.Features`，统一将 `UnauthorizedAccessException`（`401 caller_required`）、`HarborSdkException`（透传 `StatusCode` 与 `ErrorCode`）、`HttpRequestException`（`502 sdk_unavailable`）及超时 `OperationCanceledException`（`504 sdk_timeout`）按 `Accept-Language` 转换为中英双语 `HarborSdkErrorResponse`。
-  - 端点辅助：`httpContext.GetHarborCaller()`、`RequireHarborAdmin()`、`RequireHarborSudo()`、`app.MapHarborLifecycleHooks(...)` 与 `app.MapHarborFileLibrary(pathPrefix, handler)`（强类型 `HarborFileLibraryRoot`）。
-- **`HarborMcpCanonicalizer` 与 `FakeHarborKernelSdkClient`**：
-  - `HarborMcpCanonicalizer.ComputeArgumentDigest(JsonObject? arguments)` 与 `BuildSingleToolScopeJson(string toolName, JsonObject? arguments)` 零反射完成 `JsonObject` 递归字典序紧凑 JSON 序列化与 SHA-256 小写十六进制摘要计算；`client.CallSingleTicketMcpToolAsync(batchId, toolName, arguments, ttlSeconds, ct)` 一站式完成摘要计算、单次票据申请与 `CallMcpToolAsync`。
-  - `MistyBerry.AppSdk.Testing.FakeHarborKernelSdkClient` 提供零反射内存测试桩及请求头构造辅助，可按测试场景模拟上下文、密钥、通知、工作区、事件、任务与 MCP 响应。
-- **`MistyBerry.Packager` 配套升级**：`harbor-packager new` 动态发现 `.artifacts/sdk/` 最新 SDK 版本并支持 `--frontend-only`、`--with-sqlite`；新增 `harbor-packager schema <output-file>`（导出 `docs/schemas/manifest.schema.json`）与 `harbor-packager check <project-dir>`，详见[软件包生命周期](packaging.md)。
+- **`MistyBerryAppHost` 零反射宿主套件**：
+  - `MistyBerryAppHost.CreateAppBuilder(args)`：存在 `MISTYBERRY_APP_SOCKET` 时监听标准 Unix 域套接字；仅当未设置 `MISTYBERRY_APP_SOCKET` 且未设置 `MISTYBERRY_APP_INSTANCE_TOKEN`、并显式配置 `MISTYBERRY_DEV_LISTEN_HTTP`（仅接受 `127.0.0.1` 或 `localhost` 回环地址）时，绑定本地回环 HTTP 端口用于独立开发调试；同时保留 `CreateSlimSocketBuilder` 向后兼容。
+  - `builder.AddMistyBerryApp(params JsonSerializerContext[] jsonContexts)`：自动串联业务 `JsonSerializerContext` 与 `MistyBerryAppSdkJsonContext.Default`，注册 `MistyBerryAppRuntime`（`DataDir`、`IsKernelHosted`、`MaxMemoryMb`、`ResourceQuotaMode`）及 `IMistyBerryKernelSdkClient`（独立回环开发模式下可回退默认 `FakeMistyBerryKernelSdkClient`）。
+  - `app.UseMistyBerryGateway(MistyBerryGatewayOptions? options = null)`：解析网关转发的 `MistyBerryCallerIdentity` 存入 `HttpContext.Features`，统一将 `UnauthorizedAccessException`（`401 caller_required`）、`MistyBerrySdkException`（透传 `StatusCode` 与 `ErrorCode`）、`HttpRequestException`（`502 sdk_unavailable`）及超时 `OperationCanceledException`（`504 sdk_timeout`）按 `Accept-Language` 转换为中英双语 `MistyBerrySdkErrorResponse`。
+  - 端点辅助：`httpContext.GetMistyBerryCaller()`、`RequireMistyBerryAdmin()`、`RequireMistyBerrySudo()`、`app.MapMistyBerryLifecycleHooks(...)` 与 `app.MapMistyBerryFileLibrary(pathPrefix, handler)`（强类型 `MistyBerryFileLibraryRoot`）。
+- **`MistyBerryMcpCanonicalizer` 与 `FakeMistyBerryKernelSdkClient`**：
+  - `MistyBerryMcpCanonicalizer.ComputeArgumentDigest(JsonObject? arguments)` 与 `BuildSingleToolScopeJson(string toolName, JsonObject? arguments)` 零反射完成 `JsonObject` 递归字典序紧凑 JSON 序列化与 SHA-256 小写十六进制摘要计算；`client.CallSingleTicketMcpToolAsync(batchId, toolName, arguments, ttlSeconds, ct)` 一站式完成摘要计算、单次票据申请与 `CallMcpToolAsync`。
+  - `MistyBerry.AppSdk.Testing.FakeMistyBerryKernelSdkClient` 提供零反射内存测试桩及请求头构造辅助，可按测试场景模拟上下文、密钥、通知、工作区、事件、任务与 MCP 响应。
+- **`MistyBerry.Packager` 配套升级**：`mistyberry-packager new` 动态发现 `.artifacts/sdk/` 最新 SDK 版本并支持 `--frontend-only`、`--with-sqlite`；新增 `mistyberry-packager schema <output-file>`（导出 `docs/schemas/manifest.schema.json`）与 `mistyberry-packager check <project-dir>`，详见[软件包生命周期](packaging.md)。
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -495,22 +497,22 @@ public static class Program
     /// <param name="args">命令行参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(DemoJsonContext.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(DemoJsonContext.Default);
 
         var app = builder.Build();
-        app.UseHarborGateway();
-        app.MapHarborLifecycleHooks(onShutdown: (_, _) => Task.CompletedTask);
+        app.UseMistyBerryGateway();
+        app.MapMistyBerryLifecycleHooks(onShutdown: (_, _) => Task.CompletedTask);
 
-        app.MapGet("/status", (HttpContext http, HarborAppRuntime runtime) =>
+        app.MapGet("/status", (HttpContext http, MistyBerryAppRuntime runtime) =>
         {
-            var caller = http.GetHarborCaller();
+            var caller = http.GetMistyBerryCaller();
             return Results.Json(
                 new DemoStatusResponse(caller.Username, runtime.DataDir),
                 DemoJsonContext.Default.DemoStatusResponse);
         });
 
-        app.MapPost("/pulse", async (IHarborKernelSdkClient sdk, CancellationToken ct) =>
+        app.MapPost("/pulse", async (IMistyBerryKernelSdkClient sdk, CancellationToken ct) =>
         {
             var result = await sdk.CallSingleTicketMcpToolAsync(
                 batchId: "pulse-check",
@@ -518,8 +520,8 @@ public static class Program
                 arguments: new JsonObject(),
                 ttlSeconds: 30,
                 ct: ct);
-            return Results.Json(result, HarborAppSdkJsonContext.Default.HarborSdkMcpToolCallResult);
-        }).RequireHarborAdmin();
+            return Results.Json(result, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkMcpToolCallResult);
+        }).RequireMistyBerryAdmin();
 
         app.Run();
     }
@@ -532,7 +534,7 @@ public static class Program
     /// <param name="ct">取消令牌</param>
     /// <returns>异步任务</returns>
     public static async Task RunBackgroundWorkerAsync(
-        IHarborKernelSdkClient sdk,
+        IMistyBerryKernelSdkClient sdk,
         string delegatedTaskToken,
         CancellationToken ct)
     {
@@ -559,13 +561,13 @@ AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 
 ### 工作区 CLI 引擎
 
-`MistyBerry.AppSdk 0.6.1` 的 `Engine` 接受 `codex`、`agy`、`opencode`、`deepseek-harness` 和 `cursor`。新增三项只可在有 `workspaces.read` 与 `workspaces.rw` 的前台工作区发起流式轮次，拒绝委托任务、洁净室和独立补全。历史和审批请求需传入原引擎。平台命令行参数与可执行文件由内核控制。
+`MistyBerry.AppSdk 1.0.0` 的 `Engine` 接受 `codex`、`agy`、`opencode`、`deepseek-harness` 和 `cursor`。新增三项只可在有 `workspaces.read` 与 `workspaces.rw` 的前台工作区发起流式轮次，拒绝委托任务、洁净室和独立补全。历史和审批请求需传入原引擎。平台命令行参数与可执行文件由内核控制。
 
 `SessionOperations`、`Modes`、模型输入和推理档位来自本次协商。原生模式 `default` 允许写入，`plan` 只在引擎声明时开放。保留模型 ID 原文，包括看似 JSON 的 DeepSeek Harness 标识。目录没有模型时先检查 `LoginRequired` 和警告。`canLoad=false` 的可续接记录可以关联，禁止伪造正文和分叉。用量估算不能当作厂商剩余额度。见[第六阶段验证范围](ai-roadmap.md#第六阶段的引擎接入)。
 
 ## MistyBerry Agent 模型轮次
 
-[Agent 1.13.0](../apps/harbor-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
+[Agent 1.13.0](../apps/mistyberry-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
 
 - 项目选择逻辑模型时使用 `defaultEngine=custom` 和 `defaultApiMode`。模型会话的 `apiMode` 必须是 `direct` 或 `assistant`。创建、续发和入队都要显式传入该策略，后端派发时按已保存的会话复核，拒绝切换策略和跨引擎参数。
 - 创建会话、续发或派发队首后，窗口取得运行中模型会话的 `id` 和 `turnKey`。窗口立即通过应用代理发起 `POST /sessions/{id}/run`，请求体仅需 `turnKey`。该请求保持前台账号有效，直到完成本轮模型调用、工具执行及上报。事件仍走会话流。
@@ -589,19 +591,19 @@ AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 
 ## 轮次事件、能力与上下文
 
-MistyBerry.AppSdk 0.6.1 的模型列表通过 `InputModalities` 返回输入类型。模型元数据 `capabilities` 中的 `Vision` 允许图片。原生目录使用 `InputModalities` 和 `SessionOperations`，ACP 按握手结果收敛。`HarborSdkAiMessage.Images` 和 `HarborSdkAiCliTurnRequest.Images` 使用 `HarborSdkAiImage(MimeType, Data)`，只接收带格式校验的 Base64 图片，拒绝远程地址。逻辑模型网关再核对路由，禁止非用户角色携带图片。
+MistyBerry.AppSdk 1.0.0 的模型列表通过 `InputModalities` 返回输入类型。模型元数据 `capabilities` 中的 `Vision` 允许图片。原生目录使用 `InputModalities` 和 `SessionOperations`，ACP 按握手结果收敛。`MistyBerrySdkAiMessage.Images` 和 `MistyBerrySdkAiCliTurnRequest.Images` 使用 `MistyBerrySdkAiImage(MimeType, Data)`，只接收带格式校验的 Base64 图片，拒绝远程地址。逻辑模型网关再核对路由，禁止非用户角色携带图片。
 
-`HarborSdkAiStreamChunk` 在结束帧中提供可选的 `PromptTokens` 与 `CompletionTokens`。调用方必须收到结束帧并检查 `FinishReason`。Agent 在 `GET /sessions/{id}/events` 和事件流中提供相同的 `metadata`，`schema` 为 `harbor.turn.v1`。按会话和 `sequence` 增量读取，按 `turnId` 关联。`type` 包括 `turn.start`、`message.delta`、`reasoning.delta`、`tool.update`、`usage`、`plan`、`permission.request` 和 `turn.end`。工具用 `toolId`、`status` 关联。终态 `terminal=true`，`status` 取 `completed`、`interrupted` 或 `failed`。导入历史是对话摘录，不代表执行了一次新推理。
+`MistyBerrySdkAiStreamChunk` 在结束帧中提供可选的 `PromptTokens` 与 `CompletionTokens`。调用方必须收到结束帧并检查 `FinishReason`。Agent 在 `GET /sessions/{id}/events` 和事件流中提供相同的 `metadata`，`schema` 为 `mistyberry.turn.v1`。按会话和 `sequence` 增量读取，按 `turnId` 关联。`type` 包括 `turn.start`、`message.delta`、`reasoning.delta`、`tool.update`、`usage`、`plan`、`permission.request` 和 `turn.end`。工具用 `toolId`、`status` 关联。终态 `terminal=true`，`status` 取 `completed`、`interrupted` 或 `failed`。导入历史是对话摘录，不代表执行了一次新推理。
 
-`POST /workbench/{operation}` 使用 `args` 位置参数，类型见[工作台契约](../web/packages/contracts/src/devWorkbench.ts)。`beginAttachment`、`uploadAttachmentPart`、`completeAttachment` 按账号和工作区校验文件。`previewAttachment`、`previewQuote`、`previewSource` 返回绑定范围和版本的 `reference`。新建、续发及排队分别在 `attachments`、`quotes`、`references` 中传引用。提交时重新读取，过期返回 409，队首不出队。API 直连拒绝这些字段。具体配额见[附件和引用](../apps/harbor-agent/README.md#核对本轮上下文)。
+`POST /workbench/{operation}` 使用 `args` 位置参数，类型见[工作台契约](../web/packages/contracts/src/devWorkbench.ts)。`beginAttachment`、`uploadAttachmentPart`、`completeAttachment` 按账号和工作区校验文件。`previewAttachment`、`previewQuote`、`previewSource` 返回绑定范围和版本的 `reference`。新建、续发及排队分别在 `attachments`、`quotes`、`references` 中传引用。提交时重新读取，过期返回 409，队首不出队。API 直连拒绝这些字段。具体配额见[附件和引用](../apps/mistyberry-agent/README.md#核对本轮上下文)。
 
 原生控制请求增加 `Engine`。使用 `agy` 时仅开放列表、预览、整段分叉、单次审批和中断。内核验证前台身份、工作区和写权限，Runtime 绑定当前会话和一次性申请。当前客户端不代管厂商 OAuth 令牌。管理预览返回 `resources`、`blocked`，每项含 `target`、`kind`、`name`、`authorized`、`managed` 和 `state`。冲突时不返回 `reviewId`，提交成功后返回重新核对的结果。
 
 ## Codex 工作区交互
 
-[ADR 0054](adr/0054-codex-interactions.md) 与 [MistyBerry Agent 1.7.0](../apps/harbor-agent/README.md) 对应 MistyBerry.AppSdk 0.5.0。应用先用 `OpenAiCliTurnStreamAsync` 打开流，为前台 Codex 工作区提供新的 `ControlId`（每轮独立的 N 格式 GUID）。0.6.0 也允许前台 agy 工作区携带此字段。洁净室和委托任务不携带。自定义 `IHarborKernelSdkClient` 实现升级时需增加 `ControlCodexAsync`。
+[ADR 0054](adr/0054-codex-interactions.md) 与 [MistyBerry Agent 1.7.0](../apps/mistyberry-agent/README.md) 对应 MistyBerry.AppSdk 0.5.0。应用先用 `OpenAiCliTurnStreamAsync` 打开流，为前台 Codex 工作区提供新的 `ControlId`（每轮独立的 N 格式 GUID）。0.6.0 也允许前台 agy 工作区携带此字段。洁净室和委托任务不携带。自定义 `IMistyBerryKernelSdkClient` 实现升级时需增加 `ControlCodexAsync`。
 
-`POST /sdk/v1/ai/cli/codex` 使用 `HarborSdkCodexRequest`，返回 `HarborSdkCodexResponse.Data`。每次必须有前台调用身份、`ai.invoke`、`workspaces.read` 及有效的当前账号工作区。应用不得传入宿主路径。
+`POST /sdk/v1/ai/cli/codex` 使用 `MistyBerrySdkCodexRequest`，返回 `MistyBerrySdkCodexResponse.Data`。每次必须有前台调用身份、`ai.invoke`、`workspaces.read` 及有效的当前账号工作区。应用不得传入宿主路径。
 
 | Action | 参数和约束 |
 | --- | --- |

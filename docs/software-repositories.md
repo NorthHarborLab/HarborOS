@@ -4,7 +4,7 @@
 
 ## 订阅和使用
 
-1. 打开「软件中心 → 包源管理 → 添加包源」。远程源填写完整索引地址，例如 `https://repo.example.org/stable/index.json`。本地源填写**宿主机**上的 JSON 文件绝对路径或目录，例如 `/srv/harbor/repo/index.json`。
+1. 打开「软件中心 → 包源管理 → 添加包源」。远程源填写完整索引地址，例如 `https://repo.example.org/stable/index.json`。本地源填写**宿主机**上的 JSON 文件绝对路径或目录，例如 `/srv/mistyberry/repo/index.json`。
 2. 启用后选择「保存并同步」。进入「软件仓库」，按名称、应用 ID 或描述搜索。展开「安装包地址」查看来源。同源、同发布者、同一应用只显示一个优先版本，历史版本仍可保留在索引中。不同源独立显示。
 3. 「发布者受信」表示本机已信任该密钥，归档在安装时验签。「已验签」表示本机扫描过相应归档并完成验签。未信任的包不能从仓库安装。新增信任前通过独立渠道核对公钥。管理包源、安装和更新需要短时提权。
 4. 发布新版本后，在「包源管理」同步对应源。同步失败时，同一地址保留上次成功的列表，可重试。修改地址或类型时丢弃旧索引。停用源后不再列出其中的软件，也不能通过该源安装。已安装应用不受影响。
@@ -18,7 +18,7 @@
 从源码根目录执行以下命令。将 `REPO` 设为已准备好的发布目录。若已有手工维护的索引，先备份，生成器会整体替换该目录的 `index.json`。
 
 ```bash
-REPO=/srv/harbor/repo
+REPO=/srv/mistyberry/repo
 (cd web && pnpm run build:shell)
 python3 scripts/packaging/build-index.py "$REPO" \
   --name "MistyBerry 稳定版" --description "已发布的桌面应用" \
@@ -34,12 +34,12 @@ python3 scripts/packaging/build-index.py "$REPO" \
 在发布目录外保管索引签名私钥，客户端只需要公钥。发布者可以为索引和软件包使用不同密钥。以下命令在源码根目录执行，构建产物路径对应 Linux x64。先准备已验签的包、独立公私钥和空闲的镜像目标名。
 
 ```bash
-CLI=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
-REPO=/srv/harbor/repo
+CLI=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/mistyberry-packager
+REPO=/srv/mistyberry/repo
 python3 scripts/packaging/build-index.py "$REPO" --valid-days 30
 "$CLI" sign-index "$REPO/index.json" /secure/repo-private.pem
 "$CLI" verify-index "$REPO/index.json" /secure/repo-public.pem
-python3 scripts/packaging/mirror-index.py "$REPO" /srv/harbor/offline-01 \
+python3 scripts/packaging/mirror-index.py "$REPO" /srv/mistyberry/offline-01 \
   --public-key /secure/repo-public.pem --packager "$CLI"
 ```
 
@@ -71,12 +71,12 @@ python3 scripts/packaging/mirror-index.py "$REPO" /srv/harbor/offline-01 \
   "expiresAtMs": 1800992000000,
   "packages": [
     {
-      "appId": "harbor-photos",
+      "appId": "mistyberry-photos",
       "name": "相册",
       "description": "浏览照片与视频，整理相册并与指定用户共享",
       "version": "0.7.6",
-      "icon": "harbor:harbor-photos",
-      "iconUrl": "icons/harbor-photos.svg",
+      "icon": "mistyberry:mistyberry-photos",
+      "iconUrl": "icons/mistyberry-photos.svg",
       "fileName": "mistyberry-photos-0.7.6.mbpkg",
       "downloadUrl": "pool/mistyberry-photos-0.7.6.mbpkg",
       "publisherKeyId": "0123456789abcdef",

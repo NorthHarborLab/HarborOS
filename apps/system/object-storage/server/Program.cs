@@ -61,7 +61,7 @@ internal static class Program
         var (status, code) = error switch
         {
             StorageError e => (e.Status, e.Code),
-            HarborSdkException e => (e.StatusCode, e.ErrorCode),
+            MistyBerrySdkException e => (e.StatusCode, e.ErrorCode),
             UnauthorizedAccessException => (403, "access_denied"),
             SqliteException { SqliteExtendedErrorCode: 787 } => (409, "provider_in_use"),
             SqliteException { SqliteErrorCode: 19 } => (409, "duplicate_key"),
@@ -91,8 +91,8 @@ internal static class Program
         ctx.Response.Clear();
         ctx.Response.StatusCode = status;
         var english = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
-        await ctx.Response.WriteAsJsonAsync(new HarborSdkErrorResponse(code, english ? en : zh),
-            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+        await ctx.Response.WriteAsJsonAsync(new MistyBerrySdkErrorResponse(code, english ? en : zh),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
     }
 
     /// <summary>
@@ -101,21 +101,21 @@ internal static class Program
     /// <param name="args">进程启动参数</param>
     public static void Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(StorageJson.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(StorageJson.Default);
         builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         var app = builder.Build();
-        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
-        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir)))
         {
-            throw new InvalidOperationException("缺少必需环境变量 HARBOR_APP_DATA_DIR");
+            throw new InvalidOperationException("缺少必需环境变量 MISTYBERRY_APP_DATA_DIR");
         }
 
         var directory = runtime.DataDir;
         StorageStore.Initialize(directory);
         var cache = new BlobCache(directory);
-        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
-        app.UseHarborGateway(new HarborGatewayOptions
+        var sdk = app.Services.GetRequiredService<IMistyBerryKernelSdkClient>();
+        app.UseMistyBerryGateway(new MistyBerryGatewayOptions
         {
             RequireCallerByDefault = false,
             EnableWebSockets = false
@@ -126,7 +126,7 @@ internal static class Program
             {
                 try
                 {
-                    var caller = ctx.GetHarborCaller();
+                    var caller = ctx.GetMistyBerryCaller();
                     using (var store = new StorageStore(directory, caller))
                     {
                         ctx.Features.Set(store);
@@ -164,7 +164,7 @@ internal static class Program
     /// <param name="app">服务宿主</param>
     /// <param name="sdk">内核客户端</param>
     /// <param name="cache">远端缓存</param>
-    private static void MapAdmin(WebApplication app, IHarborKernelSdkClient sdk, BlobCache cache)
+    private static void MapAdmin(WebApplication app, IMistyBerryKernelSdkClient sdk, BlobCache cache)
     {
         app.MapGet("/status", () => new RuntimeStatus("ok", "1.2.0"));
         app.MapGet("/providers", (HttpContext ctx) =>
@@ -232,7 +232,7 @@ internal static class Program
     /// <param name="app">应用宿主</param>
     /// <param name="sdk">内核客户端</param>
     /// <param name="cache">远端缓存</param>
-    private static void MapObjects(WebApplication app, IHarborKernelSdkClient sdk, BlobCache cache)
+    private static void MapObjects(WebApplication app, IMistyBerryKernelSdkClient sdk, BlobCache cache)
     {
         var group = app.MapGroup("/buckets/{bucketKey}");
         group.AddEndpointFilter(async (context, next) =>

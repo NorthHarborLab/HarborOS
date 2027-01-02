@@ -70,8 +70,8 @@ public sealed partial class KernelBusMcpAndSdkTests
         Assert.True(diag.OverLimitEvictions >= 1);
         Assert.Equal("tree_rss_limit_exceeded", diag.LastThrottleReason);
 
-        var spec = new HarborAppBackendSpec(
-            Entrypoint: "harbor-photos-server",
+        var spec = new MistyBerryAppBackendSpec(
+            Entrypoint: "mistyberry-photos-server",
             MaxMemoryMb: 1536,
             CpuQuotaPercent: 200,
             MaxTasks: 96,
@@ -101,74 +101,74 @@ public sealed partial class KernelBusMcpAndSdkTests
         using var log = audit;
 
         var tickets = new McpTicketManager(ops, RandomNumberGenerator.GetBytes(32));
-        var parentReq = new HarborSdkMcpTicketIssueRequest(
+        var parentReq = new MistyBerrySdkMcpTicketIssueRequest(
             "batch-mind-1",
             ["host.pulse", "tasks.list"],
             "{}",
             MaxCalls: 6,
             TtlSeconds: 120);
-        var parent = await tickets.IssueTicketAsync("harbor-mind", 42, parentReq, binding: "mind-trace");
+        var parent = await tickets.IssueTicketAsync("mistyberry-mind", 42, parentReq, binding: "mind-trace");
 
-        var dispatch = await tickets.IssueTicketAsync("harbor-mind", 42, new HarborSdkMcpTicketIssueRequest(
+        var dispatch = await tickets.IssueTicketAsync("mistyberry-mind", 42, new MistyBerrySdkMcpTicketIssueRequest(
             "mind-dispatch", ["agent.tasks.create"], """{"purpose":"agent.tasks.create","argumentDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""",
             MaxCalls: 1, TtlSeconds: 60), binding: "mind-trace");
-        var denied = await tickets.SubdelegateTicketAsync("harbor-mind", 42, "mind-trace", "1.4.0",
-            new HarborSdkMcpSubdelegateRequest(dispatch.SignedToken, "harbor-agent", ["agent.tasks.create"], "{}", 1, 30));
+        var denied = await tickets.SubdelegateTicketAsync("mistyberry-mind", 42, "mind-trace", "1.4.0",
+            new MistyBerrySdkMcpSubdelegateRequest(dispatch.SignedToken, "mistyberry-agent", ["agent.tasks.create"], "{}", 1, 30));
         Assert.Equal("tool_not_allowed", denied.ErrorCode);
 
         // 越权扩工具必须拒绝
         var expanded = await tickets.SubdelegateTicketAsync(
-            "harbor-mind",
+            "mistyberry-mind",
             42,
             "mind-trace",
             "1.4.0",
-            new HarborSdkMcpSubdelegateRequest(parent.SignedToken, "harbor-agent", ["host.pulse", "events.poll"], "{}", 2, 60));
+            new MistyBerrySdkMcpSubdelegateRequest(parent.SignedToken, "mistyberry-agent", ["host.pulse", "events.poll"], "{}", 2, 60));
         Assert.Null(expanded.Response);
         Assert.Equal("tool_not_allowed", expanded.ErrorCode);
 
         // 越界调用额度必须拒绝
         var overBudget = await tickets.SubdelegateTicketAsync(
-            "harbor-mind",
+            "mistyberry-mind",
             42,
             "mind-trace",
             "1.4.0",
-            new HarborSdkMcpSubdelegateRequest(parent.SignedToken, "harbor-agent", ["host.pulse"], "{}", 10, 60));
+            new MistyBerrySdkMcpSubdelegateRequest(parent.SignedToken, "mistyberry-agent", ["host.pulse"], "{}", 10, 60));
         Assert.Null(overBudget.Response);
         Assert.Equal("ticket_budget_exceeded", overBudget.ErrorCode);
 
         // 合法单层子委托成功
         var sub = await tickets.SubdelegateTicketAsync(
-            "harbor-mind",
+            "mistyberry-mind",
             42,
             "mind-trace",
             "1.4.0",
-            new HarborSdkMcpSubdelegateRequest(parent.SignedToken, "harbor-agent", ["host.pulse"], "{}", 2, 60));
+            new MistyBerrySdkMcpSubdelegateRequest(parent.SignedToken, "mistyberry-agent", ["host.pulse"], "{}", 2, 60));
         Assert.NotNull(sub.Response);
         Assert.Null(sub.ErrorCode);
 
-        var childBinding = McpTicketManager.ComputeSubdelegatedBinding("harbor-agent", "1.4.0", 42);
+        var childBinding = McpTicketManager.ComputeSubdelegatedBinding("mistyberry-agent", "1.4.0", 42);
         var inspectChild = await tickets.InspectTicketAsync(
             sub.Response!.SignedToken,
-            "harbor-agent",
+            "mistyberry-agent",
             binding: "transient-trace",
             subdelegatedBinding: childBinding);
         Assert.True(inspectChild.Allowed);
 
         // 禁止二跳递归子委托
         var secondHop = await tickets.SubdelegateTicketAsync(
-            "harbor-agent",
+            "mistyberry-agent",
             42,
             childBinding,
             "1.0.0",
-            new HarborSdkMcpSubdelegateRequest(sub.Response.SignedToken, "local-files", ["host.pulse"], "{}", 1, 30));
+            new MistyBerrySdkMcpSubdelegateRequest(sub.Response.SignedToken, "local-files", ["host.pulse"], "{}", 1, 30));
         Assert.Null(secondHop.Response);
         Assert.Equal("subdelegation_depth_exceeded", secondHop.ErrorCode);
 
         // 撤销父票据立即级联吊销子票据
-        Assert.True(await tickets.RevokeTicketAsync(parent.TicketId, "harbor-mind", callerAccount: 42));
+        Assert.True(await tickets.RevokeTicketAsync(parent.TicketId, "mistyberry-mind", callerAccount: 42));
         var afterRevoke = await tickets.InspectTicketAsync(
             sub.Response.SignedToken,
-            "harbor-agent",
+            "mistyberry-agent",
             binding: "transient-trace",
             subdelegatedBinding: childBinding);
         Assert.False(afterRevoke.Allowed);
@@ -227,18 +227,18 @@ public sealed partial class KernelBusMcpAndSdkTests
     [Fact]
     public async Task CleanroomMcpHostEnforcesAllowlistAndTripsOnRevocation()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"harbor-mcp-host-test-{Guid.NewGuid():N}");
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mistyberry-mcp-host-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         try
         {
-            var fakeBridge = Path.Combine(tempDir, "harbor-mcp-bridge");
+            var fakeBridge = Path.Combine(tempDir, "mistyberry-mcp-bridge");
             await File.WriteAllTextAsync(fakeBridge, "#!/bin/sh\n");
             var revoked = 0;
             var sockDir = Path.Combine(tempDir, "sock");
             await using var session = AiCliCleanroomMcpSession.Start(
                 sockDir,
-                "harbor",
-                (req, _) => Task.FromResult(new HarborSdkMcpRpcResponse("2.0", req.Id, Result: new JsonObject { ["ok"] = true })),
+                "mistyberry",
+                (req, _) => Task.FromResult(new MistyBerrySdkMcpRpcResponse("2.0", req.Id, Result: new JsonObject { ["ok"] = true })),
                 _ => Task.FromResult(Volatile.Read(ref revoked) == 0 ? (true, (string?)null) : (false, "ticket_revoked")),
                 CancellationToken.None,
                 fakeBridge);
@@ -254,7 +254,7 @@ public sealed partial class KernelBusMcpAndSdkTests
             await stream.FlushAsync();
             var initReply = await reader.ReadLineAsync();
             Assert.NotNull(initReply);
-            Assert.Contains("harbor-cleanroom-mcp", initReply, StringComparison.Ordinal);
+            Assert.Contains("mistyberry-cleanroom-mcp", initReply, StringComparison.Ordinal);
 
             // 未允许方法被拒绝
             var deniedLine = Encoding.UTF8.GetBytes("""{"jsonrpc":"2.0","id":"2","method":"resources/read"}""" + "\n");
@@ -288,7 +288,7 @@ public sealed partial class KernelBusMcpAndSdkTests
     [Fact]
     public async Task LocalTextEmbeddingEngineValidatesHashAndNormalization()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"harbor-local-embed-test-{Guid.NewGuid():N}");
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mistyberry-local-embed-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         try
         {
@@ -301,8 +301,8 @@ public sealed partial class KernelBusMcpAndSdkTests
             Assert.Equal("local_embedding_model_missing", missingEx.ErrorCode);
 
             var weightsPath = Path.Combine(tempDir, "model.bin");
-            await File.WriteAllBytesAsync(weightsPath, Encoding.UTF8.GetBytes("harbor-test-weights"));
-            var weightsHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("harbor-test-weights")));
+            await File.WriteAllBytesAsync(weightsPath, Encoding.UTF8.GetBytes("mistyberry-test-weights"));
+            var weightsHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("mistyberry-test-weights")));
 
             var workerPath = Path.Combine(tempDir, "worker.sh");
             await File.WriteAllTextAsync(workerPath, """

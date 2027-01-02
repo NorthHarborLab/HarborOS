@@ -1,0 +1,23 @@
+[Unit]
+Description=MistyBerry Linux Privileged HostAgent (Native AOT)
+After=local-fs.target network.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=mistyberry
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0077
+ProtectKernelModules=true
+# 保留令牌时也可能留下旧套接字，须在 ExecStartPost 检查新实例之前清除旧节点。
+ExecStartPre=/bin/sh -ec 'test ! -L /run/mistyberry/host-agent.sock; if test -e /run/mistyberry/host-agent.sock; then test -S /run/mistyberry/host-agent.sock; rm -- /run/mistyberry/host-agent.sock; fi'
+ExecStartPre=/bin/sh -c 'umask 077; if [ ! -s /run/mistyberry/host-agent.token ]; then head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > /run/mistyberry/host-agent.token; fi; chown root:root /run/mistyberry/host-agent.token; chmod 600 /run/mistyberry/host-agent.token'
+ExecStart=/opt/mistyberry/host-agent/mistyberry-host-agent --socket /run/mistyberry/host-agent.sock --allow-uid 1000 --auth-token-file /run/mistyberry/host-agent.token
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 50); do [ -S /run/mistyberry/host-agent.sock ] && chown hope:hope /run/mistyberry/host-agent.sock && chmod 660 /run/mistyberry/host-agent.sock && exit 0; sleep 0.1; done; exit 1'
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

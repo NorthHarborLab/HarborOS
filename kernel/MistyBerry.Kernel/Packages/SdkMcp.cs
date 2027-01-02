@@ -52,12 +52,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">受控调用上下文</param>
     /// <param name="identity">经实例令牌认证的应用</param>
     /// <returns>不可作为 SDK 凭据使用的摘要</returns>
-    private static string McpBinding(HttpContext ctx, HarborSdkContextResponse identity) =>
+    private static string McpBinding(HttpContext ctx, MistyBerrySdkContextResponse identity) =>
         McpArgumentDigest.Compute(new JsonObject
         {
             ["version"] = identity.Version,
-            ["trace"] = ctx.Request.Headers[HarborAppHost.HeaderTraceId].ToString(),
-            ["task"] = ctx.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken].ToString()
+            ["trace"] = ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId].ToString(),
+            ["task"] = ctx.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken].ToString()
         });
 
     /// <summary>
@@ -70,12 +70,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="scope">签名绑定的资源范围</param>
     /// <param name="ct">本次核验超时或取消信号</param>
     /// <returns>仍可使用当前工具时为真</returns>
-    private async Task<bool> AuthorizeMcpAsync(HttpContext ctx, HarborSdkContextResponse identity, long account,
+    private async Task<bool> AuthorizeMcpAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, long account,
         McpTool tool, McpTicketScopeConfig? scope, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var app = identity.AppId;
-        var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var isDelegated = ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         // browser.observe 在目录中固定 AllowBackgroundRead=false 以防搭便车读取已登录仓, 仅允许有效委托在执行层核验 anonymous 公开仓
         var allowsDelegatedEntry = tool.AllowBackgroundRead || string.Equals(tool.Name, "browser.observe", StringComparison.Ordinal);
         if (supervisor.DevSessions.ContainsKey(app) || tool.Provider is { } provider && supervisor.DevSessions.ContainsKey(provider) ||
@@ -121,7 +121,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="call">一次请求的授权和参数</param>
     /// <param name="ct">超时和取消令牌</param>
     /// <returns>业务处理器返回的白名单 JSON</returns>
-    private Task<string> DispatchMcpAsync(HttpContext ctx, HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct) =>
+    private Task<string> DispatchMcpAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, McpToolCall call, CancellationToken ct) =>
         call.Name switch
         {
             "files.search" or "files.stat" or "files.locate" or "tasks.get" or "tasks.cancel" or "tasks.retry" =>
@@ -150,9 +150,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="call">已核验的只读工具调用上下文</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>源生成序列化的预算摘要 JSON</returns>
-    private async Task<string> McpAiQuotaAsync(HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct)
+    private async Task<string> McpAiQuotaAsync(MistyBerrySdkContextResponse identity, McpToolCall call, CancellationToken ct)
     {
         var summary = await BuildAiBudgetSummaryAsync(identity.AppId, call.Account, ct).ConfigureAwait(false);
-        return JsonSerializer.Serialize(summary, Sdk.HarborSdkAiBudgetSummaryResponse);
+        return JsonSerializer.Serialize(summary, Sdk.MistyBerrySdkAiBudgetSummaryResponse);
     }
 }

@@ -5,7 +5,7 @@ const encoder = new TextEncoder();
 
 describe("HTTP-safe hash and PBKDF2 fallbacks", () => {
   it("matches WebCrypto SHA-256 digest across empty and multi-block inputs", async () => {
-    for (const text of ["", "abc", "harbor-workbench-lan-http-test".repeat(12)]) {
+    for (const text of ["", "abc", "mistyberry-workbench-lan-http-test".repeat(12)]) {
       const data = encoder.encode(text);
       const webHex = Array.from(
         new Uint8Array(await crypto.subtle.digest("SHA-256", data)),

@@ -15,7 +15,7 @@ export const permissionApp: AppManifest = {
   menuId: "identity.role",
   name: "角色权限",
   description: "统一管理后台角色、功能与数据列授权、权限目录中文展示及接口准入策略",
-  icon: "harbor:permission-management",
+  icon: "mistyberry:permission-management",
   version: "1.1.0",
   protocolVersion: 1,
   permissions: ["identity.role/read", "identity.permission/read"],
@@ -48,7 +48,7 @@ export const permissionCatalog: DesktopPermissionCatalog = {
     {
       resource: "identity.person",
       name: "用户管理",
-      targetService: "harbor-identity",
+      targetService: "mistyberry-identity",
       type: "resource",
       lifecycle: "active",
       origin: "registered",
@@ -76,7 +76,7 @@ export const permissionCatalog: DesktopPermissionCatalog = {
     {
       resource: "desktop.package",
       name: "模块管理",
-      targetService: "harbor-packages",
+      targetService: "mistyberry-packages",
       type: "resource",
       lifecycle: "active",
       origin: "registered",

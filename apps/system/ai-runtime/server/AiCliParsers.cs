@@ -14,7 +14,7 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="rawOutput">命令标准输出文本</param>
     /// <returns>配额窗口数组</returns>
-    internal static HarborSdkAiCliQuotaWindow[] ParseAgyUsage(string rawOutput)
+    internal static MistyBerrySdkAiCliQuotaWindow[] ParseAgyUsage(string rawOutput)
     {
         var jsonText = ExtractLastJsonObject(rawOutput);
         if (jsonText is null)
@@ -22,7 +22,7 @@ internal static class AiCliParsers
             return [];
         }
 
-        var quotas = new List<HarborSdkAiCliQuotaWindow>();
+        var quotas = new List<MistyBerrySdkAiCliQuotaWindow>();
         try
         {
             using var doc = JsonDocument.Parse(jsonText);
@@ -49,7 +49,7 @@ internal static class AiCliParsers
                         resetIso = resetDto.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
                     }
 
-                    quotas.Add(new HarborSdkAiCliQuotaWindow($"{groupName} · {bucketName}", remaining, resetIso));
+                    quotas.Add(new MistyBerrySdkAiCliQuotaWindow($"{groupName} · {bucketName}", remaining, resetIso));
                 }
             }
         }
@@ -75,12 +75,12 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="session">session/new 响应结果对象</param>
     /// <returns>模型, 模式列表与默认强度</returns>
-    internal static (HarborSdkAiCliModelOption[] Models, string[] Modes) ParseAcpSession(JsonElement session)
+    internal static (MistyBerrySdkAiCliModelOption[] Models, string[] Modes) ParseAcpSession(JsonElement session)
     {
         var efforts = new List<string>();
         string? defaultEffort = null;
         var modes = new List<string>();
-        var models = new List<HarborSdkAiCliModelOption>();
+        var models = new List<MistyBerrySdkAiCliModelOption>();
         var seenModels = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var opt in session.GetItems("configOptions"))
@@ -133,7 +133,7 @@ internal static class AiCliParsers
 
                 var displayName = choice.GetString("name") ?? modelId;
                 var desc = choice.GetString("description");
-                models.Add(new HarborSdkAiCliModelOption(
+                models.Add(new MistyBerrySdkAiCliModelOption(
                     modelId,
                     displayName,
                     desc,
@@ -157,7 +157,7 @@ internal static class AiCliParsers
 
             var displayName = avail.GetString("name") ?? modelId;
             var desc = avail.GetString("description");
-            models.Add(new HarborSdkAiCliModelOption(
+            models.Add(new MistyBerrySdkAiCliModelOption(
                 modelId,
                 displayName,
                 desc,
@@ -191,9 +191,9 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="page">model/list 响应结果对象</param>
     /// <returns>模型选项列表</returns>
-    internal static List<HarborSdkAiCliModelOption> ParseCodexModels(JsonElement page)
+    internal static List<MistyBerrySdkAiCliModelOption> ParseCodexModels(JsonElement page)
     {
-        var list = new List<HarborSdkAiCliModelOption>();
+        var list = new List<MistyBerrySdkAiCliModelOption>();
         foreach (var item in page.GetItems("data"))
         {
             var hidden = item.GetField("hidden");
@@ -250,7 +250,7 @@ internal static class AiCliParsers
                 }
             }
 
-            list.Add(new HarborSdkAiCliModelOption(
+            list.Add(new MistyBerrySdkAiCliModelOption(
                 id,
                 displayName,
                 desc,
@@ -269,9 +269,9 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="result">rateLimits/read 响应结果</param>
     /// <returns>配额窗口数组</returns>
-    internal static HarborSdkAiCliQuotaWindow[] ParseCodexRateLimits(JsonElement result)
+    internal static MistyBerrySdkAiCliQuotaWindow[] ParseCodexRateLimits(JsonElement result)
     {
-        var quotas = new List<HarborSdkAiCliQuotaWindow>();
+        var quotas = new List<MistyBerrySdkAiCliQuotaWindow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         void CollectBucket(string limitLabel, JsonElement bucket)
@@ -319,7 +319,7 @@ internal static class AiCliParsers
                 }
 
                 var remaining = (int)Math.Clamp(Math.Round(100.0 - usedPercent), 0.0, 100.0);
-                quotas.Add(new HarborSdkAiCliQuotaWindow(label, remaining, resetsAt));
+                quotas.Add(new MistyBerrySdkAiCliQuotaWindow(label, remaining, resetsAt));
             }
         }
 
@@ -372,9 +372,9 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="result">skills/list 响应节点</param>
     /// <returns>命令数组</returns>
-    internal static HarborSdkAiCliCommand[] ParseCodexSkills(JsonElement result)
+    internal static MistyBerrySdkAiCliCommand[] ParseCodexSkills(JsonElement result)
     {
-        var list = new List<HarborSdkAiCliCommand>();
+        var list = new List<MistyBerrySdkAiCliCommand>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in result.GetItems("data"))
         {
@@ -388,7 +388,7 @@ internal static class AiCliParsers
 
                 var desc = skill.GetString("shortDescription") ?? skill.GetString("description") ?? name;
                 var scope = skill.GetString("scope") ?? "user";
-                list.Add(new HarborSdkAiCliCommand(name, desc, null, scope));
+                list.Add(new MistyBerrySdkAiCliCommand(name, desc, null, scope));
             }
         }
 
@@ -400,9 +400,9 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="result">RPC 响应结果节点</param>
     /// <returns>插件扩展条目数组</returns>
-    internal static HarborSdkAiCliExtensionItem[] ParseCodexPlugins(JsonElement result)
+    internal static MistyBerrySdkAiCliExtensionItem[] ParseCodexPlugins(JsonElement result)
     {
-        var items = new List<HarborSdkAiCliExtensionItem>();
+        var items = new List<MistyBerrySdkAiCliExtensionItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         void AppendPlugin(JsonElement plugin)
@@ -414,7 +414,7 @@ internal static class AiCliParsers
             }
 
             var enabled = plugin.GetField("enabled").ValueKind != JsonValueKind.False;
-            items.Add(new HarborSdkAiCliExtensionItem(id, "plugin", enabled, Manageable: true));
+            items.Add(new MistyBerrySdkAiCliExtensionItem(id, "plugin", enabled, Manageable: true));
         }
 
         foreach (var plugin in result.GetItems("plugins"))
@@ -443,9 +443,9 @@ internal static class AiCliParsers
     /// </summary>
     /// <param name="result">RPC 响应结果节点</param>
     /// <returns>钩子条目数组</returns>
-    internal static HarborSdkAiCliExtensionItem[] ParseCodexHooks(JsonElement result)
+    internal static MistyBerrySdkAiCliExtensionItem[] ParseCodexHooks(JsonElement result)
     {
-        var items = new List<HarborSdkAiCliExtensionItem>();
+        var items = new List<MistyBerrySdkAiCliExtensionItem>();
         var order = 0;
         var entries = result.GetItems("hooks").Concat(result.GetItems("data"));
         foreach (var entry in entries)
@@ -460,8 +460,8 @@ internal static class AiCliParsers
             var enabled = entry.GetField("enabled").ValueKind != JsonValueKind.False;
             var trusted = entry.GetString("trustStatus") ?? "unknown";
             var source = entry.GetString("source") ?? "user";
-            var hook = new HarborSdkAiCliHookInfo(eventName, "command", source, trusted, false, order++);
-            items.Add(new HarborSdkAiCliExtensionItem(name, "hook", enabled, Manageable: false, Hook: hook));
+            var hook = new MistyBerrySdkAiCliHookInfo(eventName, "command", source, trusted, false, order++);
+            items.Add(new MistyBerrySdkAiCliExtensionItem(name, "hook", enabled, Manageable: false, Hook: hook));
         }
 
         return items.ToArray();

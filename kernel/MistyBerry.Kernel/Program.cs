@@ -147,7 +147,7 @@ public static class Program
         }
 
         var (scanned, _) = await installer.ScanCatalogPackagesAsync(null, null, ct, force: true).ConfigureAwait(false);
-        var indexJson = JsonSerializer.Serialize(scanned, KernelJsonContext.Default.HarborRepositoryIndexDto);
+        var indexJson = JsonSerializer.Serialize(scanned, KernelJsonContext.Default.MistyBerryRepositoryIndexDto);
         var now = scanned.UpdatedAtMs;
         await db.ExecuteWriteAsync(
             """

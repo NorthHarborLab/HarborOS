@@ -17,12 +17,12 @@ internal sealed partial class RuntimeSession
     /// <param name="ct">请求取消信号</param>
     /// <returns>可用于 SDK 的目录字段</returns>
     private static async Task<JsonObject> DiscoverAsync(JsonObject command,
-        Func<string, string, CancellationToken, Task<HarborSdkAiCliCatalogResponse>> discover, CancellationToken ct)
+        Func<string, string, CancellationToken, Task<MistyBerrySdkAiCliCatalogResponse>> discover, CancellationToken ct)
     {
         var cwd = command["cwd"]!.ToString();
         var captured = command["captured"]!.ToString();
         var catalog = await discover(cwd, captured, ct);
-        return JsonSerializer.SerializeToNode(catalog, HarborAppSdkJsonContext.Default.HarborSdkAiCliCatalogResponse)!.AsObject();
+        return JsonSerializer.SerializeToNode(catalog, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliCatalogResponse)!.AsObject();
     }
 
     /// <summary>
@@ -33,9 +33,9 @@ internal sealed partial class RuntimeSession
     /// <param name="captured">采样时间</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>会话目录</returns>
-    private async Task<HarborSdkAiCliCatalogResponse> DiscoverAcpAsync(string engine, string cwd, string captured, CancellationToken ct)
+    private async Task<MistyBerrySdkAiCliCatalogResponse> DiscoverAcpAsync(string engine, string cwd, string captured, CancellationToken ct)
     {
-        var discoveredCommands = new List<HarborSdkAiCliCommand>();
+        var discoveredCommands = new List<MistyBerrySdkAiCliCommand>();
         var commandsReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         AiCliRpcClient? client = null;
         using var rpc = new AiCliRpcClient(this,
@@ -59,7 +59,7 @@ internal sealed partial class RuntimeSession
                                 {
                                     if (!discoveredCommands.Any(c => c.Name == name))
                                     {
-                                        discoveredCommands.Add(new HarborSdkAiCliCommand(name, cmd.GetString("description") ?? name, cmd.GetField("input").GetString("hint"), "user"));
+                                        discoveredCommands.Add(new MistyBerrySdkAiCliCommand(name, cmd.GetString("description") ?? name, cmd.GetField("input").GetString("hint"), "user"));
                                     }
                                 }
                             }
@@ -107,12 +107,12 @@ internal sealed partial class RuntimeSession
     /// <param name="captured">采样时间</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>会话目录</returns>
-    private async Task<HarborSdkAiCliCatalogResponse> DiscoverCodexAsync(string cwd, string captured, CancellationToken ct)
+    private async Task<MistyBerrySdkAiCliCatalogResponse> DiscoverCodexAsync(string cwd, string captured, CancellationToken ct)
     {
         var warnings = new List<string>();
-        var models = new List<HarborSdkAiCliModelOption>();
-        HarborSdkAiCliCommand[] commands = [];
-        HarborSdkAiCliQuotaWindow[] quotas = [];
+        var models = new List<MistyBerrySdkAiCliModelOption>();
+        MistyBerrySdkAiCliCommand[] commands = [];
+        MistyBerrySdkAiCliQuotaWindow[] quotas = [];
         string? accountType = null;
         var loginRequired = false;
 
@@ -200,7 +200,7 @@ internal sealed partial class RuntimeSession
     /// <returns>配额窗口与订阅状态</returns>
     private async Task<JsonObject> CodexQuotaAsync(CancellationToken ct)
     {
-        HarborSdkAiCliQuotaWindow[] quotas = [];
+        MistyBerrySdkAiCliQuotaWindow[] quotas = [];
         string? accountType = null;
         var loginRequired = false;
         string? warning = null;
@@ -260,11 +260,11 @@ internal sealed partial class RuntimeSession
     /// <param name="loginRequired">是否需要登录</param>
     /// <param name="warning">探测警告</param>
     /// <returns>统一额度快照</returns>
-    private static JsonObject QuotaResult(HarborSdkAiCliQuotaWindow[] quotas, string? accountType, bool loginRequired, string? warning)
+    private static JsonObject QuotaResult(MistyBerrySdkAiCliQuotaWindow[] quotas, string? accountType, bool loginRequired, string? warning)
     {
         return new JsonObject
         {
-            ["quotas"] = JsonSerializer.SerializeToNode(quotas, HarborAppSdkJsonContext.Default.HarborSdkAiCliQuotaWindowArray),
+            ["quotas"] = JsonSerializer.SerializeToNode(quotas, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliQuotaWindowArray),
             ["accountType"] = accountType, ["loginRequired"] = loginRequired, ["warning"] = warning
         };
     }
@@ -290,7 +290,7 @@ internal sealed partial class RuntimeSession
             writer.WriteEndObject();
         }
 
-        HarborSdkAiCliExtensionItem[] items;
+        MistyBerrySdkAiCliExtensionItem[] items;
         if (kind == "plugin")
         {
             try
@@ -306,7 +306,7 @@ internal sealed partial class RuntimeSession
         {
             items = AiCliParsers.ParseCodexHooks(await rpc.RequestAsync("hooks/list", WriteDirectory, ct));
         }
-        return JsonSerializer.SerializeToNode(new HarborSdkAiCliExtensionsResponse("codex", kind, items),
-            HarborAppSdkJsonContext.Default.HarborSdkAiCliExtensionsResponse)!.AsObject();
+        return JsonSerializer.SerializeToNode(new MistyBerrySdkAiCliExtensionsResponse("codex", kind, items),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkAiCliExtensionsResponse)!.AsObject();
     }
 }

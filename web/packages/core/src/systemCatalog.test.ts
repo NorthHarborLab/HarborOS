@@ -24,7 +24,7 @@ interface RawPackageManifest {
 }
 
 const config: DesktopConfig = {
-  environment: "harbor-os",
+  environment: "mistyberry-os",
   catalogUrl: "http://10.99.0.5:81/api/desktop/catalog",
   allowedAppOrigins: ["http://10.99.0.5:82", "http://10.99.0.5:83"],
 };
@@ -66,7 +66,7 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
     permissions: legacyShellCaps.length > 0 ? [legacyShellCaps[0]] : [],
     optionalPermissions: legacyShellCaps.length > 1 ? legacyShellCaps.slice(1) : [],
     navigation: nav("packages", "已安装软件", "Package", 90, 100),
-    ...(isSystem ? (hasBackend ? { hpkgBackend: true } : {}) : { hpkgBackend: hasBackend }),
+    ...(isSystem ? (hasBackend ? { mbpkgBackend: true } : {}) : { mbpkgBackend: hasBackend }),
     ...(manifest.intents?.length ? { intents: manifest.intents } : {}),
     ...(manifest.commands?.length ? { commands: manifest.commands } : {}),
     ...(manifest.services?.length ? { services: manifest.services } : {}),
@@ -75,7 +75,7 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
   if (!isSystem) return base;
 
   const presentation: Record<string, Record<string, unknown>> = {
-    "harbor-store": {
+    "mistyberry-store": {
       category: "system",
       showOnDesktopByDefault: false,
       navigation: {
@@ -196,7 +196,7 @@ function toKernelCatalogItem(manifest: RawPackageManifest, isSystem: boolean) {
 }
 
 describe("seeded system .mbpkg manifests", () => {
-  it("parses every system package in the policy plus harbor-ladder", () => {
+  it("parses every system package in the policy plus mistyberry-ladder", () => {
     const repoRoot = resolve(__dirname, "../../../..");
     const systemRoot = resolve(repoRoot, "apps/system");
     const systemEntries = readdirSync(systemRoot)
@@ -212,7 +212,7 @@ describe("seeded system .mbpkg manifests", () => {
     expect(systemEntries.map((entry) => entry.id).sort()).toEqual(systemIds);
 
     const ladderManifest = JSON.parse(
-      readFileSync(resolve(repoRoot, "apps/harbor-ladder/manifest.json"), "utf8"),
+      readFileSync(resolve(repoRoot, "apps/mistyberry-ladder/manifest.json"), "utf8"),
     ) as RawPackageManifest;
 
     const payload = {
@@ -223,7 +223,7 @@ describe("seeded system .mbpkg manifests", () => {
     };
 
     const parsed = parseCatalog(payload, config, "http://10.99.0.5:81");
-    expect(parsed.map((app) => app.id).sort()).toEqual([...systemIds, "harbor-ladder"].sort());
+    expect(parsed.map((app) => app.id).sort()).toEqual([...systemIds, "mistyberry-ladder"].sort());
 
     const synthesizedPermissions = new Set<string>();
     for (const app of parsed) {
@@ -246,16 +246,16 @@ describe("seeded system .mbpkg manifests", () => {
       "host-backup",
     ]) {
       const app = parsed.find((entry) => entry.id === id);
-      expect(app?.hpkgBackend).toBe(true);
+      expect(app?.mbpkgBackend).toBe(true);
       expect(app?.permissions).toEqual([]);
     }
 
     const ai = parsed.find((entry) => entry.id === "ai-settings");
-    expect(ai?.hpkgBackend).toBe(true);
+    expect(ai?.mbpkgBackend).toBe(true);
     expect(ai?.permissions).toEqual(["ai.settings/read"]);
     expect(ai?.optionalPermissions).toEqual(["ai.settings/edit", "ai.model/read"]);
 
-    const store = parsed.find((entry) => entry.id === "harbor-store");
+    const store = parsed.find((entry) => entry.id === "mistyberry-store");
     expect(store?.navigation?.visible).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
   "environment": "local",
   "loginPage": "graphite-gateway",
   "LoginPages": {
-    "deep-harbor": "/login/deep-harbor",
+    "deep-mistyberry": "/login/deep-mistyberry",
     "graphite-gateway": "/login/graphite-gateway",
     "quiet-console": "/login/quiet-console"
   },

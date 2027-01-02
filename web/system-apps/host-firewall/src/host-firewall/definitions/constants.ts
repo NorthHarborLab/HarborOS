@@ -13,7 +13,7 @@ import type {
 
 export const PAGE_SIZE = 50;
 export const DEFAULT_ROLLBACK_TIMEOUT_SECONDS = 30;
-export const ROLLBACK_TOKEN_STORAGE_KEY = "harbor:host-firewall:pending-rollback:v1";
+export const ROLLBACK_TOKEN_STORAGE_KEY = "mistyberry:host-firewall:pending-rollback:v1";
 
 export interface ChainTabMeta {
   name: PrimaryChainName;
@@ -131,7 +131,7 @@ export const SERVICE_PRESET_OPTIONS: readonly ServicePresetOption[] = [
     hint: "Linux 远程运维登录默认端口",
   },
   {
-    key: "harbor",
+    key: "mistyberry",
     label: "MistyBerry 工作台 (TCP 8080, 8081)",
     protocol: "tcp",
     ports: "8080,8081",

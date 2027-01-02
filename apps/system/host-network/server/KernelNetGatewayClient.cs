@@ -8,7 +8,7 @@ using MistyBerry.AppSdk;
 namespace MistyBerry.Network.Server;
 
 /// <summary>
-/// 经 HARBOR_KERNEL_SDK_SOCKET Unix 域套接字零反射调用微内核 /sdk/v1/host/net/* 受控网关的客户端
+/// 经 MISTYBERRY_KERNEL_SDK_SOCKET Unix 域套接字零反射调用微内核 /sdk/v1/host/net/* 受控网关的客户端
 /// </summary>
 internal sealed class KernelNetGatewayClient : IDisposable
 {
@@ -26,7 +26,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// 根据应用运行时环境初始化内核网络受控网关客户端
     /// </summary>
     /// <param name="runtime">当前软件包运行时环境元数据</param>
-    public KernelNetGatewayClient(HarborAppRuntime runtime)
+    public KernelNetGatewayClient(MistyBerryAppRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         _isKernelHosted = runtime.IsKernelHosted;
@@ -35,10 +35,10 @@ internal sealed class KernelNetGatewayClient : IDisposable
             return;
         }
 
-        var socketPath = Environment.GetEnvironmentVariable(HarborAppHost.EnvKernelSdkSocket)
-            ?? throw new InvalidOperationException($"托管模式下缺少环境变量 {HarborAppHost.EnvKernelSdkSocket}");
-        var instanceToken = Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken)
-            ?? throw new InvalidOperationException($"托管模式下缺少环境变量 {HarborAppHost.EnvInstanceToken}");
+        var socketPath = Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvKernelSdkSocket)
+            ?? throw new InvalidOperationException($"托管模式下缺少环境变量 {MistyBerryAppHost.EnvKernelSdkSocket}");
+        var instanceToken = Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvInstanceToken)
+            ?? throw new InvalidOperationException($"托管模式下缺少环境变量 {MistyBerryAppHost.EnvInstanceToken}");
 
         var fullSocketPath = Path.GetFullPath(socketPath);
         var handler = new SocketsHttpHandler
@@ -62,7 +62,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
 
         _http = new HttpClient(handler)
         {
-            BaseAddress = new Uri("http://harbor-kernel-sdk.local"),
+            BaseAddress = new Uri("http://mistyberry-kernel-sdk.local"),
             Timeout = TimeSpan.FromSeconds(45),
         };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", instanceToken);
@@ -76,12 +76,12 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <summary>
     /// 调用 GET /sdk/v1/host/net/snapshot 获取宿主机实时网卡, 路由与回滚状态快照
     /// </summary>
-    /// <param name="caller">可选在途调用方身份, 用于透传 X-Harbor-Trace-Id</param>
+    /// <param name="caller">可选在途调用方身份, 用于透传 X-MistyBerry-Trace-Id</param>
     /// <param name="english">是否请求英文错误消息</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>宿主机网络快照与连接可用标记</returns>
     public async Task<(KernelHostNetSnapshot Snapshot, bool Connected)> GetSnapshotAsync(
-        HarborCallerIdentity? caller,
+        MistyBerryCallerIdentity? caller,
         bool english,
         CancellationToken ct)
     {
@@ -113,7 +113,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>X25519 密钥对与预共享密钥</returns>
     public async Task<KernelWireGuardKeyPair> KeygenAsync(
         string? privateKey,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -155,7 +155,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>应用后的最新快照与待确认回滚令牌</returns>
     public async Task<KernelHostNetApplyResult> ApplyNicAsync(
         KernelHostNetNicApplyRequest request,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -185,7 +185,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>确认后的最新快照</returns>
     public async Task<KernelHostNetApplyResult> ConfirmRollbackAsync(
         RollbackTokenInput payload,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -215,7 +215,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>回滚完成后的最新快照</returns>
     public async Task<KernelHostNetApplyResult> RevertRollbackAsync(
         RollbackTokenInput payload,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -245,7 +245,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>同步后的最新宿主机网络快照</returns>
     public async Task<KernelHostNetApplyResult> ApplyWireGuardAsync(
         KernelWireGuardApplyRequest request,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -275,7 +275,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>清理后的最新宿主机网络快照</returns>
     public async Task<KernelHostNetApplyResult> DownWireGuardAsync(
         string interfaceName,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -305,7 +305,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     /// <returns>诊断结果与延迟</returns>
     public async Task<NetworkDiagnoseResponse> DiagnoseAsync(
         KernelHostNetDiagnoseRequest request,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -359,7 +359,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
     }
 
     /// <summary>
-    /// 发送带在途 X-Harbor-Trace-Id 与语言头的零反射 JSON 请求并解析响应
+    /// 发送带在途 X-MistyBerry-Trace-Id 与语言头的零反射 JSON 请求并解析响应
     /// </summary>
     /// <typeparam name="TPayload">请求体契约类型</typeparam>
     /// <typeparam name="TResponse">响应体契约类型</typeparam>
@@ -378,14 +378,14 @@ internal sealed class KernelNetGatewayClient : IDisposable
         TPayload? payload,
         JsonTypeInfo<TPayload>? requestTypeInfo,
         JsonTypeInfo<TResponse> responseTypeInfo,
-        HarborCallerIdentity? caller,
+        MistyBerryCallerIdentity? caller,
         bool english,
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(method, path);
         if (caller is not null && !string.IsNullOrWhiteSpace(caller.TraceId))
         {
-            req.Headers.TryAddWithoutValidation(HarborAppHost.HeaderTraceId, caller.TraceId);
+            req.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderTraceId, caller.TraceId);
         }
 
         req.Headers.AcceptLanguage.ParseAdd(english ? "en-US" : "zh-CN");
@@ -428,7 +428,7 @@ internal sealed class KernelNetGatewayClient : IDisposable
             var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(body))
             {
-                var err = JsonSerializer.Deserialize(body, HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                var err = JsonSerializer.Deserialize(body, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                 if (err is not null && !string.IsNullOrWhiteSpace(err.Code))
                 {
                     var text = !string.IsNullOrWhiteSpace(err.Message)

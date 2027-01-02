@@ -56,7 +56,7 @@ import {
 } from "lucide-vue-next";
 import { computed, shallowRef, watch } from "vue";
 import type { Component } from "vue";
-import { harborIconComponents, resolveHarborIconId } from "./appIcons";
+import { mistyberryIconComponents, resolveMistyBerryIconId } from "./appIcons";
 import { resolveMenuIcon } from "./menuIcons";
 const props = defineProps<{
   name: string;
@@ -73,11 +73,11 @@ watch(
   },
 );
 const useImage = computed(() => Boolean(props.src && !imageFailed.value));
-const harborIconId = computed(() =>
-  useImage.value ? undefined : resolveHarborIconId(props.name, props.appId),
+const mistyberryIconId = computed(() =>
+  useImage.value ? undefined : resolveMistyBerryIconId(props.name, props.appId),
 );
-const harborComponent = computed(() =>
-  harborIconId.value ? harborIconComponents[harborIconId.value] : undefined,
+const mistyberryComponent = computed(() =>
+  mistyberryIconId.value ? mistyberryIconComponents[mistyberryIconId.value] : undefined,
 );
 const icons = {
   Activity,
@@ -141,7 +141,7 @@ watch(
   async ([name, appId, isImg]) => {
     const expected = ++request;
     loaded.value = undefined;
-    if (isImg || resolveHarborIconId(name, appId) || icons[name as keyof typeof icons]) return;
+    if (isImg || resolveMistyBerryIconId(name, appId) || icons[name as keyof typeof icons]) return;
     try {
       const icon = await resolveMenuIcon(name);
       if (request === expected) loaded.value = icon;
@@ -159,15 +159,15 @@ const component = computed(() => icons[props.name as keyof typeof icons] ?? load
     :src="src"
     :width="size ?? 22"
     :height="size ?? 22"
-    class="harbor-app-icon harbor-app-icon--img"
+    class="mistyberry-app-icon mistyberry-app-icon--img"
     alt=""
     aria-hidden="true"
     draggable="false"
     @error="imageFailed = true"
   />
   <component
-    :is="harborComponent"
-    v-else-if="harborComponent"
+    :is="mistyberryComponent"
+    v-else-if="mistyberryComponent"
     :size="size ?? 22"
     :frameless="frameless"
   />

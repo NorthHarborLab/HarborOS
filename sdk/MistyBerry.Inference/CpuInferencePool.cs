@@ -154,7 +154,7 @@ public sealed class CpuInferencePool : IDisposable
         limit = maxProcesses;
         memory = memoryMiB;
         hardTreeLimitMiB = ResolveHardTreeLimitMiB(hardTreeMemoryLimitMiB);
-        quotaMode = Environment.GetEnvironmentVariable("HARBOR_RESOURCE_QUOTA_MODE") ?? "none";
+        quotaMode = Environment.GetEnvironmentVariable("MISTYBERRY_RESOURCE_QUOTA_MODE") ?? "none";
         treeSampler = treeSamplerOverride ?? (() => ProcessTreeResourceMonitor.SampleProcessTree(Environment.ProcessId));
         timer = new Timer(_ => Trim(), null, 5000, 5000);
     }
@@ -171,7 +171,7 @@ public sealed class CpuInferencePool : IDisposable
             return explicitLimit.Value;
         }
 
-        var env = Environment.GetEnvironmentVariable("HARBOR_MAX_MEMORY_MB");
+        var env = Environment.GetEnvironmentVariable("MISTYBERRY_MAX_MEMORY_MB");
         if (int.TryParse(env, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed >= 64)
         {
             return parsed;

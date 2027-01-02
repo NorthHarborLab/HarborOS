@@ -15,7 +15,7 @@ public sealed class TelegramBindingTests : IAsyncDisposable
     /// <summary>
     /// 隔离测试数据目录
     /// </summary>
-    private readonly string directory = Directory.CreateTempSubdirectory("harbor-tg-tests-").FullName;
+    private readonly string directory = Directory.CreateTempSubdirectory("mistyberry-tg-tests-").FullName;
 
     /// <summary>
     /// 测试内核应用实例
@@ -47,7 +47,7 @@ public sealed class TelegramBindingTests : IAsyncDisposable
     {
         Assert.True(TelegramNotificationService.MatchesCode("HB-ABCDEFGH23", "HB-ABCDEFGH23"));
         Assert.True(TelegramNotificationService.MatchesCode("/start HB-ABCDEFGH23", "HB-ABCDEFGH23"));
-        Assert.True(TelegramNotificationService.MatchesCode("/start@harbor_bot HB-ABCDEFGH23", "HB-ABCDEFGH23"));
+        Assert.True(TelegramNotificationService.MatchesCode("/start@mistyberry_bot HB-ABCDEFGH23", "HB-ABCDEFGH23"));
         Assert.False(TelegramNotificationService.MatchesCode("/start HB-WRONG00000", "HB-ABCDEFGH23"));
         Assert.False(TelegramNotificationService.MatchesCode("hello HB-ABCDEFGH23", "HB-ABCDEFGH23"));
     }

@@ -106,7 +106,7 @@ public sealed class SystemPackageSeeder
         string? systemPackagesDirectory,
         string appId,
         out string? filePath,
-        out HarborPackageManifest? manifest)
+        out MistyBerryPackageManifest? manifest)
     {
         filePath = null;
         manifest = null;
@@ -118,7 +118,7 @@ public sealed class SystemPackageSeeder
         }
 
         string? bestPath = null;
-        HarborPackageManifest? bestManifest = null;
+        MistyBerryPackageManifest? bestManifest = null;
         IEnumerable<string> paths = Directory.EnumerateFiles(systemPackagesDirectory, "*.mbpkg").Order(StringComparer.Ordinal);
         var manual = Path.Combine(systemPackagesDirectory, "manual");
         var baseline = Path.Combine(manual, "ai-runtime.mbpkg");
@@ -183,7 +183,7 @@ public sealed class SystemPackageSeeder
             cancellationToken: ct).ConfigureAwait(false))
             .ToDictionary(static x => x.KeyId, static x => x.Pem, StringComparer.Ordinal);
 
-        var candidates = new Dictionary<string, (string Path, HarborPackageManifest Manifest)>(StringComparer.Ordinal);
+        var candidates = new Dictionary<string, (string Path, MistyBerryPackageManifest Manifest)>(StringComparer.Ordinal);
         var rejected = new List<string>();
 
         foreach (var path in Directory.EnumerateFiles(root, "*.mbpkg").Order(StringComparer.Ordinal))

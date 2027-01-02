@@ -1,5 +1,5 @@
 import {
-  isHarborBackendError,
+  isMistyBerryBackendError,
   type AppFeedbackController,
   type AppLoadingController,
   type DesktopNotificationsAdmin,
@@ -15,7 +15,7 @@ export interface PaneProps {
 }
 
 function resolveStatus(error: unknown): unknown {
-  if (isHarborBackendError(error)) return error.status;
+  if (isMistyBerryBackendError(error)) return error.status;
   if (error && typeof error === "object" && "status" in error) {
     return (error as { status?: unknown }).status;
   }

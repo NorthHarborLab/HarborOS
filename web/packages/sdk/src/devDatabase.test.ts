@@ -37,7 +37,7 @@ describe("devDatabase iframe protocol", () => {
       engine: "postgres",
       host: "127.0.0.1",
       port: 5432,
-      database: "harbor",
+      database: "mistyberry",
       username: "postgres",
       passwordSecretReference: "secrets/db/pg",
       sslMode: "prefer",
@@ -70,8 +70,8 @@ describe("devDatabase iframe protocol", () => {
     await client.testConnection("188000000000000101");
     expect(capability.testConnection).toHaveBeenCalledWith("188000000000000101");
 
-    await client.inspectSqlite("/var/lib/harbor/identity.db");
-    expect(capability.inspectSqlite).toHaveBeenCalledWith("/var/lib/harbor/identity.db");
+    await client.inspectSqlite("/var/lib/mistyberry/identity.db");
+    expect(capability.inspectSqlite).toHaveBeenCalledWith("/var/lib/mistyberry/identity.db");
 
     await client.listObjects({ connectionId: "188000000000000101", schema: "public" });
     expect(capability.listObjects).toHaveBeenCalledWith({

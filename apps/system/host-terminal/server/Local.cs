@@ -17,7 +17,7 @@ internal sealed class Local
     /// </summary>
     /// <param name="caller">桌面身份</param>
     /// <param name="directory">私有目录</param>
-    internal Local(HarborCallerIdentity caller, string directory)
+    internal Local(MistyBerryCallerIdentity caller, string directory)
     {
         Root = caller.LinuxUid is > 0 && caller.LinuxUid == LinuxPty.geteuid()
             ? Home(caller, directory) : Workspace(caller, directory);
@@ -29,7 +29,7 @@ internal sealed class Local
     /// <param name="caller">桌面身份</param>
     /// <param name="directory">私有目录</param>
     /// <returns>工作区路径</returns>
-    private static string Workspace(HarborCallerIdentity caller, string directory) =>
+    private static string Workspace(MistyBerryCallerIdentity caller, string directory) =>
         Directory.CreateDirectory(Path.GetFullPath(Path.Join(directory, "workspace", caller.AccountId.ToString())),
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
 
@@ -39,7 +39,7 @@ internal sealed class Local
     /// <param name="caller">桌面身份</param>
     /// <param name="directory">私有目录</param>
     /// <returns>家目录</returns>
-    internal static string Home(HarborCallerIdentity caller, string directory)
+    internal static string Home(MistyBerryCallerIdentity caller, string directory)
     {
         if (caller.LinuxUid is > 0 && File.Exists("/etc/passwd"))
         {

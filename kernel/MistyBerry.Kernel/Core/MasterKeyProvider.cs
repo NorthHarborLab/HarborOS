@@ -76,7 +76,7 @@ internal sealed class MasterKeyProvider
     /// </summary>
     /// <param name="directory">系统数据库目录</param>
     /// <param name="hostBridge">可选的宿主机特权守护桥接客户端</param>
-    internal MasterKeyProvider(string directory, IHarborHostBridge? hostBridge = null)
+    internal MasterKeyProvider(string directory, IMistyBerryHostBridge? hostBridge = null)
     {
         _directory = directory;
         var (key, source, tpmSealed) = LoadMasterKey(directory, hostBridge);
@@ -89,11 +89,11 @@ internal sealed class MasterKeyProvider
                 throw new CryptographicException("主密钥必须为 32 字节");
             }
 
-            Vault = AesGcmEnvelope.DeriveSubkey(key, "harbor.secret-vault.v1");
-            Storage = AesGcmEnvelope.DeriveSubkey(key, "harbor.desktop-storage.v1");
-            Totp = AesGcmEnvelope.DeriveSubkey(key, "harbor.totp-secret.v1");
-            Tickets = AesGcmEnvelope.DeriveSubkey(key, "harbor.tickets.v1");
-            Backup = AesGcmEnvelope.DeriveSubkey(key, "harbor.system-backup.v1");
+            Vault = AesGcmEnvelope.DeriveSubkey(key, "mistyberry.secret-vault.v1");
+            Storage = AesGcmEnvelope.DeriveSubkey(key, "mistyberry.desktop-storage.v1");
+            Totp = AesGcmEnvelope.DeriveSubkey(key, "mistyberry.totp-secret.v1");
+            Tickets = AesGcmEnvelope.DeriveSubkey(key, "mistyberry.tickets.v1");
+            Backup = AesGcmEnvelope.DeriveSubkey(key, "mistyberry.system-backup.v1");
         }
         finally
         {
@@ -107,7 +107,7 @@ internal sealed class MasterKeyProvider
     /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
     /// <param name="ct">异步取消信号</param>
     /// <returns>成功写入 TPM 密封块时返回 true, 不可用时优雅返回 false</returns>
-    internal async Task<bool> TrySealToTpmAsync(IHarborHostBridge hostBridge, CancellationToken ct = default)
+    internal async Task<bool> TrySealToTpmAsync(IMistyBerryHostBridge hostBridge, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(hostBridge);
         if (!hostBridge.IsSocketPresent)
@@ -145,9 +145,9 @@ internal sealed class MasterKeyProvider
     /// <returns>主密钥字节, 来源标签与 TPM 解封标记</returns>
     private static (byte[] Key, string Source, bool IsTpmSealed) LoadMasterKey(
         string directory,
-        IHarborHostBridge? hostBridge)
+        IMistyBerryHostBridge? hostBridge)
     {
-        var value = Environment.GetEnvironmentVariable("HARBOR_MASTER_KEY");
+        var value = Environment.GetEnvironmentVariable("MISTYBERRY_MASTER_KEY");
         if (!string.IsNullOrEmpty(value))
         {
             var envKey = value.Length == 64 ? Convert.FromHexString(value) : Base64UrlCodec.Decode(value);
@@ -198,7 +198,7 @@ internal sealed class MasterKeyProvider
     /// <param name="hostBridge">宿主机桥接客户端</param>
     /// <param name="sealedPath">TPM 密封块文件路径</param>
     /// <returns>解封出的主密钥字节或空值</returns>
-    private static byte[]? TryUnsealFromTpmSync(IHarborHostBridge hostBridge, string sealedPath)
+    private static byte[]? TryUnsealFromTpmSync(IMistyBerryHostBridge hostBridge, string sealedPath)
     {
         try
         {
@@ -219,7 +219,7 @@ internal sealed class MasterKeyProvider
     /// <param name="key">待密封的 32 字节主密钥</param>
     /// <param name="sealedPath">TPM 密封块输出路径</param>
     /// <returns>成功时返回 true, 不可用或失败时返回 false</returns>
-    private static bool TrySealBytesToTpmSync(IHarborHostBridge hostBridge, byte[] key, string sealedPath)
+    private static bool TrySealBytesToTpmSync(IMistyBerryHostBridge hostBridge, byte[] key, string sealedPath)
     {
         try
         {
@@ -241,7 +241,7 @@ internal sealed class MasterKeyProvider
     /// <param name="ct">异步取消信号</param>
     /// <returns>解封后的 32 字节主密钥或空值</returns>
     private static async Task<byte[]?> TryUnsealFromTpmAsync(
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         string sealedPath,
         CancellationToken ct)
     {
@@ -295,7 +295,7 @@ internal sealed class MasterKeyProvider
     /// <param name="ct">异步取消信号</param>
     /// <returns>成功密封并持久化时返回 true</returns>
     private static async Task<bool> TrySealBytesToTpmAsync(
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         byte[] key,
         string sealedPath,
         CancellationToken ct)

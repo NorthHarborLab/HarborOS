@@ -648,7 +648,7 @@ onMounted(() => {
       :loading="storeLoading.visible.value"
       :loading-text="t('loadingStore')"
       :content-padding="false"
-      persistence-key="harbor-store.sidebar"
+      persistence-key="mistyberry-store.sidebar"
     >
       <template #toolbar>
         <div class="store-stage">
@@ -1411,7 +1411,7 @@ onMounted(() => {
             :placeholder="
               sourceDraft.kind === 'http'
                 ? 'https://repo.example.org/index.json'
-                : '/srv/harbor/packages'
+                : '/srv/mistyberry/packages'
             "
             maxlength="2048"
             spellcheck="false"

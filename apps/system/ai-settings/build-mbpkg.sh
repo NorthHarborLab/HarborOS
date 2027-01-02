@@ -9,8 +9,8 @@ fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stage="$root/stage"
-if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
-  stage="$HARBOR_STAGE_PARENT/$(basename "$root")"
+if [[ -n "${MISTYBERRY_STAGE_PARENT:-}" ]]; then
+  stage="$MISTYBERRY_STAGE_PARENT/$(basename "$root")"
   mkdir "$stage"
 fi
 
@@ -26,6 +26,6 @@ if [[ "$stage" == "$root/stage" ]]; then
   rm -rf -- "$stage"
 fi
 mkdir -p "$stage/server/linux-x64"
-install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-ai-settings" "$stage/server/linux-x64/"
+install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/mistyberry-ai-settings" "$stage/server/linux-x64/"
 cp -R "$root/web/dist" "$stage/web"
 cp "$root/manifest.json" "$stage/manifest.json"

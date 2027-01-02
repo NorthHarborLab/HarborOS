@@ -15,7 +15,7 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
     /// <summary>
     /// 隔离测试数据目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-m2c-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-m2c-").FullName;
 
     /// <summary>
     /// 内嵌宿主机特权守护服务
@@ -121,7 +121,7 @@ public sealed class M2CHostToolsTests : IAsyncDisposable
         await _hostAgent.StartAsync();
 
         _app = await KernelApplication.BuildInitializedAsync(
-            ["--Harbor:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
+            ["--MistyBerry:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
             opts =>
             {
                 opts.DataDirectory = _tempDir;

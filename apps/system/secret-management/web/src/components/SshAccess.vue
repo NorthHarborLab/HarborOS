@@ -46,7 +46,7 @@ const selected = computed(() => keys.value.find((row) => row.path === form.value
 const double = computed(
   () =>
     form.value.environment === "prod" ||
-    ["root", "sshd", "daemon", "postgres", "harbor"].includes(form.value.principal),
+    ["root", "sshd", "daemon", "postgres", "mistyberry"].includes(form.value.principal),
 );
 
 function sshColumns(): NonNullable<VxeTableGridOptions<DesktopSshCertificate>["columns"]> {
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
             {{ t("ssh.bindingPrompt") }} <strong>{{ pending.bindingCode }}</strong>
           </p>
           <code>
-            harbor-auth approve --challenge {{ pending.challengeId }} --code
+            mistyberry-auth approve --challenge {{ pending.challengeId }} --code
             {{ pending.bindingCode }}
           </code>
           <p class="form-help">

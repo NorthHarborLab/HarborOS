@@ -191,7 +191,7 @@ public static class AppScaffolder
 
         File.WriteAllBytes(
             Path.Combine(root, MbpkgArchiveBuilder.ManifestEntryPath),
-            JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+            JsonSerializer.SerializeToUtf8Bytes(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
 
         var sqliteProjectItems = withSqlite && sqliteSdk is not null
             ? $"\n    <PackageReference Include=\"MistyBerry.Sqlite\" Version=\"{sqliteSdk.Version}\" />\n    <EmbeddedResource Include=\"Migrations/*.sql\" />"
@@ -394,12 +394,12 @@ public static class AppScaffolder
     }
 
     /// <summary>
-    /// 从显式环境变量 HARBOR_SDK_DIR 或工具与工作目录上级路径定位 .artifacts/sdk 目录
+    /// 从显式环境变量 MISTYBERRY_SDK_DIR 或工具与工作目录上级路径定位 .artifacts/sdk 目录
     /// </summary>
     /// <returns>已导出的 SDK 制品根目录绝对路径</returns>
     private static string FindSdk()
     {
-        var configured = Environment.GetEnvironmentVariable("HARBOR_SDK_DIR");
+        var configured = Environment.GetEnvironmentVariable("MISTYBERRY_SDK_DIR");
         if (!string.IsNullOrWhiteSpace(configured))
         {
             return Path.GetFullPath(configured);
@@ -417,7 +417,7 @@ public static class AppScaffolder
             }
         }
 
-        throw new DirectoryNotFoundException("Set HARBOR_SDK_DIR to the exported .artifacts/sdk directory");
+        throw new DirectoryNotFoundException("Set MISTYBERRY_SDK_DIR to the exported .artifacts/sdk directory");
     }
 
     /// <summary>
@@ -429,7 +429,7 @@ public static class AppScaffolder
     /// <param name="headless">是否无界面后台服务</param>
     /// <param name="frontendOnly">是否无后端纯前端应用</param>
     /// <returns>通过契约校验的软件包清单实例</returns>
-    private static HarborPackageManifest CreateManifest(
+    private static MistyBerryPackageManifest CreateManifest(
         string id,
         string name,
         bool daemon,
@@ -438,7 +438,7 @@ public static class AppScaffolder
     {
         if (headless)
         {
-            return new HarborPackageManifest(
+            return new MistyBerryPackageManifest(
                 1,
                 id,
                 name,
@@ -449,8 +449,8 @@ public static class AppScaffolder
                 null!,
                 null!,
                 [],
-                Backend: new HarborAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand", Headless: true),
-                Locales: new Dictionary<string, HarborPackageLocalizedText>
+                Backend: new MistyBerryAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand", Headless: true),
+                Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                 {
                     ["zh-CN"] = new(name, "后台服务"),
                     ["en-US"] = new(name, "Background service"),
@@ -459,7 +459,7 @@ public static class AppScaffolder
 
         if (frontendOnly)
         {
-            return new HarborPackageManifest(
+            return new MistyBerryPackageManifest(
                 1,
                 id,
                 name,
@@ -467,23 +467,23 @@ public static class AppScaffolder
                 "1.0.0",
                 "lucide:layout-grid",
                 "index.html",
-                new HarborWindowSize(800, 520),
-                new HarborWindowSize(320, 240),
+                new MistyBerryWindowSize(800, 520),
+                new MistyBerryWindowSize(320, 240),
                 [],
                 Backend: null,
-                Locales: new Dictionary<string, HarborPackageLocalizedText>
+                Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                 {
                     ["zh-CN"] = new(name, "纯前端桌面工具与文件路径查看器"),
                     ["en-US"] = new(name, "Pure frontend desktop utility and opened file viewer"),
                 },
                 Widgets:
                 [
-                    new HarborWidgetDefinition(
+                    new MistyBerryWidgetDefinition(
                         "status",
                         "快捷视图",
                         "lucide:layout-grid",
-                        new HarborWidgetSize(2, 1),
-                        Locales: new Dictionary<string, HarborPackageLocalizedText>
+                        new MistyBerryWidgetSize(2, 1),
+                        Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                         {
                             ["zh-CN"] = new("快捷视图", "显示前端小组件摘要"),
                             ["en-US"] = new("Quick View", "Show frontend widget summary"),
@@ -491,12 +491,12 @@ public static class AppScaffolder
                 ],
                 FileHandlers:
                 [
-                    new HarborFileHandlerDefinition(
+                    new MistyBerryFileHandlerDefinition(
                         "show-path",
                         "查看路径",
                         "lucide:file-text",
                         [".txt", ".md"],
-                        Locales: new Dictionary<string, HarborPackageLocalizedText>
+                        Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                         {
                             ["zh-CN"] = new("查看路径", "在窗口中显示所选文件路径"),
                             ["en-US"] = new("Show path", "Display the opened file path in window"),
@@ -504,7 +504,7 @@ public static class AppScaffolder
                 ]);
         }
 
-        return new HarborPackageManifest(
+        return new MistyBerryPackageManifest(
             1,
             id,
             name,
@@ -512,23 +512,23 @@ public static class AppScaffolder
             "1.0.0",
             "lucide:blocks",
             "index.html",
-            new HarborWindowSize(800, 520),
-            new HarborWindowSize(320, 240),
+            new MistyBerryWindowSize(800, 520),
+            new MistyBerryWindowSize(320, 240),
             [],
-            Backend: new HarborAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand"),
-            Locales: new Dictionary<string, HarborPackageLocalizedText>
+            Backend: new MistyBerryAppBackendSpec($"{id}-server", Lifecycle: daemon ? "daemon" : "on-demand"),
+            Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
             {
                 ["zh-CN"] = new(name, "查看后端状态和打开的文件路径"),
                 ["en-US"] = new(name, "Check backend status and view the opened file path"),
             },
             Widgets:
             [
-                new HarborWidgetDefinition(
+                new MistyBerryWidgetDefinition(
                     "status",
                     "运行状态",
                     "lucide:activity",
-                    new HarborWidgetSize(2, 1),
-                    Locales: new Dictionary<string, HarborPackageLocalizedText>
+                    new MistyBerryWidgetSize(2, 1),
+                    Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                     {
                         ["zh-CN"] = new("运行状态", "显示后端状态"),
                         ["en-US"] = new("Status", "Show backend status"),
@@ -536,12 +536,12 @@ public static class AppScaffolder
             ],
             FileHandlers:
             [
-                new HarborFileHandlerDefinition(
+                new MistyBerryFileHandlerDefinition(
                     "show-path",
                     "查看路径",
                     "lucide:file-text",
                     [".txt", ".md"],
-                    Locales: new Dictionary<string, HarborPackageLocalizedText>
+                    Locales: new Dictionary<string, MistyBerryPackageLocalizedText>
                     {
                         ["zh-CN"] = new("查看路径", "显示文件路径"),
                         ["en-US"] = new("Show path", "Display the file path"),

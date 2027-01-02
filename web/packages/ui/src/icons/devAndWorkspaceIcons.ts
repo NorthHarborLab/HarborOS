@@ -1,10 +1,10 @@
 import { h } from "vue";
-import type { HarborIconDefinition } from "./harborIconFactory";
+import type { MistyBerryIconDefinition } from "./mistyberryIconFactory";
 
-export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
+export const devAndWorkspaceIconDefinitions: readonly MistyBerryIconDefinition[] = [
   // 1. MistyBerry Code (code-studio)
   {
-    id: "harbor:code-studio",
+    id: "mistyberry:code-studio",
     appId: "code-studio",
     label: "MistyBerry Code",
     menuKey: "dev.editor",
@@ -27,7 +27,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 2. MistyBerry Agent (dev-workbench)
   {
-    id: "harbor:dev-workbench",
+    id: "mistyberry:dev-workbench",
     appId: "dev-workbench",
     label: "MistyBerry Agent",
     menuKey: "dev.project",
@@ -50,7 +50,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 3. MistyBerry DB (db-studio)
   {
-    id: "harbor:db-studio",
+    id: "mistyberry:db-studio",
     appId: "db-studio",
     label: "MistyBerry DB",
     menuKey: "dev.database",
@@ -78,7 +78,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 4. MistyBerry ApiMan (api-client)
   {
-    id: "harbor:api-client",
+    id: "mistyberry:api-client",
     appId: "api-client",
     label: "MistyBerry ApiMan",
     menuKey: "dev.api",
@@ -110,7 +110,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 5. MistyBerry File (local-files)
   {
-    id: "harbor:local-files",
+    id: "mistyberry:local-files",
     appId: "local-files",
     label: "MistyBerry File",
     menuKey: "storage.local-file",
@@ -127,7 +127,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 6. 任务管理 (task-management)
   {
-    id: "harbor:task-management",
+    id: "mistyberry:task-management",
     appId: "task-management",
     label: "任务管理",
     menuKey: "task.schedule",
@@ -151,10 +151,10 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 7. MistyBerry Chat (harbor-chat)
+  // 7. MistyBerry Chat (mistyberry-chat)
   {
-    id: "harbor:harbor-chat",
-    appId: "harbor-chat",
+    id: "mistyberry:mistyberry-chat",
+    appId: "mistyberry-chat",
     label: "MistyBerry Chat",
     palette: ["#3B82F6", "#3B82F6"],
     renderArtwork: () => [
@@ -174,7 +174,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 24. 密钥管理 (secret-management)
   {
-    id: "harbor:secret-management",
+    id: "mistyberry:secret-management",
     appId: "secret-management",
     label: "密钥管理",
     menuKey: "secret.vault",
@@ -207,7 +207,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 25. 系统审计 (system-audit)
   {
-    id: "harbor:system-audit",
+    id: "mistyberry:system-audit",
     appId: "system-audit",
     label: "系统审计",
     menuKey: "audit.system",
@@ -248,7 +248,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 26. AI 配置 (ai-settings)
   {
-    id: "harbor:ai-settings",
+    id: "mistyberry:ai-settings",
     appId: "ai-settings",
     label: "AI 配置",
     menuKey: "ai.settings",
@@ -274,7 +274,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 27. 调用与用量 (ai-invocations)
   {
-    id: "harbor:ai-invocations",
+    id: "mistyberry:ai-invocations",
     appId: "ai-invocations",
     label: "调用与用量",
     menuKey: "ai.invocation",
@@ -302,7 +302,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 28. 模型调试 (ai-playground)
   {
-    id: "harbor:ai-playground",
+    id: "mistyberry:ai-playground",
     appId: "ai-playground",
     label: "模型调试",
     menuKey: "ai.model",
@@ -334,7 +334,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 29. 用户管理 (user-management)
   {
-    id: "harbor:user-management",
+    id: "mistyberry:user-management",
     appId: "user-management",
     label: "用户管理",
     menuKey: "identity.person",
@@ -362,7 +362,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 30. 角色权限 (permission-management)
   {
-    id: "harbor:permission-management",
+    id: "mistyberry:permission-management",
     appId: "permission-management",
     label: "角色权限",
     menuKey: "identity.role",
@@ -380,7 +380,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 31. 通知渠道 (notification-channels)
   {
-    id: "harbor:notification-channels",
+    id: "mistyberry:notification-channels",
     appId: "notification-channels",
     label: "通知渠道",
     menuKey: "notification.channel",
@@ -417,7 +417,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 32. 对象存储 (object-storage)
   {
-    id: "harbor:object-storage",
+    id: "mistyberry:object-storage",
     appId: "object-storage",
     label: "对象存储",
     menuKey: "storage.bucket",
@@ -440,10 +440,10 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 33. MistyBerry Browser (harbor-browser)
+  // 33. MistyBerry Browser (mistyberry-browser)
   {
-    id: "harbor:harbor-browser",
-    appId: "harbor-browser",
+    id: "mistyberry:mistyberry-browser",
+    appId: "mistyberry-browser",
     label: "MistyBerry Browser",
     palette: ["#0E7490", "#0E7490"],
     renderArtwork: () => [
@@ -472,7 +472,7 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 34. 通知中心 (notification-center)
   {
-    id: "harbor:notification-center",
+    id: "mistyberry:notification-center",
     appId: "notification-center",
     label: "通知中心",
     menuKey: "notification.inbox",
@@ -496,10 +496,10 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 35. MistyBerry DevKit (harbor-devkit)
+  // 35. MistyBerry DevKit (mistyberry-devkit)
   {
-    id: "harbor:harbor-devkit",
-    appId: "harbor-devkit",
+    id: "mistyberry:mistyberry-devkit",
+    appId: "mistyberry-devkit",
     label: "MistyBerry DevKit",
     palette: ["#4338CA", "#4338CA"],
     renderArtwork: () => [

@@ -87,21 +87,21 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">已认证的套接字请求</param>
     /// <param name="identity">已启动的软件实例</param>
     /// <returns>只包含候选编号和调用回执的结果</returns>
-    private async Task<IResult> CandidatesAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> CandidatesAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var app = identity.AppId;
         var account = supervisor.ResolveAttributionAccountId(app, ctx.Request.Headers);
         var task = supervisor.BillingTask(app, ctx.Request.Headers);
-        if (account <= 0 || task is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+        if (account <= 0 || task is null && ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
             !await CanUseScopedSdkAsync(ctx, app, account, "ai.invoke"))
         {
             return Error(ctx, 403, "forbidden");
         }
-        var request = await Input(ctx, Sdk.HarborAiCandidateRequest);
+        var request = await Input(ctx, Sdk.MistyBerryAiCandidateRequest);
         var result = await RouteCandidatesAsync(app, account, task, request, false,
             () => supervisor.BillingTask(app, ctx.Request.Headers) == task
                 ? CanUseScopedSdkAsync(ctx, app, account, "ai.invoke") : Task.FromResult(false), ctx.RequestAborted);
-        return Results.Json(result, Sdk.HarborAiCandidateResult);
+        return Results.Json(result, Sdk.MistyBerryAiCandidateResult);
     }
 
     /// <summary>
@@ -116,8 +116,8 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ct">调用取消信号</param>
     /// <param name="preview">仅解释选路且不派发</param>
     /// <returns>脱敏回执或固定的失败类别</returns>
-    internal async Task<HarborAiCandidateResult> RouteCandidatesAsync(string app, long account, string? task,
-        HarborAiCandidateRequest request, bool playground, Func<Task<bool>> authorized, CancellationToken ct, bool preview = false)
+    internal async Task<MistyBerryAiCandidateResult> RouteCandidatesAsync(string app, long account, string? task,
+        MistyBerryAiCandidateRequest request, bool playground, Func<Task<bool>> authorized, CancellationToken ct, bool preview = false)
     {
         if (RoutingActive.Value || account <= 0 || playground && app != "ai-playground" || !await authorized())
         {
@@ -211,12 +211,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="clock">本次计时器</param>
     /// <param name="ct">截止信号</param>
     /// <returns>不包含任意错误正文的调用结果</returns>
-    private async Task<HarborAiCandidateResult> DispatchCandidateAsync(AiBudgetGateResult gate, string scope,
-        CandidateReservation route, IAiCandidateAdapter adapter, HarborAiCandidateRequest request, CandidateInput input, decimal ceiling,
+    private async Task<MistyBerryAiCandidateResult> DispatchCandidateAsync(AiBudgetGateResult gate, string scope,
+        CandidateReservation route, IAiCandidateAdapter adapter, MistyBerryAiCandidateRequest request, CandidateInput input, decimal ceiling,
         Func<Task<bool>> authorized, Stopwatch clock, CancellationToken ct)
     {
         var id = gate.InvocationId!.Value;
-        var result = new HarborAiCandidateResult("revoked", [], id.ToString(CultureInfo.InvariantCulture),
+        var result = new MistyBerryAiCandidateResult("revoked", [], id.ToString(CultureInfo.InvariantCulture),
             adapter.Channel.Model, adapter.Channel.Version, route.Revision, Reason: route.Reason, Location: route.Location);
         string? failure = "ai_revoked";
         try

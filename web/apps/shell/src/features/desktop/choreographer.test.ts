@@ -7,7 +7,7 @@ function makeApp(id: string, overrides: Partial<AppManifest> = {}): AppManifest 
     id,
     name: `App ${id}`,
     description: "",
-    icon: "harbor:app",
+    icon: "mistyberry:app",
     version: "1.0.0",
     entryUrl: `http://127.0.0.1:82/packages/${id}/1.0.0/index.html`,
     protocolVersion: 1,

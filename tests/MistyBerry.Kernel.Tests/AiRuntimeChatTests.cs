@@ -84,7 +84,7 @@ public sealed partial class AiCliStreamTurnTests
     /// <param name="sdk">应用实例客户端</param>
     /// <param name="db">隔离的计费库</param>
     /// <returns>测试任务</returns>
-    private static async Task VerifyChatAsync(HarborKernelSdkClient sdk, SqliteDatabase db)
+    private static async Task VerifyChatAsync(MistyBerryKernelSdkClient sdk, SqliteDatabase db)
     {
         await db.ExecuteWriteAsync("""
             INSERT INTO ai_providers(id,name,protocol,base_url,enabled,created_at_ms,updated_at_ms)
@@ -92,7 +92,7 @@ public sealed partial class AiCliStreamTurnTests
             INSERT INTO ai_models(id,provider_id,logical_name,upstream_model,input_price_per_1m,output_price_per_1m,is_default,enabled,created_at_ms,updated_at_ms,metadata_json)
             VALUES(9002,9001,'runtime-model','bound-model','0','0',0,1,1,1,'{"maxOutputTokenParameter":"max_completion_tokens"}');
             """);
-        var input = new HarborSdkAiChatRequest("hello", "runtime-model", "instructions",
+        var input = new MistyBerrySdkAiChatRequest("hello", "runtime-model", "instructions",
             Tools: [new("search", "lookup", """{"type":"object"}""")], MaxTokens: 400);
         var reply = await sdk.ChatCompletionAsync(input);
         Assert.Equal("plain", reply.Reply);
@@ -102,13 +102,13 @@ public sealed partial class AiCliStreamTurnTests
         {
             Prompt = "", Messages = [new("user", "hello", Images: [new("image/png", "iVBORw0KGgo=")])]
         };
-        var missing = await Assert.ThrowsAsync<HarborSdkException>(() => sdk.ChatCompletionAsync(visual));
+        var missing = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.ChatCompletionAsync(visual));
         Assert.Equal(400, missing.StatusCode);
         await db.ExecuteWriteAsync("""
             UPDATE ai_models SET metadata_json=json_set(metadata_json,'$.capabilities','Text, Vision, ToolCalls') WHERE id=9002;
             """);
         Assert.Equal("plain", (await sdk.ChatCompletionAsync(visual)).Reply);
-        var chunks = new List<HarborSdkAiStreamChunk>();
+        var chunks = new List<MistyBerrySdkAiStreamChunk>();
         await foreach (var chunk in sdk.StreamChatCompletionAsync(input))
         {
             chunks.Add(chunk);
@@ -118,12 +118,12 @@ public sealed partial class AiCliStreamTurnTests
         Assert.Equal("tool_calls", last.FinishReason);
         Assert.Equal(13, last.PromptTokens);
         Assert.Equal(7, last.CompletionTokens);
-        Assert.Equal(new HarborSdkAiToolCall("id1", "search", "{}"), Assert.Single(last.ToolCalls!));
+        Assert.Equal(new MistyBerrySdkAiToolCall("id1", "search", "{}"), Assert.Single(last.ToolCalls!));
         var vectors = await sdk.CreateEmbeddingsAsync(new(["first", "second"], "runtime-model"));
         Assert.Equal(12, vectors.PromptTokens);
         Assert.Equal([3f, 4f], vectors.Embeddings[0]);
         Assert.Equal([1f, 2f], vectors.Embeddings[1]);
-        var invalid = await Assert.ThrowsAsync<HarborSdkException>(() => sdk.CreateEmbeddingsAsync(new(["invalid"], "runtime-model")));
+        var invalid = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.CreateEmbeddingsAsync(new(["invalid"], "runtime-model")));
         Assert.Equal(502, invalid.StatusCode);
         Assert.Equal(1L, await db.QueryScalarInt64Async("""
             SELECT COUNT(*) FROM ai_invocations WHERE account_id=301 AND status='success' AND prompt_tokens=13 AND completion_tokens=7
@@ -153,7 +153,7 @@ public sealed partial class AiCliStreamTurnTests
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
             var ct = deadline.Token;
             var dispatched = 0;
-            var input = new HarborSdkAiChatRequest("hi");
+            var input = new MistyBerrySdkAiChatRequest("hi");
             async Task InvokeAsync()
             {
                 await supervisor.ChatRuntimeAsync(input, KernelSdkSocketHost.ChatPolicy("local", input, false), async _ =>

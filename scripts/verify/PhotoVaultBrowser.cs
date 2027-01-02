@@ -20,7 +20,7 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>浏览器验证任务</returns>
     private async Task VerifyBrowserVaultAsync(string source, string key, string digest)
     {
-        var script = Path.GetFullPath("../../../../../apps/harbor-photos/benchmarks/vault-browser.mjs", AppContext.BaseDirectory);
+        var script = Path.GetFullPath("../../../../../apps/mistyberry-photos/benchmarks/vault-browser.mjs", AppContext.BaseDirectory);
         using var process = Process.Start(new ProcessStartInfo("node")
         {
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, ArgumentList = { script, digest }
@@ -40,8 +40,8 @@ public sealed partial class M3PackageRuntimeTests
                 {
                     throw new InvalidOperationException("浏览器请求超出验收范围");
                 }
-                using var req = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, "apps/harbor-photos" + api);
-                req.Headers.Add("X-Harbor-Shell", "1");
+                using var req = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, "apps/mistyberry-photos" + api);
+                req.Headers.Add("X-MistyBerry-Shell", "1");
                 if (post)
                 {
                     var body = data.RootElement.GetProperty("body");

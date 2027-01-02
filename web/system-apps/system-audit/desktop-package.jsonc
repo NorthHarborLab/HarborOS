@@ -4,7 +4,7 @@
   "menuId": "audit.system",
   "name": "系统审计",
   "description": "检索人员与系统操作审计事件、查看统计图表、管理导出任务及审计配置",
-  "icon": "harbor:system-audit",
+  "icon": "mistyberry:system-audit",
   "version": "1.1.1",
   "entry": "index.html",
   "protocolVersion": 1,

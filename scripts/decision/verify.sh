@@ -6,7 +6,7 @@ cache="${1:?absolute directory containing the two pinned npm archives}"
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 bash scripts/decision/import.sh "$cache" "$temp/decision-models"
-export HARBOR_DECISION_STAGE="$temp/decision-models"
+export MISTYBERRY_DECISION_STAGE="$temp/decision-models"
 printf 'CPU %s\n' "$(awk -F: '/model name/ {print $2;exit}' /proc/cpuinfo)"
 uname -smr
 /usr/bin/node --version

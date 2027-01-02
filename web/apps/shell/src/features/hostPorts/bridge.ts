@@ -53,8 +53,8 @@ export function createHostPortsBridge(options: {
             : /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:|fe80:)/i.test(addr)
               ? "private"
               : "public";
-          const isHarborPort = [81, 82, 83].includes(p.port);
-          const isProtected = isHarborPort || !p.pid || p.pid <= 1;
+          const isMistyBerryPort = [81, 82, 83].includes(p.port);
+          const isProtected = isMistyBerryPort || !p.pid || p.pid <= 1;
           return {
             key: [p.protocol, addr, p.port, p.pid, index].join(":"),
             protocol,
@@ -67,7 +67,7 @@ export function createHostPortsBridge(options: {
             ipFamily: addr.includes(":") ? "ipv6" : "ipv4",
             exposure,
             isProtected,
-            isHarborPort,
+            isMistyBerryPort,
             canPreviewPort: canPreview && protocol === "tcp" && p.port >= 1024,
             canTerminate: canManage && !isProtected,
           };

@@ -204,7 +204,7 @@ export async function dispatchSecretManagement(
       if (
         typeof input.archive !== "string" ||
         input.archive.length > 1572864 ||
-        !input.archive.startsWith("harbor")
+        !input.archive.startsWith("mistyberry")
       )
         throw invalid();
       return capability.restoreRecovery({

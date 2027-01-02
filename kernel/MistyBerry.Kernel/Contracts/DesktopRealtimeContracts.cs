@@ -63,7 +63,7 @@ public sealed record DesktopMonitorSampleFrame(
 /// </summary>
 /// <param name="Version">协议版本号, 固定为 1</param>
 /// <param name="EventId">单调递增瞬态事件标识</param>
-/// <param name="Resource">失效资源或应用主题标识 (如 ai.usage, app.harbor-agent.changed)</param>
+/// <param name="Resource">失效资源或应用主题标识 (如 ai.usage, app.mistyberry-agent.changed)</param>
 /// <param name="OccurredAt">ISO-8601 UTC 发生时间</param>
 public sealed record DesktopTransientInvalidationFrame(
     [property: JsonPropertyName("version")] int Version,

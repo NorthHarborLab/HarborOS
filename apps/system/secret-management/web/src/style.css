@@ -70,10 +70,10 @@ textarea:focus-visible {
 }
 
 /* Ensure AppSidebarLayout content panes fill full height cleanly */
-.secret-page .harbor-sidebar-layout__content {
+.secret-page .mistyberry-sidebar-layout__content {
   overflow: hidden;
 }
-.secret-page .harbor-sidebar-layout__page {
+.secret-page .mistyberry-sidebar-layout__page {
   overflow: hidden;
 }
 

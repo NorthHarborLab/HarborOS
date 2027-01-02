@@ -227,7 +227,7 @@ public sealed class HostResourceMonitor
             return true;
         }
 
-        if (IsHarborRuntimeProcess(name, commandLine, unitName))
+        if (IsMistyBerryRuntimeProcess(name, commandLine, unitName))
         {
             return true;
         }
@@ -2555,24 +2555,24 @@ public sealed class HostResourceMonitor
     private static extern int SetPriority(int which, int who, int priority);
 
     /// <summary>
-    /// 判断进程是否为 MistyBerry.Workbench 单体宿主或 harbor-host-agent 特权守护进程实例
+    /// 判断进程是否为 MistyBerry.Workbench 单体宿主或 mistyberry-host-agent 特权守护进程实例
     /// </summary>
     /// <param name="name">进程短名称 comm</param>
     /// <param name="commandLine">完整命令行</param>
     /// <param name="unitName">关联的 systemd 服务单元名</param>
     /// <returns>属于 MistyBerry 自身核心运行时进程时返回 true</returns>
-    private static bool IsHarborRuntimeProcess(string name, string commandLine, string? unitName)
+    private static bool IsMistyBerryRuntimeProcess(string name, string commandLine, string? unitName)
     {
-        if (name.Equals("harbor-kernel", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("harbor-host-ag", StringComparison.OrdinalIgnoreCase)
+        if (name.Equals("mistyberry-kernel", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("mistyberry-host-ag", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("MistyBerry.Workbenc", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        if (string.Equals(unitName, "harbor-kernel.service", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(unitName, "harbor-host-agent.service", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(unitName, "harbor-workbench.service", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(unitName, "mistyberry-kernel.service", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(unitName, "mistyberry-host-agent.service", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(unitName, "mistyberry-workbench.service", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -2585,8 +2585,8 @@ public sealed class HostResourceMonitor
         var firstSpace = commandLine.IndexOf(' ');
         var argv0 = firstSpace > 0 ? commandLine.AsSpan(0, firstSpace) : commandLine.AsSpan();
         var exeName = Path.GetFileName(argv0);
-        if (exeName.Equals("harbor-kernel", StringComparison.OrdinalIgnoreCase)
-            || exeName.Equals("harbor-host-agent", StringComparison.OrdinalIgnoreCase)
+        if (exeName.Equals("mistyberry-kernel", StringComparison.OrdinalIgnoreCase)
+            || exeName.Equals("mistyberry-host-agent", StringComparison.OrdinalIgnoreCase)
             || exeName.Equals("MistyBerry.Workbench", StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -2595,9 +2595,9 @@ public sealed class HostResourceMonitor
         if (exeName.Equals("dotnet", StringComparison.OrdinalIgnoreCase) && firstSpace > 0)
         {
             var argsPart = commandLine.AsSpan(firstSpace + 1).TrimStart();
-            if (argsPart.Contains("harbor-kernel.dll", StringComparison.OrdinalIgnoreCase)
+            if (argsPart.Contains("mistyberry-kernel.dll", StringComparison.OrdinalIgnoreCase)
                 || argsPart.Contains("MistyBerry.Workbench.dll", StringComparison.OrdinalIgnoreCase)
-                || argsPart.Contains("harbor-host-agent.dll", StringComparison.OrdinalIgnoreCase))
+                || argsPart.Contains("mistyberry-host-agent.dll", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

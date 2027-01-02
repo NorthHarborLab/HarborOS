@@ -467,14 +467,14 @@ test("settings manages local CLI engines, discovers catalogs and executes two-st
   const configDialog = frame.getByRole("dialog", { name: "配置 Antigravity CLI" });
   await configDialog
     .getByLabel("可执行文件绝对路径覆盖（留空则自动探测）")
-    .fill("/opt/harbor/bin/agy");
+    .fill("/opt/mistyberry/bin/agy");
   await configDialog.getByRole("button", { name: "保存配置" }).click();
   await expect(configDialog).not.toBeVisible();
 
   const cliWrite = state.writes.filter((item) => item.path.endsWith("/settings")).at(-1)!;
   expect(cliWrite.body).toMatchObject({
     cliEngines: [
-      { code: "agy", enabled: true, executablePath: "/opt/harbor/bin/agy" },
+      { code: "agy", enabled: true, executablePath: "/opt/mistyberry/bin/agy" },
       { code: "codex", enabled: true, executablePath: null },
     ],
   });

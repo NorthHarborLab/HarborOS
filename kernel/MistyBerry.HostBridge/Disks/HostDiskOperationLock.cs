@@ -34,7 +34,7 @@ internal sealed class HostDiskOperationLock : IDisposable
     /// <summary>
     /// 在受保护锁目录中按确定性字典序对全局写盘锁及全部关联块设备闭包键申请非阻塞排他锁
     /// </summary>
-    /// <param name="lockDirectory">root 专属锁目录默认 /run/harbor/locks/disks</param>
+    /// <param name="lockDirectory">root 专属锁目录默认 /run/mistyberry/locks/disks</param>
     /// <param name="closureResourceKeys">来自存储依赖图的受影响设备规范键集合</param>
     /// <param name="includeGlobalMutationLock">是否一并获取全局写盘串行主锁</param>
     /// <returns>成功获取的全部文件锁租约句柄</returns>

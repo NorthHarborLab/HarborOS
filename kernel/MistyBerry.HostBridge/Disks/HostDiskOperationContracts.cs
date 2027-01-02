@@ -101,7 +101,7 @@ public enum HostDiskOperationKind
     LuksFormat = 40,
 
     /// <summary>
-    /// 验证口令并解锁打开 LUKS 加密块设备至 /dev/mapper/harbor_crypt_*
+    /// 验证口令并解锁打开 LUKS 加密块设备至 /dev/mapper/mistyberry_crypt_*
     /// </summary>
     LuksOpen = 41,
 
@@ -300,7 +300,7 @@ public sealed record HostDiskOperationPreviewResult(
 /// <param name="PartitionTypeRole">分区用途角色 filesystem, raid 或 luks</param>
 /// <param name="FileSystemType">格式化或挂载文件系统类型 ext4, xfs, vfat</param>
 /// <param name="VolumeLabel">格式化文件系统卷标</param>
-/// <param name="MountPoint">受控挂载目录路径如 /mnt/harbor/data01</param>
+/// <param name="MountPoint">受控挂载目录路径如 /mnt/mistyberry/data01</param>
 /// <param name="PersistFstab">是否同步写入或移除 /etc/fstab 托管条目</param>
 /// <param name="MountOptions">结构化挂载安全选项</param>
 /// <param name="RaidName">新建阵列名称如 md0</param>
@@ -315,7 +315,7 @@ public sealed record HostDiskOperationPreviewResult(
 /// <param name="RaidSpeedMinKib">单阵列最低同步速率 KiB/s</param>
 /// <param name="RaidSpeedMaxKib">单阵列最高同步速率 KiB/s</param>
 /// <param name="ExpectedRaidUuid">操作阵列或擦除超级块时要求匹配的 MD Array UUID</param>
-/// <param name="LuksMapperName">解锁加密卷的目标映射名 harbor_crypt_*</param>
+/// <param name="LuksMapperName">解锁加密卷的目标映射名 mistyberry_crypt_*</param>
 /// <param name="ExpectedLuksUuid">操作已有加密卷时要求匹配的 LUKS Header UUID</param>
 /// <param name="LuksPassphrase">仅在 IPC 内存帧瞬时传递的当前或解锁口令, 严禁写入持久日志</param>
 /// <param name="LuksNewPassphrase">新增密钥槽时仅在内存传递的新口令, 严禁写入持久日志</param>
@@ -361,7 +361,7 @@ public sealed record HostDiskOperationSubmitRequest(
     int? LuksVerifiedSurvivorSlot = null);
 
 /// <summary>
-/// 表示守护进程在 /var/lib/harbor/host-agent/disk-ops 下经 fsync 持久维护的不含任何秘密的操作日志记录
+/// 表示守护进程在 /var/lib/mistyberry/host-agent/disk-ops 下经 fsync 持久维护的不含任何秘密的操作日志记录
 /// </summary>
 /// <param name="OperationId">全局唯一雪花操作标识</param>
 /// <param name="IdempotencyKey">操作幂等键</param>

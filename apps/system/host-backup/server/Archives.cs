@@ -43,7 +43,7 @@ internal sealed record RestoreDrillResult(
 /// <param name="sources">备份数据源</param>
 /// <param name="store">元数据仓库</param>
 /// <param name="sdk">系统能力客户端抽象</param>
-internal sealed class Archives(string directory, Sources sources, BackupStore store, IHarborKernelSdkClient sdk)
+internal sealed class Archives(string directory, Sources sources, BackupStore store, IMistyBerryKernelSdkClient sdk)
 {
     /// <summary>
     /// 默认单次流式归档允许的源文件总大小 (64 GiB)
@@ -51,7 +51,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
     internal const long DefaultMaxSourceBytes = 64L * 1024 * 1024 * 1024;
 
     /// <summary>
-    /// 单次流式归档允许的源文件总大小上限 (可通过 HARBOR_BACKUP_MAX_BYTES 配置)
+    /// 单次流式归档允许的源文件总大小上限 (可通过 MISTYBERRY_BACKUP_MAX_BYTES 配置)
     /// </summary>
     internal static readonly long MaxSourceBytes = ResolveMaxSourceBytes();
 
@@ -61,7 +61,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
     /// <returns>合法的最大字节上限</returns>
     private static long ResolveMaxSourceBytes()
     {
-        var raw = Environment.GetEnvironmentVariable("HARBOR_BACKUP_MAX_BYTES");
+        var raw = Environment.GetEnvironmentVariable("MISTYBERRY_BACKUP_MAX_BYTES");
         if (long.TryParse(raw, out var configured) && configured >= 1024 * 1024)
         {
             return configured;
@@ -87,7 +87,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
     internal string ArchivePath(BackupItem item)
     {
         var path = Path.Combine(Root, Path.GetFileName(item.FileName));
-        if (!Guid.TryParseExact(item.Id, "N", out _) || item.FileName != $"harbor-backup-{item.Id}.hbk" ||
+        if (!Guid.TryParseExact(item.Id, "N", out _) || item.FileName != $"mistyberry-backup-{item.Id}.hbk" ||
             new FileInfo(path).LinkTarget != null)
         {
             throw new UnauthorizedAccessException();
@@ -190,8 +190,8 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
                     throw new BadHttpRequestException("unsupported_database", 422);
                 }
             }
-            else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS")) ||
-                     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_URL")))
+            else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MISTYBERRY_BACKUP_PG_TARGETS")) ||
+                     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MISTYBERRY_BACKUP_PG_URL")))
             {
                 throw new BadHttpRequestException("unsupported_database", 422);
             }
@@ -316,7 +316,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
         var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var name = string.IsNullOrWhiteSpace(input.Name) ? $"MistyBerry {now:yyyy-MM-dd HH:mm:ss} UTC" : input.Name.Trim();
         var initial = new Metadata(id, name, now.ToUnixTimeMilliseconds(), mode, [], [], 0);
-        var fileName = $"harbor-backup-{id}.hbk";
+        var fileName = $"mistyberry-backup-{id}.hbk";
         var path = Path.Combine(Root, fileName);
         var tempZip = Path.Combine(Root, $".{id}.zip.tmp");
         BackupItem item;
@@ -361,9 +361,9 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await sdk.WriteAuditAsync(new HarborSdkAuditWriteRequest("backup", "backup.created", id, Detail: actor), timeout.Token);
+            await sdk.WriteAuditAsync(new MistyBerrySdkAuditWriteRequest("backup", "backup.created", id, Detail: actor), timeout.Token);
         }
-        catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException or IOException or JsonException)
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException or IOException or JsonException)
         {
             // 审计网关不可用时保留已提交的备份
         }

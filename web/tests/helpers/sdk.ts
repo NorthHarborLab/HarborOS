@@ -23,7 +23,7 @@ export async function directCall(frame: Frame, method: string, params: unknown) 
           parent.postMessage(
             {
               ...bootstrap,
-              channel: "harbor.desktop.v1",
+              channel: "mistyberry.desktop.v1",
               kind: "request",
               requestId,
               method,

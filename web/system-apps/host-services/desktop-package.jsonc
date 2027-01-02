@@ -4,7 +4,7 @@
   "menuId": "host.service",
   "name": "MistyBerry Services",
   "description": "监控并管理宿主机 systemd 系统服务、实时 CPU/内存占用排序、开机自启状态排序、单元配置与 journalctl 日志",
-  "icon": "harbor:host-services",
+  "icon": "mistyberry:host-services",
   "version": "1.2.2",
   "entry": "index.html",
   "protocolVersion": 1,

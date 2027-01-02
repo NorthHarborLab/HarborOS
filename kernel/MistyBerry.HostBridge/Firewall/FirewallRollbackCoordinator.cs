@@ -285,7 +285,7 @@ public sealed class ProcessFirewallCommandBackend : IFirewallCommandBackend
 }
 
 /// <summary>
-/// 驻留于 harbor-host-agent root 守护进程内, 负责执行语法预检, 内存备份快照, 原子应用与 30 秒死人开关超时自动回滚的防火墙协调器
+/// 驻留于 mistyberry-host-agent root 守护进程内, 负责执行语法预检, 内存备份快照, 原子应用与 30 秒死人开关超时自动回滚的防火墙协调器
 /// </summary>
 public sealed class FirewallRollbackCoordinator : IAsyncDisposable, IDisposable
 {

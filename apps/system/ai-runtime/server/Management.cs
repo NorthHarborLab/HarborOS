@@ -17,7 +17,7 @@ internal static class Management
     {
         try
         {
-            if (Environment.GetEnvironmentVariable(MistyBerry.AppSdk.HarborAppHost.EnvInstanceToken) is not null)
+            if (Environment.GetEnvironmentVariable(MistyBerry.AppSdk.MistyBerryAppHost.EnvInstanceToken) is not null)
             {
                 throw new InvalidOperationException();
             }

@@ -39,74 +39,74 @@ describe("devEditor iframe protocol", () => {
     await client.workspaces();
     expect(capability.workspaces).toHaveBeenCalledOnce();
 
-    await client.inspectPath("/srv/harbor");
-    expect(capability.inspectPath).toHaveBeenCalledExactlyOnceWith("/srv/harbor");
+    await client.inspectPath("/srv/mistyberry");
+    expect(capability.inspectPath).toHaveBeenCalledExactlyOnceWith("/srv/mistyberry");
 
-    await client.tree({ rootPath: "/srv/harbor", relativePath: "src", includeIgnored: false });
+    await client.tree({ rootPath: "/srv/mistyberry", relativePath: "src", includeIgnored: false });
     expect(capability.tree).toHaveBeenCalledExactlyOnceWith({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src",
       includeIgnored: false,
     });
 
-    await client.readFile("/srv/harbor", "src/main.ts");
-    expect(capability.readFile).toHaveBeenCalledExactlyOnceWith("/srv/harbor", "src/main.ts");
+    await client.readFile("/srv/mistyberry", "src/main.ts");
+    expect(capability.readFile).toHaveBeenCalledExactlyOnceWith("/srv/mistyberry", "src/main.ts");
 
     await client.writeFile({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/main.ts",
       content: "  const x = 1;\n",
       expectedEtag: "abc123",
       lineEnding: "lf",
     });
     expect(capability.writeFile).toHaveBeenCalledExactlyOnceWith({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/main.ts",
       content: "  const x = 1;\n",
       expectedEtag: "abc123",
       lineEnding: "lf",
     });
 
-    await client.fileDiff("/srv/harbor", "src/main.ts");
-    expect(capability.fileDiff).toHaveBeenCalledExactlyOnceWith("/srv/harbor", "src/main.ts");
+    await client.fileDiff("/srv/mistyberry", "src/main.ts");
+    expect(capability.fileDiff).toHaveBeenCalledExactlyOnceWith("/srv/mistyberry", "src/main.ts");
 
     await client.createEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/new.ts",
       kind: "file",
       initialContent: "",
     });
     await client.renameEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       fromRelativePath: "src/new.ts",
       toRelativePath: "src/renamed.ts",
     });
     await client.deleteEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/renamed.ts",
     });
 
     await client.search({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       query: " createDesktopClient ",
       caseSensitive: true,
       maxResults: 200,
     });
     expect(capability.search).toHaveBeenCalledExactlyOnceWith({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       query: " createDesktopClient ",
       caseSensitive: true,
       maxResults: 200,
     });
 
     await client.replace({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       query: "oldName",
       replacement: "",
       relativePaths: ["src/main.ts"],
     });
     expect(capability.replace).toHaveBeenCalledExactlyOnceWith({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       query: "oldName",
       replacement: "",
       relativePaths: ["src/main.ts"],
@@ -117,21 +117,21 @@ describe("devEditor iframe protocol", () => {
     const capability = service();
     for (const [method, params] of [
       ["devEditor.inspectPath", { rootPath: "relative/root" }],
-      ["devEditor.readFile", { rootPath: "/srv/harbor", relativePath: "../etc/passwd" }],
-      ["devEditor.readFile", { rootPath: "/srv/harbor", relativePath: "/absolute/file.ts" }],
-      ["devEditor.deleteEntry", { input: { rootPath: "/srv/harbor", relativePath: ".git" } }],
+      ["devEditor.readFile", { rootPath: "/srv/mistyberry", relativePath: "../etc/passwd" }],
+      ["devEditor.readFile", { rootPath: "/srv/mistyberry", relativePath: "/absolute/file.ts" }],
+      ["devEditor.deleteEntry", { input: { rootPath: "/srv/mistyberry", relativePath: ".git" } }],
       [
         "devEditor.writeFile",
         {
           input: {
-            rootPath: "/srv/harbor",
+            rootPath: "/srv/mistyberry",
             relativePath: "a.ts",
             content: "ok",
             lineEnding: "cr",
           },
         },
       ],
-      ["devEditor.search", { input: { rootPath: "/srv/harbor", query: "" } }],
+      ["devEditor.search", { input: { rootPath: "/srv/mistyberry", query: "" } }],
     ] as const) {
       await expect(dispatchDevEditor(method as never, params, capability)).rejects.toMatchObject({
         code: "INVALID_ARGUMENT",

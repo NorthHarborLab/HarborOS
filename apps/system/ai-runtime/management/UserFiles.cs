@@ -82,7 +82,7 @@ internal static class UserFiles
         }
         var directory = Path.GetDirectoryName(file)!;
         Directory.CreateDirectory(directory, PrivateDirectory);
-        var temp = Path.Combine(directory, ".harbor-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(directory, ".mistyberry-" + Guid.NewGuid().ToString("N"));
         var bytes = Encoding.UTF8.GetBytes(after);
         if (bytes.Length > 2 * 1024 * 1024)
         {

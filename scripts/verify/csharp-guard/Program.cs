@@ -40,7 +40,7 @@ internal static class Program
     {
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("Usage: harbor-csharp-guard <xml-comments|style|aot-boundary> [--roots <dir>...]");
+            Console.Error.WriteLine("Usage: mistyberry-csharp-guard <xml-comments|style|aot-boundary> [--roots <dir>...]");
             return 2;
         }
 

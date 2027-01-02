@@ -150,8 +150,8 @@ it("isolates personal vs service scopes, synthesizes folders and supports folder
     {
       ...row,
       id: "2",
-      secretKey: "telegram/harbor_workbench_bot",
-      name: "harbor_workbench_bot",
+      secretKey: "telegram/mistyberry_workbench_bot",
+      name: "mistyberry_workbench_bot",
       category: "apiKey",
       scope: "service",
     },
@@ -184,7 +184,7 @@ it("isolates personal vs service scopes, synthesizes folders and supports folder
   const rootKeys = await bridge.list({ view: "keys", scope: "service", offset: 0, limit: 50 });
   expect(rootKeys.items.map((item) => item.name)).toEqual([
     "ai/openai",
-    "telegram/harbor_workbench_bot",
+    "telegram/mistyberry_workbench_bot",
   ]);
 
   const aiKeys = await bridge.list({

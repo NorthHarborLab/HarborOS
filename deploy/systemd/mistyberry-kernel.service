@@ -1,0 +1,38 @@
+[Unit]
+Description=MistyBerry Native AOT Microkernel
+After=network-online.target mistyberry-host-agent.service
+Wants=network-online.target mistyberry-host-agent.service
+
+[Service]
+Type=simple
+User=hope
+Group=hope
+WorkingDirectory=/opt/mistyberry/os
+StateDirectory=mistyberry-os
+StateDirectoryMode=0750
+UMask=0027
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+PrivateTmp=false
+ProtectSystem=false
+Environment=HOME=/home/hope
+Environment=PATH=/home/hope/infrastructure/toolchains/node-v24.22.2-linux-x64/bin:/home/hope/infrastructure/toolchains/dotnet:/home/hope/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=MistyBerry__BindAddress=0.0.0.0
+Environment=MistyBerry__ShellPort=81
+Environment=MistyBerry__PackagePort=82
+Environment=MistyBerry__DevPreviewPort=83
+Environment=MistyBerry__DataDirectory=/var/lib/mistyberry-os
+Environment=MistyBerry__HostAgentSocketPath=/run/mistyberry/host-agent.sock
+LoadCredential=host-agent-token:/run/mistyberry/host-agent.token
+Environment=MistyBerry__HostAgentAuthTokenFile=%d/host-agent-token
+Environment=MistyBerry__WebRootDirectory=/opt/mistyberry/os/wwwroot
+Environment=MistyBerry__SystemPackagesDirectory=/opt/mistyberry/os/system-packages
+ExecStart=/opt/mistyberry/os/mistyberry-kernel
+# 后端配额作用域位于用户管理器, 即使内核被强制终止也只回收本次启动的作用域
+ExecStopPost=:/bin/bash -ec '[[ "$INVOCATION_ID" =~ ^[0-9a-f]{32}$ ]]; export XDG_RUNTIME_DIR="/run/user/$UID"; [[ -S "$XDG_RUNTIME_DIR/bus" || -S "$XDG_RUNTIME_DIR/systemd/private" ]] || exit 0; exec /usr/bin/systemctl --user stop "mistyberry-app-$INVOCATION_ID-*.scope"'
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=45s
+
+[Install]
+WantedBy=multi-user.target

@@ -13,7 +13,7 @@ it("resolves ticket URLs on the current origin and builds missing URLs for token
   const ticket = await createStreamTicket("editor", input, signal, "https://desk.test:81");
   check(0, "POST", "/api/apps/editor/_stream-ticket", input);
   expect(ticket.directUrl).toBe(
-    "https://desk.test:81/api/apps/editor/events?count=5&live=true&__harbor_ticket=a%2Bb",
+    "https://desk.test:81/api/apps/editor/events?count=5&live=true&__mistyberry_ticket=a%2Bb",
   );
   expect(ticket.wsUrl).toBe(ticket.directUrl.replace("https:", "wss:"));
   expect(await createStreamTicket("editor", input, signal, "http://desk.test:81")).toMatchObject({
@@ -29,24 +29,24 @@ it("resolves ticket URLs on the current origin and builds missing URLs for token
   expect(http).toHaveBeenCalledTimes(2);
 });
 
-it("extracts inline query parameters from stream ticket paths and strips forged __harbor_ticket", async () => {
+it("extracts inline query parameters from stream ticket paths and strips forged __mistyberry_ticket", async () => {
   reply({ ticket: "tok1", expiresAtMs: 4000 });
   const { signal } = options();
   const ticket = await createStreamTicket(
-    "harbor-board",
+    "mistyberry-board",
     {
-      path: "/events/stream?workspaceId=ws_inbox&__harbor_ticket=forged",
+      path: "/events/stream?workspaceId=ws_inbox&__mistyberry_ticket=forged",
       query: { live: true },
     },
     signal,
     "http://10.99.0.5:81",
   );
-  check(0, "POST", "/api/apps/harbor-board/_stream-ticket", {
+  check(0, "POST", "/api/apps/mistyberry-board/_stream-ticket", {
     path: "/events/stream",
     query: { workspaceId: "ws_inbox", live: true },
   });
   expect(ticket.directUrl).toBe(
-    "http://10.99.0.5:81/api/apps/harbor-board/events/stream?workspaceId=ws_inbox&live=true&__harbor_ticket=tok1",
+    "http://10.99.0.5:81/api/apps/mistyberry-board/events/stream?workspaceId=ws_inbox&live=true&__mistyberry_ticket=tok1",
   );
 });
 

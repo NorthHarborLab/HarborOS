@@ -2,8 +2,8 @@ import { createDesktopClient, type DesktopClientOptions } from "./client";
 
 type FullDesktopClient = ReturnType<typeof createDesktopClient>;
 
-/** 面向第三方独立 .hpkg 应用公开暴露的通用桌面客户端能力集合（隐藏 30+ 系统私有管理接口）。 */
-export type HarborAppClientKeys =
+/** 面向第三方独立 .mbpkg 应用公开暴露的通用桌面客户端能力集合（隐藏 30+ 系统私有管理接口）。 */
+export type MistyBerryAppClientKeys =
   | "ready"
   | "resources"
   | "appBackend"
@@ -34,13 +34,13 @@ export type HarborAppClientKeys =
   | "on"
   | "destroy";
 
-export type HarborAppClient = Pick<FullDesktopClient, HarborAppClientKeys>;
+export type MistyBerryAppClient = Pick<FullDesktopClient, MistyBerryAppClientKeys>;
 
 /**
  * 创建面向第三方应用开发者的精简公开桌面客户端门面。
  * 底层复用完整桌面桥接与共享表格/存储/枚举生命周期绑定，同时在类型和运行时隐藏所有系统私有管理接口。
  */
-export function createAppClient(options: DesktopClientOptions = {}): HarborAppClient {
+export function createAppClient(options: DesktopClientOptions = {}): MistyBerryAppClient {
   const full = createDesktopClient(options);
   return {
     ready: full.ready,

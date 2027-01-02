@@ -44,17 +44,17 @@ describe("software center catalog version", () => {
   );
   const builtin = builtinApps.find((app) => app.id === "builtin-package-manager")!;
   const store = {
-    id: "harbor-store",
+    id: "mistyberry-store",
     kind: "system",
     category: "system",
     name: "Software Center",
     description: "Package description",
-    icon: "harbor:app-store",
+    icon: "mistyberry:app-store",
     version: "1.1.0",
-    entryUrl: `${packages}/packages/harbor-store/1.1.0/index.html`,
+    entryUrl: `${packages}/packages/mistyberry-store/1.1.0/index.html`,
     protocolVersion: 1,
     permissions: [],
-    hpkgBackend: null,
+    mbpkgBackend: null,
     navigation: { visible: false, sort: 20, categories: [] },
     defaultSize: { width: 1180, height: 760 },
     minSize: { width: 820, height: 540 },
@@ -71,7 +71,7 @@ describe("software center catalog version", () => {
       ...store,
       enabled: true,
       version: "1.2.3-rc.1",
-      entryUrl: `${packages}/packages/harbor-store/1.2.3-rc.1/index.html`,
+      entryUrl: `${packages}/packages/mistyberry-store/1.2.3-rc.1/index.html`,
     };
     expect(manager({ apps: [updated], items: [store] })).toEqual({
       ...builtin,
@@ -94,9 +94,9 @@ describe("software center catalog version", () => {
     { kind: "package" },
     { kind: undefined },
     { enabled: false },
-    { hpkgBackend: true },
+    { mbpkgBackend: true },
     { navigation: { ...store.navigation, visible: true } },
-    { entryUrl: `${preview}/packages/harbor-store/1.1.0/index.html` },
+    { entryUrl: `${preview}/packages/mistyberry-store/1.1.0/index.html` },
     { entryUrl: `${packages}/packages/another/1.1.0/index.html` },
     { version: "9.9.9" },
     { id: "builtin-package-manager" },

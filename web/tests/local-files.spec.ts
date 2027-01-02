@@ -424,7 +424,7 @@ test("local files layout adapts commands to selection and clipboard in a narrow 
   await page.keyboard.press("Escape");
   await cards.first().click({ button: "right" });
   await expect(menu.getByText("打包下载")).toBeVisible();
-  await expect(menu.getByText(/重命名|属性|预览|Harbor/)).toHaveCount(0);
+  await expect(menu.getByText(/重命名|属性|预览|MistyBerry/)).toHaveCount(0);
   await fit();
   await page.keyboard.press("Escape");
   const grid = frame.locator(".lf-cards-wrap");

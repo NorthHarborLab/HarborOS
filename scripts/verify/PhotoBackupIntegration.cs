@@ -20,9 +20,9 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="fixture">临时测试图片</param>
     /// <param name="folder">临时测试目录</param>
     /// <returns>原件传输验收任务</returns>
-    private async Task VerifyPhotoBackupAsync(KernelOptions options, HarborCallerIdentity other, string source, byte[] fixture, string folder)
+    private async Task VerifyPhotoBackupAsync(KernelOptions options, MistyBerryCallerIdentity other, string source, byte[] fixture, string folder)
     {
-        const string links = "apps/harbor-photos/links";
+        const string links = "apps/mistyberry-photos/links";
         var issue = $$"""{"kind":"backup","source":"{{source}}","days":1,"code":true}""";
         using var noPin = await SendRawAsync(links, issue.Replace("true", "false", StringComparison.Ordinal), 400);
         var created = await SendJsonAsync(links, issue);
@@ -50,7 +50,7 @@ public sealed partial class M3PackageRuntimeTests
         await ApproveMobileOriginalAsync(other, fixture, target);
         await TransferForTestAsync(options, key, frame, 204);
         Assert.Empty((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
-        var tls = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_TLS") == "1";
+        var tls = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_TLS") == "1";
         if (tls)
         {
             // 在合成样片的首部加入合法 JPEG 注释, 使原件横跨三个分片
@@ -83,19 +83,19 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="fixture">本次投递的合成图片</param>
     /// <param name="target">尚不存在的临时另存目标</param>
     /// <returns>隔离审核与原件校验任务</returns>
-    private async Task ApproveMobileOriginalAsync(HarborCallerIdentity other, byte[] fixture, string target)
+    private async Task ApproveMobileOriginalAsync(MistyBerryCallerIdentity other, byte[] fixture, string target)
     {
-        var accepted = Assert.Single((await SendJsonAsync("apps/harbor-photos/links")).GetProperty("inbox").EnumerateArray());
+        var accepted = Assert.Single((await SendJsonAsync("apps/mistyberry-photos/links")).GetProperty("inbox").EnumerateArray());
         Assert.Equal(".jpg", accepted.GetProperty("extension").GetString());
         Assert.Equal(fixture.Length, accepted.GetProperty("size").GetInt64());
         var path = "inbox/" + accepted.GetProperty("id").GetString();
         await ReadPhotoAsAsync(other, path, 403);
-        var review = "apps/harbor-photos/" + path;
+        var review = "apps/mistyberry-photos/" + path;
         using var image = await SendRawAsync(review, null, 200);
         Assert.NotEqual(fixture, await image.Content.ReadAsByteArrayAsync());
         Assert.False(File.Exists(target));
         var save = await SendJsonAsync("system/file-grants",
-            $$"""{"appId":"harbor-photos","path":"{{target}}","writable":true}""");
+            $$"""{"appId":"mistyberry-photos","path":"{{target}}","writable":true}""");
         var write = save.GetProperty("grantToken").GetString();
         using var approved = await SendRawAsync(review, $$"""{"grantToken":"{{write}}"}""", 204);
         Assert.Equal(fixture, await File.ReadAllBytesAsync(target));

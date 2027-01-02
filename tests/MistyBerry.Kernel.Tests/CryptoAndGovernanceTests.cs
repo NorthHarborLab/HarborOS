@@ -24,7 +24,7 @@ public sealed class CryptoAndGovernanceTests
     [Fact]
     public void ShamirTwoOfThreeRecoversAndDetectsTampering()
     {
-        var secret = Encoding.UTF8.GetBytes("harbor-master-secret-material-2026");
+        var secret = Encoding.UTF8.GetBytes("mistyberry-master-secret-material-2026");
         var shares = ShamirSecretSharing.Split(secret, threshold: 2, shareCount: 3);
         Assert.Equal(3, shares.Length);
 
@@ -552,7 +552,7 @@ public sealed class CryptoAndGovernanceTests
     /// <returns>临时目录完整路径</returns>
     private static string CreateTempDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), "harbor-crypto-gov-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(Path.GetTempPath(), "mistyberry-crypto-gov-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }
@@ -561,7 +561,7 @@ public sealed class CryptoAndGovernanceTests
     /// 模拟支持 TPM 2.0 探测与密封解封的内存宿主机桥接实现
     /// </summary>
     /// <param name="available">初始 TPM 可用状态</param>
-    private sealed class FakeTpmHostBridge(bool available) : IHarborHostBridge
+    private sealed class FakeTpmHostBridge(bool available) : IMistyBerryHostBridge
     {
         /// <summary>
         /// 模拟密封密钥

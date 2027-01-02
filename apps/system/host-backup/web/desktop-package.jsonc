@@ -1,11 +1,11 @@
 {
   "id": "host-backup",
   "packageName": "@mistyberry/host-backup",
-  "version": "2.4.4",
+  "version": "2.4.6",
   "name": "MistyBerry Backup",
   "description": "支持自定义路径、U盘/特殊路径、对象存储逻辑桶、SFTP、TPM2/口令加密与定时条件自动触发的宿主机备份中心",
   "menuId": "host.backup",
-  "icon": "harbor:host-backup",
+  "icon": "mistyberry:host-backup",
   "entry": "index.html",
   "protocolVersion": 1,
   "hostBackup": true,

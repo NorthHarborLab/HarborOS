@@ -34,7 +34,7 @@
 
 环境为 Linux x64、Ryzen 5 5600X、.NET SDK 11.0.100、Release、临时内存文件系统。基线为 `37a9913` 的相册 0.7.6，候选为 0.7.7。主机同时承担其他开发任务。三个轮次均使用同一份确定性清单生成规则，两个目录交错写入，每目录 5,000 项，其中共 99 项为视频，其余为照片。媒体上限 4，目录上限 2，缓存 8,192 MiB。合成清单直接写入临时库，计时不包含目录扫描。
 
-[存储基准](../../apps/harbor-photos/benchmarks/PipelineBenchmarks.cs)只启用缩略图，固定一字节结果，使用生产派发、授权查询和写事务，按四项一批等待完成。每轮冷库逐项核对两个目录的领取集合，重开已有缓存后连续轮询 50 次，确认 10,000 个已提交版本全部保留且重复领取为零。两次都按实际游标遍历 50 页，逐项校验唯一性，P95 取本轮私库单页查询的第 95 百分位。
+[存储基准](../../apps/mistyberry-photos/benchmarks/PipelineBenchmarks.cs)只启用缩略图，固定一字节结果，使用生产派发、授权查询和写事务，按四项一批等待完成。每轮冷库逐项核对两个目录的领取集合，重开已有缓存后连续轮询 50 次，确认 10,000 个已提交版本全部保留且重复领取为零。两次都按实际游标遍历 50 页，逐项校验唯一性，P95 取本轮私库单页查询的第 95 百分位。
 
 | 版本 | 轮次 | 冷库完整提交秒 | 冷库单页 P95 毫秒 | 热库 50 次轮询毫秒 | 热库单页 P95 毫秒 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -47,7 +47,7 @@
 
 冷库提交耗时中位数从 136.192 秒降至 30.587 秒，对应每秒约 73 和 327 个合成版本。热轮询中位数从 1,224 毫秒降至 205 毫秒。冷库分页 P95 的三轮中位数从 28.22 毫秒降至 18.14 毫秒。候选测试进程的驻留内存高水位采样最大 150,076 KiB，同期主机 CPU 温度采样为 84.4 至 87.9 ℃。基线只有运行中的高水位 145,064 KiB 和零散温度记录，缺少完整监测窗口，无法判断温度及内存变化。当前对照没有涵盖真实原图分片、解码、模型并发、文件服务往返或浏览器绘制，不能外推整库提速倍数。
 
-[模型基准](../../apps/harbor-photos/benchmarks/PipelineModelBenchmarks.cs)用已核验的本地图文包和隔离测试包中的 ONNX Runtime，逐轮创建空私库，按 128 KiB 逐片导入。启动计时包含模型校验、固定图文自检与启用查询。首图包含物体标签初始化。每轮对同一 224 × 224 合成 RGB 帧推理两次，向量逐元素相同。保存向量后移除临时模型，确认索引记录、文件与续传偏移均已清除，旧代次请求被拒绝。三个轮次均通过。
+[模型基准](../../apps/mistyberry-photos/benchmarks/PipelineModelBenchmarks.cs)用已核验的本地图文包和隔离测试包中的 ONNX Runtime，逐轮创建空私库，按 128 KiB 逐片导入。启动计时包含模型校验、固定图文自检与启用查询。首图包含物体标签初始化。每轮对同一 224 × 224 合成 RGB 帧推理两次，向量逐元素相同。保存向量后移除临时模型，确认索引记录、文件与续传偏移均已清除，旧代次请求被拒绝。三个轮次均通过。
 
 | 轮次 | 启动毫秒 | 首图毫秒 | 热图毫秒 | 热文本毫秒 | 固定图文余弦 |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -55,17 +55,17 @@
 | 2 | 1274.55 | 867.55 | 127.76 | 145.39 | 0.42212 |
 | 3 | 1258.80 | 831.88 | 133.16 | 120.74 | 0.42212 |
 
-[解码回归](../../apps/harbor-photos/tests/MediaDecoderTests.cs)用本机 FFmpeg 8.0.1 编码一个合成画面，构造六种索引位于像素之后的 AVIF 布局。标准输入管道无法回读，改用先解除目录链接的私有文件后，六个缩略图或分析帧与对应常规布局逐字节相同。不可解码的 AVIF 单列为 `avif`，沿用最多四次处理和指数退避。已经用尽重试次数的历史文件保留失败状态，可在处理进度中勾选“保存后重试”重新排队。[分页回归](../../apps/harbor-photos/tests/PhotoPipelineTests.cs)在 50 页中让四页首轮核权过载，重试后完整核准一万项。持续失败不会返回下一页。历史六个个人 AVIF 文件和当时少读 800 项的服务状态没有重放，回归证明了可复现的故障类型，历史根因仍待原环境复核。
+[解码回归](../../apps/mistyberry-photos/tests/MediaDecoderTests.cs)用本机 FFmpeg 8.0.1 编码一个合成画面，构造六种索引位于像素之后的 AVIF 布局。标准输入管道无法回读，改用先解除目录链接的私有文件后，六个缩略图或分析帧与对应常规布局逐字节相同。不可解码的 AVIF 单列为 `avif`，沿用最多四次处理和指数退避。已经用尽重试次数的历史文件保留失败状态，可在处理进度中勾选“保存后重试”重新排队。[分页回归](../../apps/mistyberry-photos/tests/PhotoPipelineTests.cs)在 50 页中让四页首轮核权过载，重试后完整核准一万项。持续失败不会返回下一页。历史六个个人 AVIF 文件和当时少读 800 项的服务状态没有重放，回归证明了可复现的故障类型，历史根因仍待原环境复核。
 
 ### 复测方式
 
-在仓库根目录完成应用依赖还原后运行以下命令。对照旧版本时将相同的存储基准源文件放入隔离的基线测试项目中，只对比对应筛选项。模型基准须设置 `HARBOR_PHOTO_TEST_CLIP` 指向核验通过的本地包，在独立测试输出目录 `apps/harbor-photos/tests/bin/Release/net11.0/ort` 准备签名测试包中的运行时。两个基准都无需个人图库。
+在仓库根目录完成应用依赖还原后运行以下命令。对照旧版本时将相同的存储基准源文件放入隔离的基线测试项目中，只对比对应筛选项。模型基准须设置 `MISTYBERRY_PHOTO_TEST_CLIP` 指向核验通过的本地包，在独立测试输出目录 `apps/mistyberry-photos/tests/bin/Release/net11.0/ort` 准备签名测试包中的运行时。两个基准都无需个人图库。
 
 ```bash
-DOTNET_PROCESSOR_COUNT=3 dotnet test apps/harbor-photos/tests -c Release --no-restore -m:1 \
-  -p:HARBOR_PHOTO_BENCHMARK=1 --filter 'FullyQualifiedName~PipelineBenchmarks' \
+DOTNET_PROCESSOR_COUNT=3 dotnet test apps/mistyberry-photos/tests -c Release --no-restore -m:1 \
+  -p:MISTYBERRY_PHOTO_BENCHMARK=1 --filter 'FullyQualifiedName~PipelineBenchmarks' \
   --logger 'console;verbosity=detailed'
-DOTNET_PROCESSOR_COUNT=2 dotnet test apps/harbor-photos/tests -c Release --no-restore -m:1 \
-  -p:HARBOR_PHOTO_MODEL_BENCHMARK=1 --filter 'FullyQualifiedName~PipelineModelBenchmarks' \
+DOTNET_PROCESSOR_COUNT=2 dotnet test apps/mistyberry-photos/tests -c Release --no-restore -m:1 \
+  -p:MISTYBERRY_PHOTO_MODEL_BENCHMARK=1 --filter 'FullyQualifiedName~PipelineModelBenchmarks' \
   --logger 'console;verbosity=detailed'
 ```

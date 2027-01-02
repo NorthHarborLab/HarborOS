@@ -114,7 +114,7 @@ public sealed class HostIsolatedUnitRunner
     /// <summary>
     /// 默认位于核心数据与运行时套接字目录之外的宿主机隔离单元桥接根目录
     /// </summary>
-    public const string DefaultBridgeRootDirectory = "/run/harbor-iso";
+    public const string DefaultBridgeRootDirectory = "/run/mistyberry-iso";
 
     /// <summary>
     /// 隔离单元挂载命名空间内固定的读写 IPC 桥接挂载路径
@@ -139,7 +139,7 @@ public sealed class HostIsolatedUnitRunner
     /// <summary>
     /// 隔离单元挂载命名空间中强制黑洞化的宿主机敏感路径集合文本
     /// </summary>
-    public const string InaccessibleHostPathsValue = "/var/lib/harbor-os /opt/harbor /run/harbor /etc/ssh";
+    public const string InaccessibleHostPathsValue = "/var/lib/mistyberry-os /opt/mistyberry /run/mistyberry /etc/ssh";
 
     /// <summary>
     /// 允许注入瞬态隔离服务单元的安全环境变量名称白名单
@@ -186,7 +186,7 @@ public sealed class HostIsolatedUnitRunner
     /// <summary>
     /// 初始化瞬态隔离服务单元运行器并校验桥接根目录不与核心受保护目录重叠
     /// </summary>
-    /// <param name="bridgeRootDirectory">可选自定义宿主机桥接根目录, 默认使用 /run/harbor-iso</param>
+    /// <param name="bridgeRootDirectory">可选自定义宿主机桥接根目录, 默认使用 /run/mistyberry-iso</param>
     /// <param name="commandExecutor">可选命令执行器实现, 默认调用真实宿主机命令</param>
     /// <param name="unprivilegedUser">可选无特权运行用户名, 默认使用 nobody</param>
     /// <param name="unprivilegedGroup">可选无特权运行组名, 默认自动探测 nogroup 或 nobody</param>
@@ -204,9 +204,9 @@ public sealed class HostIsolatedUnitRunner
 
         var fullRoot = Path.GetFullPath(rawRoot).TrimEnd(Path.DirectorySeparatorChar);
         if (fullRoot.Length == 0 ||
-            IsSameOrUnderDirectory(fullRoot, "/var/lib/harbor-os") ||
-            IsSameOrUnderDirectory(fullRoot, "/run/harbor") ||
-            IsSameOrUnderDirectory(fullRoot, "/opt/harbor"))
+            IsSameOrUnderDirectory(fullRoot, "/var/lib/mistyberry-os") ||
+            IsSameOrUnderDirectory(fullRoot, "/run/mistyberry") ||
+            IsSameOrUnderDirectory(fullRoot, "/opt/mistyberry"))
         {
             throw new ArgumentException("Bridge root directory must stay outside MistyBerry core protected directories.", nameof(bridgeRootDirectory));
         }
@@ -295,11 +295,11 @@ public sealed class HostIsolatedUnitRunner
     /// </summary>
     /// <param name="appId">已核验的应用标识</param>
     /// <param name="unitId">已核验的 16 至 32 位小写十六进制单元标识</param>
-    /// <returns>形如 harbor-iso-app-unit.service 的完整单元名称</returns>
+    /// <returns>形如 mistyberry-iso-app-unit.service 的完整单元名称</returns>
     public static string BuildSystemdUnitName(string appId, string unitId)
     {
         EnsureValidIdentifiers(appId, unitId);
-        return $"harbor-iso-{appId}-{unitId}.service";
+        return $"mistyberry-iso-{appId}-{unitId}.service";
     }
 
     /// <summary>

@@ -11,13 +11,13 @@ const source = {
   packageCount: 1,
 };
 
-const iconUrl = "/api/system/apps/sources/repo/icon/harbor-photos?version=1.2.3";
+const iconUrl = "/api/system/apps/sources/repo/icon/mistyberry-photos?version=1.2.3";
 const pkg = {
-  appId: "harbor-photos",
+  appId: "mistyberry-photos",
   publisherKeyId: "official",
   name: "Photos",
   description: "Photo library",
-  icon: "harbor:harbor-photos",
+  icon: "mistyberry:mistyberry-photos",
   version: "1.2.3",
   sourceId: source.id,
   sourceName: source.name,
@@ -28,7 +28,7 @@ const pkg = {
   sizeBytes: 1024,
   sha256: "a".repeat(64),
   iconUrl,
-  downloadUrl: "https://repo.example.org/pool/harbor-photos.mbpkg",
+  downloadUrl: "https://repo.example.org/pool/mistyberry-photos.mbpkg",
 };
 
 async function openStore(page: Page, preferredLocale = "zh-CN", storeVersion?: string) {
@@ -51,13 +51,13 @@ async function openStore(page: Page, preferredLocale = "zh-CN", storeVersion?: s
   const apps = storeVersion
     ? [
         {
-          id: "harbor-store",
+          id: "mistyberry-store",
           name: "软件中心",
           kind: "system",
           description: "系统软件中心",
-          icon: "harbor:app-store",
+          icon: "mistyberry:app-store",
           version: storeVersion,
-          entryUrl: `${packageOrigin}/packages/harbor-store/${storeVersion}/index.html`,
+          entryUrl: `${packageOrigin}/packages/mistyberry-store/${storeVersion}/index.html`,
           protocolVersion: 1,
           permissions: [],
           navigation: { visible: false, sort: 20, categories: [] },
@@ -245,7 +245,7 @@ test("local JSON sources can be saved disabled without contacting the source", a
   const draft = {
     name: "Offline",
     kind: "local",
-    url: "/srv/harbor/packages/index.json",
+    url: "/srv/mistyberry/packages/index.json",
     enabled: false,
   };
   let saved: unknown;
@@ -272,7 +272,7 @@ test("local JSON sources can be saved disabled without contacting the source", a
   const dialog = store.getByRole("dialog");
   await dialog.getByLabel("名称", { exact: true }).fill(draft.name);
   await dialog.getByRole("combobox", { name: "类型" }).selectOption("local");
-  await dialog.getByPlaceholder("/srv/harbor/packages").fill(draft.url);
+  await dialog.getByPlaceholder("/srv/mistyberry/packages").fill(draft.url);
   await dialog.getByRole("checkbox").uncheck();
   await dialog.getByRole("button", { name: "保存" }).click();
   await expect(store.locator(".source-table")).toContainText("已停用");
@@ -285,8 +285,8 @@ test("verified built-in entries load the shipped icon before installation", asyn
     ...pkg,
     sourceId: "local-default",
     signatureVerified: true,
-    iconUrl: "/store-icons/harbor-photos.svg",
-    downloadUrl: "/api/system/apps/local-repo/harbor-photos.mbpkg",
+    iconUrl: "/store-icons/mistyberry-photos.svg",
+    downloadUrl: "/api/system/apps/local-repo/mistyberry-photos.mbpkg",
   };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, { installed: [], catalog: [builtIn], publishers: [], sources: [] }),
@@ -324,15 +324,15 @@ test("pending upgrades respect search and keep the SDK sidebar collapsed on reop
   page,
 }) => {
   const browser = {
-    appId: "harbor-browser",
+    appId: "mistyberry-browser",
     name: "MistyBerry Browser",
     icon: "lucide:globe",
     description: "隔离浏览器",
   };
   const api = {
-    appId: "harbor-apiman",
+    appId: "mistyberry-apiman",
     name: "MistyBerry ApiMan",
-    icon: "harbor:api-client",
+    icon: "mistyberry:api-client",
     description: "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket",
   };
   const current = { appId: "current", name: "Current" };
@@ -408,7 +408,7 @@ test("batch approval preserves denied permissions, pauses between chunks and ret
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, {
       installed: [
-        installs.some((item) => item.appId === "harbor-photos")
+        installs.some((item) => item.appId === "mistyberry-photos")
           ? {
               ...active,
               activeVersion: pkg.version,
@@ -496,7 +496,7 @@ test("batch approval preserves denied permissions, pauses between chunks and ret
   await expect(store.locator(".queue")).toHaveCount(0);
   await expect(store.getByText("暂无待升级的软件包")).toBeVisible();
   await expect(all).toHaveCount(0);
-  expect(installs.map((item) => item.appId)).toEqual(["harbor-photos", "other", "other"]);
+  expect(installs.map((item) => item.appId)).toEqual(["mistyberry-photos", "other", "other"]);
   expect(installs.map((item) => item.grantedCapabilities)).toEqual([
     ["files.read"],
     ["files.read", "files.new"],
@@ -569,7 +569,7 @@ test("index pins show trust state and block expired metadata", async ({ page }) 
     indexVerified: true,
     indexExpiresAtMs: Date.now() - 1000,
   };
-  const publisher = { keyId: "official", name: "Harbor" };
+  const publisher = { keyId: "official", name: "MistyBerry" };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, {
       installed: [],
@@ -732,7 +732,7 @@ test("lost update receipt reconciles the installed version while ambiguous reins
 test("update badges wrap before squeezing the installed package name or version", async ({
   page,
 }) => {
-  const identity = { appId: "harbor-apiman", name: "MistyBerry ApiMan", icon: "harbor:api-client" };
+  const identity = { appId: "mistyberry-apiman", name: "MistyBerry ApiMan", icon: "mistyberry:api-client" };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, {
       installed: [

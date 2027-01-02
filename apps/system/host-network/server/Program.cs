@@ -21,8 +21,8 @@ internal static class Program
     /// <returns>进程宿主运行完成任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(NetworkJsonContext.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(NetworkJsonContext.Default);
         builder.Services.Configure<RouteHandlerOptions>(options =>
         {
             options.ThrowOnBadRequest = true;
@@ -31,17 +31,17 @@ internal static class Program
         builder.Services.AddSingleton(_ => new SemaphoreSlim(1, 1));
         builder.Services.AddSingleton(sp =>
         {
-            var dataDir = EnsureSecureDataDirectory(sp.GetRequiredService<HarborAppRuntime>());
+            var dataDir = EnsureSecureDataDirectory(sp.GetRequiredService<MistyBerryAppRuntime>());
             return new NetworkStore(dataDir);
         });
-        builder.Services.AddSingleton(sp => new EnvelopeVault(sp.GetRequiredService<IHarborKernelSdkClient>()));
-        builder.Services.AddSingleton(sp => new KernelNetGatewayClient(sp.GetRequiredService<HarborAppRuntime>()));
+        builder.Services.AddSingleton(sp => new EnvelopeVault(sp.GetRequiredService<IMistyBerryKernelSdkClient>()));
+        builder.Services.AddSingleton(sp => new KernelNetGatewayClient(sp.GetRequiredService<MistyBerryAppRuntime>()));
         builder.Services.AddSingleton(sp => new NetworkCoordinator(
             sp.GetRequiredService<SemaphoreSlim>(),
             sp.GetRequiredService<NetworkStore>(),
             sp.GetRequiredService<EnvelopeVault>(),
             sp.GetRequiredService<KernelNetGatewayClient>(),
-            sp.GetRequiredService<IHarborKernelSdkClient>()));
+            sp.GetRequiredService<IMistyBerryKernelSdkClient>()));
         builder.Services.AddHostedService<BootReconciler>();
 
         await using var app = builder.Build();
@@ -50,7 +50,7 @@ internal static class Program
 
         var coordinator = app.Services.GetRequiredService<NetworkCoordinator>();
 
-        app.UseHarborGateway(new HarborGatewayOptions
+        app.UseMistyBerryGateway(new MistyBerryGatewayOptions
         {
             RequireCallerByDefault = false,
             EnableWebSockets = false,
@@ -60,7 +60,7 @@ internal static class Program
         {
             try
             {
-                _ = ctx.GetHarborCaller();
+                _ = ctx.GetMistyBerryCaller();
                 await next(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
@@ -72,49 +72,49 @@ internal static class Program
         app.MapGet("/status", () => new ServiceStatusDto("ok", PackageVersion));
 
         app.MapGet("/overview", (HttpContext ctx, CancellationToken ct) =>
-            coordinator.GetOverviewAsync(ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.GetOverviewAsync(ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/nics/{name}/apply", (HttpContext ctx, string name, NicApplyInput input, CancellationToken ct) =>
-            coordinator.ApplyNicAsync(name, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.ApplyNicAsync(name, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/rollback/confirm", (HttpContext ctx, RollbackTokenInput? input, CancellationToken ct) =>
-            coordinator.ConfirmRollbackAsync(input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.ConfirmRollbackAsync(input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/rollback/revert", (HttpContext ctx, RollbackTokenInput? input, CancellationToken ct) =>
-            coordinator.RevertRollbackAsync(input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.RevertRollbackAsync(input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/wireguard/interfaces", (HttpContext ctx, WireGuardInterfaceInput input, CancellationToken ct) =>
-            coordinator.CreateWireGuardInterfaceAsync(input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.CreateWireGuardInterfaceAsync(input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPut("/wireguard/interfaces/{id}", (HttpContext ctx, string id, WireGuardInterfaceInput input, CancellationToken ct) =>
-            coordinator.UpdateWireGuardInterfaceAsync(id, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.UpdateWireGuardInterfaceAsync(id, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/wireguard/interfaces/{id}/toggle", (HttpContext ctx, string id, WireGuardToggleInput input, CancellationToken ct) =>
-            coordinator.ToggleWireGuardInterfaceAsync(id, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.ToggleWireGuardInterfaceAsync(id, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapDelete("/wireguard/interfaces/{id}", (HttpContext ctx, string id, int? version, CancellationToken ct) =>
-            coordinator.DeleteWireGuardInterfaceAsync(id, version, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.DeleteWireGuardInterfaceAsync(id, version, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/wireguard/import", (HttpContext ctx, WireGuardImportInput input, CancellationToken ct) =>
-            coordinator.ImportWireGuardConfigAsync("new", input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.ImportWireGuardConfigAsync("new", input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/wireguard/interfaces/{id}/import", (HttpContext ctx, string id, WireGuardImportInput input, CancellationToken ct) =>
-            coordinator.ImportWireGuardConfigAsync(id, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.ImportWireGuardConfigAsync(id, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPost("/wireguard/interfaces/{id}/peers", (HttpContext ctx, string id, WireGuardPeerInput input, CancellationToken ct) =>
-            coordinator.CreateWireGuardPeerAsync(id, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.CreateWireGuardPeerAsync(id, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapPut("/wireguard/interfaces/{id}/peers/{peerId}", (HttpContext ctx, string id, string peerId, WireGuardPeerInput input, CancellationToken ct) =>
-            coordinator.UpdateWireGuardPeerAsync(id, peerId, input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.UpdateWireGuardPeerAsync(id, peerId, input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapDelete("/wireguard/interfaces/{id}/peers/{peerId}", (HttpContext ctx, string id, string peerId, CancellationToken ct) =>
-            coordinator.DeleteWireGuardPeerAsync(id, peerId, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.DeleteWireGuardPeerAsync(id, peerId, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         app.MapGet("/wireguard/interfaces/{id}/peers/{peerId}/client-config", (HttpContext ctx, string id, string peerId, bool? fullTunnel, CancellationToken ct) =>
-            coordinator.ExportClientConfigAsync(id, peerId, fullTunnel, ctx.GetHarborCaller(), ct));
+            coordinator.ExportClientConfigAsync(id, peerId, fullTunnel, ctx.GetMistyBerryCaller(), ct));
 
         app.MapPost("/diagnose", (HttpContext ctx, NetworkDiagnoseInput input, CancellationToken ct) =>
-            coordinator.DiagnoseAsync(input, ctx.GetHarborCaller(), IsEnglish(ctx), ct));
+            coordinator.DiagnoseAsync(input, ctx.GetMistyBerryCaller(), IsEnglish(ctx), ct));
 
         await app.RunAsync().ConfigureAwait(false);
     }
@@ -132,12 +132,12 @@ internal static class Program
     /// </summary>
     /// <param name="runtime">软件包运行时环境快照</param>
     /// <returns>通过安全校验的数据目录绝对路径</returns>
-    private static string EnsureSecureDataDirectory(HarborAppRuntime runtime)
+    private static string EnsureSecureDataDirectory(MistyBerryAppRuntime runtime)
     {
         if (runtime.IsKernelHosted &&
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir)))
         {
-            throw new InvalidOperationException($"托管模式下缺少必需环境变量 {HarborAppHost.EnvAppDataDir}");
+            throw new InvalidOperationException($"托管模式下缺少必需环境变量 {MistyBerryAppHost.EnvAppDataDir}");
         }
 
         var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime.DataDir));
@@ -178,7 +178,7 @@ internal static class Program
                 "caller_required",
                 "缺少有效的 MistyBerry 调用方身份认证上下文",
                 "Valid MistyBerry caller identity context is required"),
-            HarborSdkException sdkEx => new NetworkError(
+            MistyBerrySdkException sdkEx => new NetworkError(
                 sdkEx.StatusCode is >= 400 and <= 599 ? sdkEx.StatusCode : StatusCodes.Status502BadGateway,
                 string.IsNullOrWhiteSpace(sdkEx.ErrorCode) ? "sdk_error" : sdkEx.ErrorCode,
                 string.IsNullOrWhiteSpace(sdkEx.Message) ? "调用 MistyBerry 内核系统能力失败" : sdkEx.Message,
@@ -217,7 +217,7 @@ internal static class Program
 
         ctx.Response.StatusCode = error.Status;
         return ctx.Response.WriteAsJsonAsync(
-            new HarborSdkErrorResponse(error.Code, error.Localize(english)),
-            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+            new MistyBerrySdkErrorResponse(error.Code, error.Localize(english)),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
     }
 }

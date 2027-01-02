@@ -20,12 +20,12 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task CandidateRoutingBrowser()
     {
-        var cpu = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HARBOR_DECISION_STAGE"));
+        var cpu = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MISTYBERRY_DECISION_STAGE"));
         if (cpu)
         {
             StageDecisionModels();
         }
-        var online = Environment.GetEnvironmentVariable("HARBOR_ONLINE_DECISION") == "1";
+        var online = Environment.GetEnvironmentVariable("MISTYBERRY_ONLINE_DECISION") == "1";
         await using var server = online ? new DecisionServer() : null;
         if (server is not null)
         {
@@ -54,7 +54,7 @@ public sealed partial class M3PackageRuntimeTests
                 using var reader = new StreamReader(ctx.Request.Body);
                 var body = await reader.ReadToEndAsync(ctx.RequestAborted);
                 using var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), path[5..] + ctx.Request.QueryString.Value);
-                req.Headers.Add("X-Harbor-Shell", "1");
+                req.Headers.Add("X-MistyBerry-Shell", "1");
                 if (body.Length > 0)
                 {
                     req.Content = new StringContent(body, Encoding.UTF8, "application/json");
@@ -64,7 +64,7 @@ public sealed partial class M3PackageRuntimeTests
                 await result.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
             });
             await bridge.StartAsync();
-            using var legacy = new HarborKernelSdkClient(socket, "test-token");
+            using var legacy = new MistyBerryKernelSdkClient(socket, "test-token");
             Assert.Equal("unsupported", (await legacy.RouteCandidatesAsync(ExampleRequest())).Status);
             var start = new ProcessStartInfo("node")
             {
@@ -73,7 +73,7 @@ public sealed partial class M3PackageRuntimeTests
                 ArgumentList = { "node_modules/@playwright/test/cli.js", "test", "ai-budgets.spec.ts",
                     "-g", "CandidateRoutingBrowser", "--workers=1", "--timeout=65000", "--reporter=list",
                     "--output", Path.Combine(_tempDir, "browser") },
-                Environment = { ["HARBOR_ROUTING_SOCKET"] = socket },
+                Environment = { ["MISTYBERRY_ROUTING_SOCKET"] = socket },
                 RedirectStandardOutput = true
             };
             using var process = Process.Start(start) ?? throw new InvalidOperationException();

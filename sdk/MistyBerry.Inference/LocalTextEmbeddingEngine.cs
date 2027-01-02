@@ -131,7 +131,7 @@ public sealed class LocalTextEmbeddingEngine(CpuInferencePool pool)
                 throw new LocalEmbeddingException("local_embedding_verification_failed", "Model weights SHA-256 mismatch");
             }
 
-            var probeText = string.IsNullOrWhiteSpace(manifest.ProbeInput) ? "harbor-embedding-probe" : manifest.ProbeInput.Trim();
+            var probeText = string.IsNullOrWhiteSpace(manifest.ProbeInput) ? "mistyberry-embedding-probe" : manifest.ProbeInput.Trim();
             var (probeVectors, _) = await InvokeWorkerAsync(entryPath, manifest, [probeText], accountId, ct).ConfigureAwait(false);
             if (probeVectors.Length != 1)
             {

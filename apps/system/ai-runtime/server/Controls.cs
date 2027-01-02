@@ -44,7 +44,7 @@ internal sealed partial class RuntimeSession
         /// <param name="frame">服务端请求帧</param>
         /// <param name="ct">当前流取消信号</param>
         /// <returns>交互事件或已安全拒绝时的空值</returns>
-        internal async Task<HarborSdkAiCliTurnEvent?> ReceiveAsync(JsonElement frame, CancellationToken ct)
+        internal async Task<MistyBerrySdkAiCliTurnEvent?> ReceiveAsync(JsonElement frame, CancellationToken ct)
         {
             var method = frame.GetString("method");
             var args = frame.GetField("params");
@@ -133,7 +133,7 @@ internal sealed partial class RuntimeSession
                 return null;
             }
             _pending[id] = frame.Clone();
-            return new HarborSdkAiCliTurnEvent(question ? "question" : "approval", data.ToJsonString());
+            return new MistyBerrySdkAiCliTurnEvent(question ? "question" : "approval", data.ToJsonString());
         }
 
         /// <summary>
@@ -193,7 +193,7 @@ internal sealed partial class RuntimeSession
         /// <param name="input">已核验的前台请求</param>
         /// <param name="ct">短时控制请求取消信号</param>
         /// <returns>协议确认任务</returns>
-        internal async Task ApplyAsync(HarborSdkCodexRequest input, CancellationToken ct)
+        internal async Task ApplyAsync(MistyBerrySdkCodexRequest input, CancellationToken ct)
         {
             if (input.Engine != engine)
             {
@@ -306,7 +306,7 @@ internal sealed partial class RuntimeSession
     /// <returns>操作确认</returns>
     private async Task<JsonObject> ControlAsync(JsonObject command, CancellationToken ct)
     {
-        var input = command["request"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkCodexRequest) ?? throw new ArgumentException();
+        var input = command["request"].Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkCodexRequest) ?? throw new ArgumentException();
         await ControlAsync(command["key"]!.ToString(), input, command["canWrite"]!.GetValue<bool>(), ct);
         return new JsonObject();
     }
@@ -319,7 +319,7 @@ internal sealed partial class RuntimeSession
     /// <param name="canWrite">当前仍持有工作区写能力</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>控制确认任务</returns>
-    internal Task ControlAsync(string key, HarborSdkCodexRequest request, bool canWrite, CancellationToken ct)
+    internal Task ControlAsync(string key, MistyBerrySdkCodexRequest request, bool canWrite, CancellationToken ct)
     {
         if (!_activeTurns.TryGetValue(key, out var live) || (!canWrite && request.Action is not ("decline" or "interrupt") && live.RequiresWrite))
         {

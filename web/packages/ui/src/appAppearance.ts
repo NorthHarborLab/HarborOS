@@ -1,4 +1,4 @@
-import { harborIconPalettes } from "./appIcons";
+import { mistyberryIconPalettes } from "./appIcons";
 
 /** Nine business-domain dual-color gradient palettes aligned with Section 6.2 of the design system. */
 export const domainIconPalettes = [
@@ -47,8 +47,8 @@ const domainMatchers: ReadonlyArray<{ pattern: RegExp; paletteIndex: number }> =
 export function appIconStyle(name: string, background?: string | null) {
   if (background && /^#[0-9a-f]{6}$/i.test(background))
     return { "--app-start": background, "--app-end": background };
-  const harborPalette = harborIconPalettes[name as keyof typeof harborIconPalettes];
-  if (harborPalette) return { "--app-start": harborPalette[0], "--app-end": harborPalette[1] };
+  const mistyberryPalette = mistyberryIconPalettes[name as keyof typeof mistyberryIconPalettes];
+  if (mistyberryPalette) return { "--app-start": mistyberryPalette[0], "--app-end": mistyberryPalette[1] };
   const normalized = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
   const matched = domainMatchers.find((entry) => entry.pattern.test(normalized));
   const index =

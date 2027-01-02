@@ -10,8 +10,8 @@ import { request } from "../auth/api";
 import type { DesktopStorageCoordinator } from "../localData/desktopStorageSync";
 import AboutDesktopPane from "./AboutDesktopPane.vue";
 import AppStoragePane from "./AppStoragePane.vue";
-import HarborSecurityPane from "./HarborSecurityPane.vue";
-import HarborStatusPane from "./HarborStatusPane.vue";
+import MistyBerrySecurityPane from "./MistyBerrySecurityPane.vue";
+import MistyBerryStatusPane from "./MistyBerryStatusPane.vue";
 import LocaleRegionPane from "./LocaleRegionPane.vue";
 import PersonalizationPane from "./PersonalizationPane.vue";
 import { getShellLabels } from "./i18n";
@@ -259,7 +259,7 @@ function handleTabKeydown(event: KeyboardEvent): void {
               @reload="emit('reloadStorage')"
               @inspect="emit('inspectStorage')"
             />
-            <HarborStatusPane
+            <MistyBerryStatusPane
               v-else-if="tab === 'status'"
               :status="status"
               :loading="statusLoading"
@@ -268,7 +268,7 @@ function handleTabKeydown(event: KeyboardEvent): void {
               :locale="locale"
               @refresh="loadStatus"
             />
-            <HarborSecurityPane
+            <MistyBerrySecurityPane
               v-else-if="tab === 'security'"
               :is-admin="isAdmin"
               :locale="locale"

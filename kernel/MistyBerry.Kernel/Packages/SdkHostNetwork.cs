@@ -41,11 +41,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>宿主机完整网络快照 JSON 响应或 403 拒绝响应</returns>
-    private async Task<IResult> GetHostNetworkSnapshotSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetHostNetworkSnapshotSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var headers = ctx.Request.Headers;
-        var hasExplicitIdentityHeader = headers.ContainsKey(HarborAppHost.HeaderTraceId) ||
-            headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var hasExplicitIdentityHeader = headers.ContainsKey(MistyBerryAppHost.HeaderTraceId) ||
+            headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         var caller = supervisor.ResolveCaller(identity.AppId, headers);
         if (caller is null && (hasExplicitIdentityHeader || !SystemPackageWhitelist.IsSystemPackage(identity.AppId)))
         {
@@ -80,7 +80,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>生成的 X25519 密钥对与预共享密钥响应, 未提权时返回 403</returns>
-    private async Task<IResult> GenerateHostWireGuardKeyPairSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GenerateHostWireGuardKeyPairSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (!TryRequireInFlightAdminSudo(ctx, identity.AppId, out var caller))
@@ -119,7 +119,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>应用后的网络快照与可选 30 秒回滚令牌响应</returns>
-    private async Task<IResult> ApplyHostNicSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ApplyHostNicSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (!TryRequireInFlightAdminSudo(ctx, identity.AppId, out var caller))
@@ -175,7 +175,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>同步后的宿主机网络快照与可选回滚令牌响应</returns>
-    private async Task<IResult> ApplyHostWireGuardSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ApplyHostWireGuardSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (!TryRequireInFlightAdminSudo(ctx, identity.AppId, out var caller))
@@ -233,7 +233,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>拆除完成后的宿主机网络快照响应</returns>
-    private async Task<IResult> BringDownHostWireGuardSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> BringDownHostWireGuardSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (!TryRequireInFlightAdminSudo(ctx, identity.AppId, out var caller))
@@ -288,7 +288,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>确认保留后的最新宿主机网络快照响应</returns>
-    private async Task<IResult> ConfirmHostNetworkRollbackSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ConfirmHostNetworkRollbackSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var caller = ResolveInFlightCaller(ctx, identity.AppId);
@@ -347,7 +347,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>回滚完成后的最新宿主机网络快照响应</returns>
-    private async Task<IResult> RevertHostNetworkRollbackSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> RevertHostNetworkRollbackSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var caller = ResolveInFlightCaller(ctx, identity.AppId);
@@ -410,7 +410,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>连通性诊断输出与延迟结果响应</returns>
-    private async Task<IResult> DiagnoseHostNetworkSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DiagnoseHostNetworkSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var caller = ResolveInFlightCaller(ctx, identity.AppId);
         if (caller is null)
@@ -444,7 +444,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="identity">经实例令牌认证的应用身份</param>
     /// <returns>对账恢复计数与最新网络快照响应, 非系统包调用时返回 403</returns>
-    private async Task<IResult> ReconcileHostWireGuardSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ReconcileHostWireGuardSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (!SystemPackageWhitelist.IsSystemPackage(identity.AppId))
@@ -565,15 +565,15 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前 SDK HTTP 请求上下文</param>
     /// <param name="appId">经实例令牌认证的应用标识</param>
     /// <returns>有效在途调用方身份, 缺失或含后台委托头时返回 null</returns>
-    private HarborCallerIdentity? ResolveInFlightCaller(HttpContext ctx, string appId)
+    private MistyBerryCallerIdentity? ResolveInFlightCaller(HttpContext ctx, string appId)
     {
         var headers = ctx.Request.Headers;
-        if (headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             return null;
         }
 
-        var trace = headers[HarborAppHost.HeaderTraceId];
+        var trace = headers[MistyBerryAppHost.HeaderTraceId];
         if (trace.Count != 1 || string.IsNullOrWhiteSpace(trace[0]))
         {
             return null;
@@ -592,7 +592,7 @@ public sealed partial class KernelSdkSocketHost
     private bool TryRequireInFlightAdminSudo(
         HttpContext ctx,
         string appId,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HarborCallerIdentity? caller)
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out MistyBerryCallerIdentity? caller)
     {
         caller = ResolveInFlightCaller(ctx, appId);
         return caller is { IsAdmin: true, SudoActive: true };
@@ -603,7 +603,7 @@ public sealed partial class KernelSdkSocketHost
     /// </summary>
     /// <param name="timeoutSeconds">套接字单次 RPC 超时秒数</param>
     /// <returns>可用的宿主机桥接客户端</returns>
-    private IHarborHostBridge ResolveHostNetworkBridge(int timeoutSeconds = 35)
+    private IMistyBerryHostBridge ResolveHostNetworkBridge(int timeoutSeconds = 35)
     {
         if (agent is not null and not UnixSocketHostClient)
         {
@@ -672,7 +672,7 @@ public sealed partial class KernelSdkSocketHost
         string category,
         string action,
         string appId,
-        HarborCallerIdentity? caller,
+        MistyBerryCallerIdentity? caller,
         string target,
         string outcome,
         string detail,
@@ -710,8 +710,8 @@ public sealed partial class KernelSdkSocketHost
     {
         var message = KernelLocalizer.Locale(ctx) == "en-US" ? enMessage : zhMessage;
         return Results.Json(
-            new HarborSdkErrorResponse(code, message),
-            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse,
+            new MistyBerrySdkErrorResponse(code, message),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse,
             statusCode: status);
     }
 
@@ -765,8 +765,8 @@ public sealed partial class KernelSdkSocketHost
         }
 
         return Results.Json(
-            new HarborSdkErrorResponse(ex.ErrorCode, message),
-            HarborAppSdkJsonContext.Default.HarborSdkErrorResponse,
+            new MistyBerrySdkErrorResponse(ex.ErrorCode, message),
+            MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse,
             statusCode: status);
     }
 }

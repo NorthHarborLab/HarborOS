@@ -13,7 +13,7 @@ export * from "@desktop/ui/useMotion";
 export * from "@desktop/ui/pageTransition";
 export * from "@desktop/ui/useAppLoading";
 export * from "@desktop/ui/useAppFeedback";
-export * from "@desktop/ui/useHarborDesktop";
+export * from "@desktop/ui/useMistyBerryDesktop";
 export * from "@desktop/ui/useWindowSettings";
 export * from "@desktop/ui/useToastFeedback";
 export * from "@desktop/ui/useFormDraft";

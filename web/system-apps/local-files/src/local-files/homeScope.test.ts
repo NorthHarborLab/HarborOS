@@ -19,8 +19,8 @@ describe("local-files $HOME sandbox, Sudo transitions, and persistent command ba
       expect(isWithinHome("/home/hope", "/home/hope")).toBe(true);
       expect(isWithinHome("/home/hope/", "/home/hope")).toBe(true);
       expect(isWithinHome("/home/hope", "/home/hope/")).toBe(true);
-      expect(isWithinHome("/home/hope/projects/harbor/", "/home/hope/")).toBe(true);
-      expect(isWithinHome("/home/hope/.harbor/local-file-index.db", "/home/hope")).toBe(true);
+      expect(isWithinHome("/home/hope/projects/mistyberry/", "/home/hope/")).toBe(true);
+      expect(isWithinHome("/home/hope/.mistyberry/local-file-index.db", "/home/hope")).toBe(true);
     });
 
     it("rejects sibling prefix collisions, parent paths, root, and .. traversal escapes", () => {

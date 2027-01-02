@@ -76,7 +76,7 @@ export function createBackupClient(): Client {
       return {
         ticket: ticket.ticket,
         downloadUrl: ticket.directUrl,
-        fileName: item?.fileName ?? `harbor-backup-${id}.hbk`,
+        fileName: item?.fileName ?? `mistyberry-backup-${id}.hbk`,
         sizeBytes: item?.sizeBytes ?? 0,
         decrypted: false,
         expiresAt: new Date(ticket.expiresAtMs).toISOString(),

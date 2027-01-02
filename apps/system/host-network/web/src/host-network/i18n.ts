@@ -666,7 +666,7 @@ export const NETWORK_DICTIONARY = {
   },
   wgFieldNatMasquerade: {
     "zh-CN": "启用 NAT 动态伪装（允许对端借宿主机访问外网/内网）",
-    "en-US": "Enable NAT Masquerade (HARBOR-WG-NAT)",
+    "en-US": "Enable NAT Masquerade (MISTYBERRY-WG-NAT)",
   },
   wgFieldNatOutInterface: {
     "zh-CN": "NAT 出站网卡（留空自动匹配默认路由网卡）",
@@ -677,8 +677,8 @@ export const NETWORK_DICTIONARY = {
     "en-US": "Auto (Default route interface)",
   },
   wgFieldAllowLanForward: {
-    "zh-CN": "允许隧道流量转发至宿主机局域网 (HARBOR-WG-FWD)",
-    "en-US": "Allow LAN subnet forwarding (HARBOR-WG-FWD)",
+    "zh-CN": "允许隧道流量转发至宿主机局域网 (MISTYBERRY-WG-FWD)",
+    "en-US": "Allow LAN subnet forwarding (MISTYBERRY-WG-FWD)",
   },
   wgFieldEnableNow: {
     "zh-CN": "保存后立即启动隧道（并在重启后自动恢复）",

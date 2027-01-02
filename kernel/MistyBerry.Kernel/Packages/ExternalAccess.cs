@@ -172,8 +172,8 @@ public sealed partial class AppProcessSupervisor
         }
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, "http://harbor-app.local/_public-transfer");
-            message.Headers.Add("X-Harbor-Transfer", ticket);
+            using var message = new HttpRequestMessage(HttpMethod.Post, "http://mistyberry-app.local/_public-transfer");
+            message.Headers.Add("X-MistyBerry-Transfer", ticket);
             message.Content = new ByteArrayContent(body);
             return await entry.Client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
         }

@@ -346,7 +346,7 @@ export const t = createTranslator({
   managedMcpOnly: {
     "zh-CN": "当前引擎没有提供原生 MCP 服务清单。可在同步预览中查看 MistyBerry 托管的服务。",
     "en-US":
-      "Native MCP discovery is unavailable for this engine. Review Harbor-managed services in the sync preview.",
+      "Native MCP discovery is unavailable for this engine. Review MistyBerry-managed services in the sync preview.",
   },
   discoveryNote: {
     "zh-CN": "原生目录包含手动安装的资源。同步只处理已托管的项目。",

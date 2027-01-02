@@ -5,7 +5,7 @@ using MistyBerry.AppSdk;
 namespace MistyBerry.Packager;
 
 /// <summary>
-/// 描述 harbor-packager check 对软件包工程或构建暂存目录的静态合规检查报告
+/// 描述 mistyberry-packager check 对软件包工程或构建暂存目录的静态合规检查报告
 /// </summary>
 /// <param name="Passed">是否零错误通过全部检查</param>
 /// <param name="Errors">阻断交付的错误诊断列表</param>
@@ -90,7 +90,7 @@ public static partial class PackageProjectChecker
         {
             using var document = JsonDocument.Parse(File.ReadAllBytes(manifestPath),
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var manifest = document.RootElement.Deserialize(HarborAppSdkJsonContext.Default.HarborPackageManifest)
+            var manifest = document.RootElement.Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
                 ?? throw new InvalidOperationException("manifest.json deserialized to null");
             MbpkgArchiveBuilder.ValidateManifest(manifest);
             if (manifest.Capabilities is null || manifest.Capabilities.Any(string.IsNullOrWhiteSpace))
@@ -127,7 +127,7 @@ public static partial class PackageProjectChecker
     /// <param name="errors">错误收集列表</param>
     /// <param name="warnings">警告收集列表</param>
     private static void CheckManifestBoundaries(
-        HarborPackageManifest manifest,
+        MistyBerryPackageManifest manifest,
         bool approvedSystemPackage,
         List<string> errors,
         List<string> warnings)
@@ -165,7 +165,7 @@ public static partial class PackageProjectChecker
     /// <param name="root">项目或暂存根目录</param>
     /// <param name="manifest">软件清单对象</param>
     /// <param name="errors">错误收集列表</param>
-    private static void CheckEntrypoints(string root, HarborPackageManifest manifest, List<string> errors)
+    private static void CheckEntrypoints(string root, MistyBerryPackageManifest manifest, List<string> errors)
     {
         var isHeadless = manifest.Headless || manifest.Backend?.Headless == true;
         if (!isHeadless || !string.IsNullOrWhiteSpace(manifest.WebEntry))

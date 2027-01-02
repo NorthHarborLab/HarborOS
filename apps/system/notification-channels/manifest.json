@@ -3,8 +3,8 @@
   "id": "notification-channels",
   "name": "通知配置",
   "description": "维护外部通知发送渠道与级别路由策略",
-  "version": "1.1.4",
-  "icon": "harbor:notification-channels",
+  "version": "1.1.5",
+  "icon": "mistyberry:notification-channels",
   "webEntry": "index.html",
   "defaultSize": {
     "width": 1240,

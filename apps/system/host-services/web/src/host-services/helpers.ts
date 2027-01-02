@@ -54,7 +54,7 @@ const CRITICAL_UNIT_PREFIXES = [
   "dbus.",
   "network",
   "NetworkManager.",
-  "harbor-",
+  "mistyberry-",
   "postgresql",
   "docker.",
   "containerd.",

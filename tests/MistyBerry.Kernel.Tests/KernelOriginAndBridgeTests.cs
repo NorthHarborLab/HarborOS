@@ -104,27 +104,27 @@ public sealed class KernelOriginAndBridgeTests
             Directory.CreateDirectory(Path.Combine(srcDir, "web"));
             Directory.CreateDirectory(Path.Combine(srcDir, "server", "linux-x64"));
 
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 SchemaVersion: 1,
-                Id: "harbor-apiman",
+                Id: "mistyberry-apiman",
                 Name: "MistyBerry ApiMan",
                 Description: "全栈接口调试软件",
                 Version: "1.0.0",
-                Icon: "harbor:api-client",
+                Icon: "mistyberry:api-client",
                 WebEntry: "index.html",
-                DefaultSize: new HarborWindowSize(1200, 760),
-                MinSize: new HarborWindowSize(800, 520),
+                DefaultSize: new MistyBerryWindowSize(1200, 760),
+                MinSize: new MistyBerryWindowSize(800, 520),
                 Capabilities: ["secrets.read"],
-                Backend: new HarborAppBackendSpec("harbor-apiman", 300));
+                Backend: new MistyBerryAppBackendSpec("mistyberry-apiman", 300));
 
             await File.WriteAllBytesAsync(
                 Path.Combine(srcDir, "manifest.json"),
-                JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                JsonSerializer.SerializeToUtf8Bytes(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
             await File.WriteAllTextAsync(
                 Path.Combine(srcDir, "web", "index.html"),
                 "<!doctype html><title>MistyBerry ApiMan</title>");
             await File.WriteAllTextAsync(
-                Path.Combine(srcDir, "server", "linux-x64", "harbor-apiman"),
+                Path.Combine(srcDir, "server", "linux-x64", "mistyberry-apiman"),
                 "ELF-FAKE-NATIVE-AOT-BINARY");
 
             var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
@@ -136,9 +136,9 @@ public sealed class KernelOriginAndBridgeTests
             var verified = MbpkgArchiveBuilder.VerifyAndExtractSplit(
                 mbpkgStream,
                 pubPem,
-                Path.Combine(dataDir, "public-packages", "harbor-apiman", "1.0.0"),
-                Path.Combine(dataDir, "private-apps", "harbor-apiman", "1.0.0"));
-            Assert.Equal("harbor-apiman", verified.Id);
+                Path.Combine(dataDir, "public-packages", "mistyberry-apiman", "1.0.0"),
+                Path.Combine(dataDir, "private-apps", "mistyberry-apiman", "1.0.0"));
+            Assert.Equal("mistyberry-apiman", verified.Id);
 
             await using var app = await KernelApplication.BuildInitializedAsync(
                 [],
@@ -152,13 +152,13 @@ public sealed class KernelOriginAndBridgeTests
 
             using var client = app.GetTestClient();
 
-            using var shellBlocked = await client.GetAsync("http://192.168.31.88:81/packages/harbor-apiman/1.0.0/index.html");
+            using var shellBlocked = await client.GetAsync("http://192.168.31.88:81/packages/mistyberry-apiman/1.0.0/index.html");
             Assert.Equal(HttpStatusCode.NotFound, shellBlocked.StatusCode);
 
             using var pkgReq = new HttpRequestMessage(
                 HttpMethod.Get,
-                "http://192.168.31.88:82/packages/harbor-apiman/1.0.0/index.html");
-            pkgReq.Headers.Add("Cookie", "harbor_session=secret");
+                "http://192.168.31.88:82/packages/mistyberry-apiman/1.0.0/index.html");
+            pkgReq.Headers.Add("Cookie", "mistyberry_session=secret");
             pkgReq.Headers.Add("Authorization", "Bearer top-secret");
             using var pkgResp = await client.SendAsync(pkgReq);
             Assert.Equal(HttpStatusCode.OK, pkgResp.StatusCode);
@@ -166,7 +166,7 @@ public sealed class KernelOriginAndBridgeTests
             Assert.Contains("MistyBerry ApiMan", await pkgResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
             using var backendAttempt = await client.GetAsync(
-                "http://192.168.31.88:82/packages/harbor-apiman/1.0.0/linux-x64/harbor-apiman");
+                "http://192.168.31.88:82/packages/mistyberry-apiman/1.0.0/linux-x64/mistyberry-apiman");
             Assert.Equal(HttpStatusCode.NotFound, backendAttempt.StatusCode);
 
             using var apiOnPackageOrigin = await client.GetAsync("http://192.168.31.88:82/desktop-config.json");
@@ -189,7 +189,7 @@ public sealed class KernelOriginAndBridgeTests
         try
         {
             var dataDir = Path.Combine(tempDir, "kernel-data");
-            var assetsDir = Path.Combine(dataDir, "public-packages", "harbor-code", "1.1.0", "assets", "csharp");
+            var assetsDir = Path.Combine(dataDir, "public-packages", "mistyberry-code", "1.1.0", "assets", "csharp");
             Directory.CreateDirectory(assetsDir);
 
             var payload = new byte[64 * 1024];
@@ -212,7 +212,7 @@ public sealed class KernelOriginAndBridgeTests
             await app.StartAsync();
 
             using var client = app.GetTestClient();
-            const string url = "http://192.168.31.88:82/packages/harbor-code/1.1.0/assets/csharp/sample.wasm";
+            const string url = "http://192.168.31.88:82/packages/mistyberry-code/1.1.0/assets/csharp/sample.wasm";
 
             using var gzipReq = new HttpRequestMessage(HttpMethod.Get, url);
             gzipReq.Headers.Add("Accept-Encoding", "gzip, deflate");
@@ -289,16 +289,16 @@ public sealed class KernelOriginAndBridgeTests
 
             using var client = app.GetTestClient();
             using var first = await client.GetAsync(
-                $"http://192.168.31.88:83/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
+                $"http://192.168.31.88:83/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
             Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
             Assert.True(first.Headers.TryGetValues("Set-Cookie", out var cookies));
             var cookieHeader = string.Join(";", cookies);
-            Assert.Contains("__harbor_preview=", cookieHeader, StringComparison.Ordinal);
+            Assert.Contains("__mistyberry_preview=", cookieHeader, StringComparison.Ordinal);
             Assert.Contains("httponly", cookieHeader, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("secure", cookieHeader, StringComparison.OrdinalIgnoreCase);
 
             using var replay = await client.GetAsync(
-                $"http://192.168.31.88:83/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
+                $"http://192.168.31.88:83/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
             Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
         }
         finally
@@ -338,7 +338,7 @@ public sealed class KernelOriginAndBridgeTests
     /// <returns>临时目录完整路径</returns>
     private static string CreateTempDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), "harbor-os-tests-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(Path.GetTempPath(), "mb-os-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

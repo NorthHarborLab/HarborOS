@@ -7,8 +7,8 @@ import { installSession, json, primary } from "./helpers/session";
 import { directCall } from "./helpers/sdk";
 
 // Exercise a packaged independent app in the real Shell. Only the kernel and remote stream are mocked.
-const stage = process.env.HARBOR_BROWSER_STAGE;
-test.skip(!stage, "Set HARBOR_BROWSER_STAGE to a built MistyBerry Browser package directory");
+const stage = process.env.MISTYBERRY_BROWSER_STAGE;
+test.skip(!stage, "Set MISTYBERRY_BROWSER_STAGE to a built MistyBerry Browser package directory");
 // Chromium sends downloads outside page.route. Serve the signed package on a separate origin.
 const assets = createServer();
 let origin: string;
@@ -20,7 +20,7 @@ test.beforeAll(async () => {
     const file = path.slice(prefix.length);
     if (
       !path.startsWith(prefix) ||
-      !/^(index\.html|harbor-connect\.zip|assets\/[\w.-]+)$/.test(file)
+      !/^(index\.html|mistyberry-connect\.zip|assets\/[\w.-]+)$/.test(file)
     )
       return response.writeHead(404).end();
     try {
@@ -69,7 +69,7 @@ for (const engine of ["selkies", "native"]) {
       protocolVersion: 1,
       icon: "Globe",
       permissions: [],
-      hpkgBackend: true,
+      mbpkgBackend: true,
       entryUrl: origin + entry + "index.html",
     };
     const errors: string[] = [];
@@ -123,9 +123,9 @@ for (const engine of ["selkies", "native"]) {
     let running = false,
       ended = 0,
       navigated = "";
-    await page.route("**/api/apps/harbor-browser/**", (route) => {
+    await page.route("**/api/apps/mistyberry-browser/**", (route) => {
       const req = route.request();
-      const path = new URL(req.url()).pathname.split("/harbor-browser")[1];
+      const path = new URL(req.url()).pathname.split("/mistyberry-browser")[1];
       switch (path) {
         case "/profiles/personal":
           return json(route, {
@@ -215,7 +215,7 @@ for (const engine of ["selkies", "native"]) {
       key?: string;
       eventType?: string;
     }[] = [];
-    await page.routeWebSocket("**/api/apps/harbor-browser/**", (ws) => {
+    await page.routeWebSocket("**/api/apps/mistyberry-browser/**", (ws) => {
       streams++;
       publish = (payload) => ws.send(JSON.stringify(payload));
       ws.onMessage((data) => {
@@ -262,15 +262,15 @@ for (const engine of ["selkies", "native"]) {
     await open();
     expect(opened).toHaveLength(0);
     const save = async (label: string) => {
-      if (process.env.HARBOR_BROWSER_QA_DIR)
+      if (process.env.MISTYBERRY_BROWSER_QA_DIR)
         await win.screenshot({
-          path: join(process.env.HARBOR_BROWSER_QA_DIR, engine + "-" + label + ".png"),
+          path: join(process.env.MISTYBERRY_BROWSER_QA_DIR, engine + "-" + label + ".png"),
         });
     };
     await expect(f.locator("html")).toHaveAttribute("data-theme", desktop ? "dark" : "light");
     await save("launcher");
     const navigation = manager.getByRole("tablist", { name: "浏览器功能导航" });
-    const rail = manager.locator(".harbor-sidebar-layout__rail");
+    const rail = manager.locator(".mistyberry-sidebar-layout__rail");
     await expect(navigation).toHaveAttribute("aria-orientation", "vertical");
     await expect(navigation.getByRole("tab")).toHaveCount(4);
     await expect(rail).toHaveCSS("width", "204px");
@@ -297,9 +297,9 @@ for (const engine of ["selkies", "native"]) {
       page.waitForEvent("download"),
       launcher.getByRole("link", { name: "下载 Chrome 扩展" }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe("harbor-connect.zip");
+    expect(download.suggestedFilename()).toBe("mistyberry-connect.zip");
     expect(readFileSync(await download.path())).toEqual(
-      readFileSync(join(stage!, "web", "harbor-connect.zip")),
+      readFileSync(join(stage!, "web", "mistyberry-connect.zip")),
     );
     await connect.click();
     await launcher.getByText("会话仓与代理", { exact: true }).click();
@@ -359,9 +359,9 @@ for (const engine of ["selkies", "native"]) {
       const grant = page.getByRole("dialog").filter({ hasText: "全部可用内网地址" });
       await expect(grant).toBeVisible();
       await expect(grant).toContainText("工作会话");
-      if (process.env.HARBOR_BROWSER_QA_DIR) {
+      if (process.env.MISTYBERRY_BROWSER_QA_DIR) {
         await grant.screenshot({
-          path: join(process.env.HARBOR_BROWSER_QA_DIR, "selkies-network.png"),
+          path: join(process.env.MISTYBERRY_BROWSER_QA_DIR, "selkies-network.png"),
           animations: "disabled",
         });
       }
@@ -400,9 +400,9 @@ for (const engine of ["selkies", "native"]) {
       });
       const pickerDialog = f.getByRole("dialog").filter({ hasText: "选择上传文件" });
       await expect(pickerDialog.getByRole("button", { name: "MistyBerry 文件" })).toBeVisible();
-      if (process.env.HARBOR_BROWSER_QA_DIR) {
+      if (process.env.MISTYBERRY_BROWSER_QA_DIR) {
         await pickerDialog.screenshot({
-          path: join(process.env.HARBOR_BROWSER_QA_DIR, "selkies-picker.png"),
+          path: join(process.env.MISTYBERRY_BROWSER_QA_DIR, "selkies-picker.png"),
           animations: "disabled",
         });
       }
@@ -468,9 +468,9 @@ for (const engine of ["selkies", "native"]) {
     await page.mouse.move(normal!.x + 720, normal!.y + 350, { steps: 4 });
     await page.mouse.up();
     await expect(win).toHaveCSS("width", minSize.width + "px");
-    if (process.env.HARBOR_BROWSER_QA_DIR)
+    if (process.env.MISTYBERRY_BROWSER_QA_DIR)
       await bar.screenshot({
-        path: join(process.env.HARBOR_BROWSER_QA_DIR, engine + "-narrow.png"),
+        path: join(process.env.MISTYBERRY_BROWSER_QA_DIR, engine + "-narrow.png"),
       });
     expect(
       await bar.evaluate(

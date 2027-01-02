@@ -43,6 +43,6 @@ export const operations = {
   LuksAddKeySlot: ["新增口令槽", "addLuksKeySlot"],
   LuksRemoveKeySlot: ["删除密钥槽", "removeLuksKeySlot"],
 } as const satisfies Record<Kind, [string, keyof DesktopHostDisks]>;
-export const mountPattern = "/mnt/harbor/[a-z0-9][a-z0-9_\\-]{0,46}[a-z0-9]";
-export const mapperPattern = "harbor_crypt_[a-z0-9_]{1,40}";
+export const mountPattern = "/mnt/mistyberry/[a-z0-9][a-z0-9_\\-]{0,46}[a-z0-9]";
+export const mapperPattern = "mistyberry_crypt_[a-z0-9_]{1,40}";
 export const MiB = 1048576;

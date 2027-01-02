@@ -391,7 +391,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             WorkdirMountPath: "/workspace",
             ExplicitEnvironment: new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["HARBOR_MCP_STDIO_BRIDGE"] = "enabled-test-token",
+                ["MISTYBERRY_MCP_STDIO_BRIDGE"] = "enabled-test-token",
             });
 
         var args = HostProcessStreamRunner.BuildCleanroomArguments(
@@ -405,10 +405,10 @@ public sealed class IsolationCgroupAndCleanroomTests
         Assert.Contains("--unshare-net", args);
         Assert.Contains("--clearenv", args);
         Assert.Contains("--die-with-parent", args);
-        Assert.Contains("HARBOR_MCP_STDIO_BRIDGE", args);
+        Assert.Contains("MISTYBERRY_MCP_STDIO_BRIDGE", args);
 
         var realHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var hostMarkerName = $"harbor-home-secret-{Guid.NewGuid():N}.txt";
+        var hostMarkerName = $"mistyberry-home-secret-{Guid.NewGuid():N}.txt";
         var hostMarkerPath = !string.IsNullOrWhiteSpace(realHome) && Directory.Exists(realHome)
             ? Path.Combine(realHome, hostMarkerName)
             : null;
@@ -426,11 +426,11 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             var client = UnixSocketHostClient.CreateFromTokenFile(socketPath, server.AuthTokenFile);
             var script = hostMarkerPath is not null
-                ? $"printf 'PWD=%s\\nHOME=%s\\nMCP=%s\\n' \"$(pwd)\" \"$HOME\" \"$HARBOR_MCP_STDIO_BRIDGE\"; " +
+                ? $"printf 'PWD=%s\\nHOME=%s\\nMCP=%s\\n' \"$(pwd)\" \"$HOME\" \"$MISTYBERRY_MCP_STDIO_BRIDGE\"; " +
                   $"if [ -e '{hostMarkerPath}' ]; then echo REAL_HOME_VISIBLE; else echo REAL_HOME_HIDDEN; fi; " +
                   "if touch /workspace/write_probe 2>/dev/null; then echo WORKSPACE_WRITABLE; else echo WORKSPACE_READONLY; fi; " +
                   "if touch \"$HOME/ok.txt\" 2>/dev/null; then echo TEMP_HOME_WRITABLE; else echo TEMP_HOME_FAILED; fi"
-                : "printf 'PWD=%s\\nHOME=%s\\nMCP=%s\\n' \"$(pwd)\" \"$HOME\" \"$HARBOR_MCP_STDIO_BRIDGE\"; " +
+                : "printf 'PWD=%s\\nHOME=%s\\nMCP=%s\\n' \"$(pwd)\" \"$HOME\" \"$MISTYBERRY_MCP_STDIO_BRIDGE\"; " +
                   "if [ -d /home ]; then echo REAL_HOME_VISIBLE; else echo REAL_HOME_HIDDEN; fi; " +
                   "if touch /workspace/write_probe 2>/dev/null; then echo WORKSPACE_WRITABLE; else echo WORKSPACE_READONLY; fi; " +
                   "if touch \"$HOME/ok.txt\" 2>/dev/null; then echo TEMP_HOME_WRITABLE; else echo TEMP_HOME_FAILED; fi";
@@ -460,11 +460,11 @@ public sealed class IsolationCgroupAndCleanroomTests
                 DisableNetwork: true,
                 McpStdioBridgeEnv: new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["HARBOR_MCP_BRIDGE_MODE"] = "stdio-only",
+                    ["MISTYBERRY_MCP_BRIDGE_MODE"] = "stdio-only",
                 });
             var cliRun = await AiCliService.RunCommandInCleanroomAsync(
                 "/bin/sh",
-                ["-c", "echo MODE=$HARBOR_MCP_BRIDGE_MODE; echo HOME=$HOME; ls /home 2>&1 || echo NO_REAL_HOME"],
+                ["-c", "echo MODE=$MISTYBERRY_MCP_BRIDGE_MODE; echo HOME=$HOME; ls /home 2>&1 || echo NO_REAL_HOME"],
                 cliCleanroom,
                 TimeSpan.FromSeconds(15));
             Assert.Equal(0, cliRun.ExitCode);
@@ -495,13 +495,13 @@ public sealed class IsolationCgroupAndCleanroomTests
             return;
         }
 
-        var spec = new HarborAppBackendSpec("bin", MaxMemoryMb: 128);
+        var spec = new MistyBerryAppBackendSpec("bin", MaxMemoryMb: 128);
         var start = new ProcessStartInfo("/bin/true");
         var id = Guid.NewGuid().ToString("N");
         start.Environment["INVOCATION_ID"] = id;
         AppProcessSupervisor.ConfigureResourceQuotaStartInfo(start, "/bin/true", spec, forceSystemdScope: true);
         var unit = Assert.Single(start.ArgumentList, arg => arg.StartsWith("--unit=", StringComparison.Ordinal));
-        Assert.Matches($"^--unit=harbor-app-{id}-[0-9a-f]{{32}}[.]scope$", unit);
+        Assert.Matches($"^--unit=mistyberry-app-{id}-[0-9a-f]{{32}}[.]scope$", unit);
         Assert.Contains("--property=TimeoutStopSec=3s", start.ArgumentList);
         AppProcessSupervisor.ConfigureResourceQuotaStartInfo(start, "/bin/true", spec, forceSystemdScope: true);
         Assert.DoesNotContain(unit, start.ArgumentList);
@@ -538,7 +538,7 @@ public sealed class IsolationCgroupAndCleanroomTests
         AppProcessSupervisor.ConfigureResourceQuotaStartInfo(
             startWithSystemd,
             "/opt/app/bin",
-            new HarborAppBackendSpec("bin", MaxMemoryMb: 256, CpuQuotaPercent: 50),
+            new MistyBerryAppBackendSpec("bin", MaxMemoryMb: 256, CpuQuotaPercent: 50),
             forceSystemdScope: true);
         Assert.Equal("/usr/bin/systemd-run", startWithSystemd.FileName);
         Assert.Contains("CPUQuota=50%", startWithSystemd.ArgumentList);
@@ -548,7 +548,7 @@ public sealed class IsolationCgroupAndCleanroomTests
         AppProcessSupervisor.ConfigureResourceQuotaStartInfo(
             startFallback,
             "/opt/app/bin",
-            new HarborAppBackendSpec("bin", MaxMemoryMb: 128, CpuQuotaPercent: 50),
+            new MistyBerryAppBackendSpec("bin", MaxMemoryMb: 128, CpuQuotaPercent: 50),
             forceSystemdScope: false);
         if (File.Exists("/usr/bin/nice"))
         {
@@ -558,17 +558,17 @@ public sealed class IsolationCgroupAndCleanroomTests
         }
 
         var envProbe = new ProcessStartInfo("/bin/true");
-        envProbe.Environment["HARBOR_HOST_AGENT_AUTH_TOKEN"] = "secret-token";
-        envProbe.Environment["HARBOR_HOST_AGENT_AUTH_TOKEN_FILE"] = "/run/harbor/host-agent.token";
-        envProbe.Environment["Harbor__HostAgentAuthTokenFile"] = "/run/harbor/host-agent.token";
-        envProbe.Environment["CREDENTIALS_DIRECTORY"] = "/run/credentials/harbor-kernel.service";
-        envProbe.Environment[HarborAppHost.EnvAppSocket] = "/tmp/app.sock";
+        envProbe.Environment["MISTYBERRY_HOST_AGENT_AUTH_TOKEN"] = "secret-token";
+        envProbe.Environment["MISTYBERRY_HOST_AGENT_AUTH_TOKEN_FILE"] = "/run/mistyberry/host-agent.token";
+        envProbe.Environment["MistyBerry__HostAgentAuthTokenFile"] = "/run/mistyberry/host-agent.token";
+        envProbe.Environment["CREDENTIALS_DIRECTORY"] = "/run/credentials/mistyberry-kernel.service";
+        envProbe.Environment[MistyBerryAppHost.EnvAppSocket] = "/tmp/app.sock";
         AppProcessSupervisor.StripSensitiveKernelEnvironment(envProbe);
-        Assert.False(envProbe.Environment.ContainsKey("HARBOR_HOST_AGENT_AUTH_TOKEN"));
-        Assert.False(envProbe.Environment.ContainsKey("HARBOR_HOST_AGENT_AUTH_TOKEN_FILE"));
-        Assert.False(envProbe.Environment.ContainsKey("Harbor__HostAgentAuthTokenFile"));
+        Assert.False(envProbe.Environment.ContainsKey("MISTYBERRY_HOST_AGENT_AUTH_TOKEN"));
+        Assert.False(envProbe.Environment.ContainsKey("MISTYBERRY_HOST_AGENT_AUTH_TOKEN_FILE"));
+        Assert.False(envProbe.Environment.ContainsKey("MistyBerry__HostAgentAuthTokenFile"));
         Assert.False(envProbe.Environment.ContainsKey("CREDENTIALS_DIRECTORY"));
-        Assert.True(envProbe.Environment.ContainsKey(HarborAppHost.EnvAppSocket));
+        Assert.True(envProbe.Environment.ContainsKey(MistyBerryAppHost.EnvAppSocket));
 
         if (!OperatingSystem.IsLinux())
         {
@@ -808,7 +808,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             }
 
             // 预置一个已存在的安装目录内容以验证 APT 失败时不会被破坏
-            var existingSeedDir = Path.Combine(tempDir, "public-packages", "harbor-store", "9.9.9");
+            var existingSeedDir = Path.Combine(tempDir, "public-packages", "mistyberry-store", "9.9.9");
             Directory.CreateDirectory(existingSeedDir);
             var sentinelFile = Path.Combine(existingSeedDir, "keep-me.txt");
             await File.WriteAllTextAsync(sentinelFile, "intact");
@@ -816,17 +816,17 @@ public sealed class IsolationCgroupAndCleanroomTests
             const string seedWithMissingApt = """
                 {
                   "schemaVersion": 1,
-                  "id": "harbor-store",
+                  "id": "mistyberry-store",
                   "name": "MistyBerry Store",
                   "description": "系统软件中心测试包",
                   "version": "9.9.9",
-                  "icon": "harbor:app-store",
+                  "icon": "mistyberry:app-store",
                   "webEntry": "index.html",
                   "defaultSize": { "width": 900, "height": 600 },
                   "minSize": { "width": 600, "height": 400 },
                   "capabilities": [],
                   "aptDependencies": [
-                    { "package": "harbor-nonexistent-apt-pkg-xyz-999999" }
+                    { "package": "mistyberry-nonexistent-apt-pkg-xyz-999999" }
                   ]
                 }
                 """;
@@ -999,7 +999,7 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             using var http = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
             using var bootResp = await http.GetAsync(
-                $"http://127.0.0.1:{kernelPreviewPort}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
+                $"http://127.0.0.1:{kernelPreviewPort}/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}");
             Assert.Equal(HttpStatusCode.NoContent, bootResp.StatusCode);
             Assert.True(bootResp.Headers.TryGetValues("Set-Cookie", out var setCookies));
             var previewCookiePair = setCookies.First().Split(';')[0];
@@ -1008,7 +1008,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             using var probeReq = new HttpRequestMessage(
                 HttpMethod.Get,
                 $"http://127.0.0.1:{kernelPreviewPort}/probe");
-            probeReq.Headers.Add("Cookie", $"{previewCookiePair}; harbor_session=super_secret_cookie");
+            probeReq.Headers.Add("Cookie", $"{previewCookiePair}; mistyberry_session=super_secret_cookie");
             probeReq.Headers.Add("Authorization", "Bearer top_secret_bearer_token");
             using var probeResp = await http.SendAsync(probeReq);
 
@@ -1044,7 +1044,7 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
-    /// 验证 :81 应用代理网关放行携带单次 __harbor_ticket 的 :82/:83 跨源 WebSocket 与流请求, 并严格拒绝外部伪造 Origin, 缺失票据回退 Cookie 及跨源调用 _stream-ticket
+    /// 验证 :81 应用代理网关放行携带单次 __mistyberry_ticket 的 :82/:83 跨源 WebSocket 与流请求, 并严格拒绝外部伪造 Origin, 缺失票据回退 Cookie 及跨源调用 _stream-ticket
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
@@ -1076,27 +1076,27 @@ public sealed class IsolationCgroupAndCleanroomTests
             var sessionCookie = setCookies.First().Split(';')[0];
 
             var supervisor = app.Services.GetRequiredService<AppProcessSupervisor>();
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 SchemaVersion: 1,
-                Id: "harbor-code",
+                Id: "mistyberry-code",
                 Name: "MistyBerry Code",
                 Description: "IDE",
                 Version: "1.1.0",
-                Icon: "harbor:code-studio",
+                Icon: "mistyberry:code-studio",
                 WebEntry: "index.html",
-                DefaultSize: new HarborWindowSize(1280, 800),
-                MinSize: new HarborWindowSize(800, 600),
+                DefaultSize: new MistyBerryWindowSize(1280, 800),
+                MinSize: new MistyBerryWindowSize(800, 600),
                 Capabilities: ["workspaces.rw"],
-                Backend: new HarborAppBackendSpec("harbor-code-server", 300));
-            supervisor.DevSessions["harbor-code"] = new HarborDevSessionRequest(
-                "harbor-code",
+                Backend: new MistyBerryAppBackendSpec("mistyberry-code-server", 300));
+            supervisor.DevSessions["mistyberry-code"] = new MistyBerryDevSessionRequest(
+                "mistyberry-code",
                 5199,
-                Path.Combine(tempDir, "missing-harbor-code.sock"),
+                Path.Combine(tempDir, "missing-mistyberry-code.sock"),
                 manifest);
 
             async Task<string> MintTicketAsync()
             {
-                using var mintReq = new HttpRequestMessage(HttpMethod.Post, "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket")
+                using var mintReq = new HttpRequestMessage(HttpMethod.Post, "http://10.99.0.5:81/api/apps/mistyberry-code/_stream-ticket")
                 {
                     Content = new StringContent("""{"path":"/lsp/ws","query":{"rootPath":"/workspace","languageId":"csharp"}}""", Encoding.UTF8, "application/json"),
                 };
@@ -1108,7 +1108,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                 return doc.RootElement.GetProperty("ticket").GetString()!;
             }
 
-            // 1. 不可信外部 Origin (http://evil.example:82) 即使携带有效 __harbor_ticket 也必须在 :81 Origin 门禁处拦截返回 403, 且不消耗票据
+            // 1. 不可信外部 Origin (http://evil.example:82) 即使携带有效 __mistyberry_ticket 也必须在 :81 Origin 门禁处拦截返回 403, 且不消耗票据
             var validTicket = await MintTicketAsync();
             foreach (var untrustedOrigin in new[]
                      {
@@ -1120,7 +1120,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             {
                 using var evilWsReq = new HttpRequestMessage(
                     HttpMethod.Get,
-                    $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
+                    $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
                 evilWsReq.Headers.Add("Upgrade", "websocket");
                 evilWsReq.Headers.Add("Connection", "Upgrade");
                 evilWsReq.Headers.Add("Origin", untrustedOrigin);
@@ -1130,16 +1130,16 @@ public sealed class IsolationCgroupAndCleanroomTests
 
                 using var evilGetReq = new HttpRequestMessage(
                     HttpMethod.Get,
-                    $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
+                    $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp");
                 evilGetReq.Headers.Add("Origin", untrustedOrigin);
                 using var evilGetResp = await client.SendAsync(evilGetReq);
                 Assert.Equal(HttpStatusCode.Forbidden, evilGetResp.StatusCode);
             }
 
-            // 2. 受信任 :82 PackageOrigin 携带同一未消耗 __harbor_ticket 的 WebSocket/GET 请求通过 :81 Origin 门禁并进入应用代理验票 (无 UDS 进程时返回 502 而非 403/401)
+            // 2. 受信任 :82 PackageOrigin 携带同一未消耗 __mistyberry_ticket 的 WebSocket/GET 请求通过 :81 Origin 门禁并进入应用代理验票 (无 UDS 进程时返回 502 而非 403/401)
             using (var allowedPkgWsReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
             {
                 allowedPkgWsReq.Headers.Add("Upgrade", "websocket");
                 allowedPkgWsReq.Headers.Add("Connection", "Upgrade");
@@ -1153,7 +1153,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             // 3. 单次票据重放时返回 401, 即使同时携带有效 :81 Cookie 也绝不回退 Cookie 鉴权
             using (var replayReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(validTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
             {
                 replayReq.Headers.Add("Upgrade", "websocket");
                 replayReq.Headers.Add("Connection", "Upgrade");
@@ -1167,7 +1167,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var previewTicket = await MintTicketAsync();
             using (var allowedPreviewReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(previewTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(previewTicket)}&rootPath=%2Fworkspace&languageId=csharp"))
             {
                 allowedPreviewReq.Headers.Add("Upgrade", "websocket");
                 allowedPreviewReq.Headers.Add("Connection", "Upgrade");
@@ -1177,7 +1177,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             }
 
             // 5. :82 跨源请求若缺失票据, 票据为空或跨源伪造调用 _stream-ticket 签发端点, 即使带有效 Cookie 也必须返回 403
-            using (var noTicketWs = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/lsp/ws"))
+            using (var noTicketWs = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws"))
             {
                 noTicketWs.Headers.Add("Upgrade", "websocket");
                 noTicketWs.Headers.Add("Connection", "Upgrade");
@@ -1187,7 +1187,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                 Assert.Equal(HttpStatusCode.Forbidden, noTicketResp.StatusCode);
             }
 
-            using (var noTicketGet = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            using (var noTicketGet = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/mistyberry-code/workspaces"))
             {
                 noTicketGet.Headers.Add("Origin", "http://10.99.0.5:82");
                 noTicketGet.Headers.Add("Cookie", sessionCookie);
@@ -1198,7 +1198,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var extraTicket = await MintTicketAsync();
             using (var crossMintReq = new HttpRequestMessage(
                        HttpMethod.Post,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket?__harbor_ticket={Uri.EscapeDataString(extraTicket)}")
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/_stream-ticket?__mistyberry_ticket={Uri.EscapeDataString(extraTicket)}")
                    {
                        Content = new StringContent("""{"path":"/terminal/ws"}""", Encoding.UTF8, "application/json"),
                    })
@@ -1209,11 +1209,11 @@ public sealed class IsolationCgroupAndCleanroomTests
                 Assert.Equal(HttpStatusCode.Forbidden, crossMintResp.StatusCode);
             }
 
-            // 6. 验证 __harbor_ticket 禁止用于 POST 等写请求 (:82 跨源返回 403, :81 同源返回 405, 且不消耗票据也不回退 Cookie)
+            // 6. 验证 __mistyberry_ticket 禁止用于 POST 等写请求 (:82 跨源返回 403, :81 同源返回 405, 且不消耗票据也不回退 Cookie)
             var methodScopedTicket = await MintTicketAsync();
             using (var crossPostWithTicket = new HttpRequestMessage(
                        HttpMethod.Post,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}")
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(methodScopedTicket)}")
                    {
                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
                    })
@@ -1226,7 +1226,7 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             using (var sameOriginPostWithTicket = new HttpRequestMessage(
                        HttpMethod.Post,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}")
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(methodScopedTicket)}")
                    {
                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
                    })
@@ -1240,7 +1240,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             // 7. 验证为 /lsp/ws 签发的票据不可跨子路径用于 /terminal/ws 或 /file, 必须返回 401 且绝不回退 Cookie
             using (var wrongSubPathReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/terminal/ws?__harbor_ticket={Uri.EscapeDataString(methodScopedTicket)}"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/terminal/ws?__mistyberry_ticket={Uri.EscapeDataString(methodScopedTicket)}"))
             {
                 wrongSubPathReq.Headers.Add("Upgrade", "websocket");
                 wrongSubPathReq.Headers.Add("Connection", "Upgrade");
@@ -1251,7 +1251,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             }
 
             // 8. 验证 :82 同主机跨端口 no-referrer 场景 (Sec-Fetch-Site: same-site, 无 Origin/Referer): 无票据携带 :81 Cookie 被 403 拦截; 携带有效票据的 GET 下载放行; cross-site 无源头即使带票据也 403 拦截
-            using (var sameSiteNoTicketReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            using (var sameSiteNoTicketReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/mistyberry-code/workspaces"))
             {
                 sameSiteNoTicketReq.Headers.Add("Sec-Fetch-Site", "same-site");
                 sameSiteNoTicketReq.Headers.Add("Cookie", sessionCookie);
@@ -1262,7 +1262,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var downloadScopedTicket = await MintTicketAsync();
             using (var crossSiteHeaderlessTicketReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
             {
                 crossSiteHeaderlessTicketReq.Headers.Add("Sec-Fetch-Site", "cross-site");
                 using var crossSiteHeaderlessResp = await client.SendAsync(crossSiteHeaderlessTicketReq);
@@ -1271,25 +1271,25 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             using (var sameSiteHeaderlessTicketReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(downloadScopedTicket)}"))
             {
                 sameSiteHeaderlessTicketReq.Headers.Add("Sec-Fetch-Site", "same-site");
                 using var sameSiteHeaderlessResp = await client.SendAsync(sameSiteHeaderlessTicketReq);
                 Assert.Equal(HttpStatusCode.BadGateway, sameSiteHeaderlessResp.StatusCode);
             }
 
-            // 9. 验证纯 HTTP 局域网 IP 无源头请求 (Origin/Referer/Sec-Fetch-Site/X-Harbor-Shell/__harbor_ticket 全缺失) 携带 :81 Cookie 时默认拒绝 (403); 携带 X-Harbor-Shell: 1 或单次票据时正常放行
-            using (var lanNoSourceCookieReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            // 9. 验证纯 HTTP 局域网 IP 无源头请求 (Origin/Referer/Sec-Fetch-Site/X-MistyBerry-Shell/__mistyberry_ticket 全缺失) 携带 :81 Cookie 时默认拒绝 (403); 携带 X-MistyBerry-Shell: 1 或单次票据时正常放行
+            using (var lanNoSourceCookieReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/mistyberry-code/workspaces"))
             {
                 lanNoSourceCookieReq.Headers.Add("Cookie", sessionCookie);
                 using var lanNoSourceCookieResp = await client.SendAsync(lanNoSourceCookieReq);
                 Assert.Equal(HttpStatusCode.Forbidden, lanNoSourceCookieResp.StatusCode);
             }
 
-            using (var lanShellHeaderReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/harbor-code/workspaces"))
+            using (var lanShellHeaderReq = new HttpRequestMessage(HttpMethod.Get, "http://10.99.0.5:81/api/apps/mistyberry-code/workspaces"))
             {
                 lanShellHeaderReq.Headers.Add("Cookie", sessionCookie);
-                lanShellHeaderReq.Headers.Add("X-Harbor-Shell", "1");
+                lanShellHeaderReq.Headers.Add("X-MistyBerry-Shell", "1");
                 using var lanShellHeaderResp = await client.SendAsync(lanShellHeaderReq);
                 Assert.Equal(HttpStatusCode.BadGateway, lanShellHeaderResp.StatusCode);
             }
@@ -1297,7 +1297,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var lanHeaderlessTicket = await MintTicketAsync();
             using (var lanHeaderlessDownloadReq = new HttpRequestMessage(
                        HttpMethod.Get,
-                       $"http://10.99.0.5:81/api/apps/harbor-code/lsp/ws?__harbor_ticket={Uri.EscapeDataString(lanHeaderlessTicket)}"))
+                       $"http://10.99.0.5:81/api/apps/mistyberry-code/lsp/ws?__mistyberry_ticket={Uri.EscapeDataString(lanHeaderlessTicket)}"))
             {
                 using var lanHeaderlessDownloadResp = await client.SendAsync(lanHeaderlessDownloadReq);
                 Assert.Equal(HttpStatusCode.BadGateway, lanHeaderlessDownloadResp.StatusCode);
@@ -1306,7 +1306,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             // 10. 验证无源头携带 :81 Cookie 请求 /api/apps/{appId}/_stream-ticket 及其子路径 (/api/apps/{appId}/_stream-ticket/probe) 同样默认拒绝 (403), 防止通配路由绕过
             using (var headerlessStreamTicketSubpathGet = new HttpRequestMessage(
                        HttpMethod.Get,
-                       "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket/probe"))
+                       "http://10.99.0.5:81/api/apps/mistyberry-code/_stream-ticket/probe"))
             {
                 headerlessStreamTicketSubpathGet.Headers.Add("Cookie", sessionCookie);
                 using var subpathResp = await client.SendAsync(headerlessStreamTicketSubpathGet);
@@ -1315,7 +1315,7 @@ public sealed class IsolationCgroupAndCleanroomTests
 
             using (var headerlessStreamTicketPost = new HttpRequestMessage(
                        HttpMethod.Post,
-                       "http://10.99.0.5:81/api/apps/harbor-code/_stream-ticket")
+                       "http://10.99.0.5:81/api/apps/mistyberry-code/_stream-ticket")
                    {
                        Content = new StringContent("""{"path":"/lsp/ws"}""", Encoding.UTF8, "application/json"),
                    })
@@ -1332,7 +1332,7 @@ public sealed class IsolationCgroupAndCleanroomTests
     }
 
     /// <summary>
-    /// 验证真实 Kestrel 与 UDS 后端套接字之间从 :82 沙箱源携带单次 __harbor_ticket 升级 WebSocket 101 双向通信并剥离上游票据参数
+    /// 验证真实 Kestrel 与 UDS 后端套接字之间从 :82 沙箱源携带单次 __mistyberry_ticket 升级 WebSocket 101 双向通信并剥离上游票据参数
     /// </summary>
     /// <returns>异步验证任务</returns>
     [Fact]
@@ -1344,7 +1344,7 @@ public sealed class IsolationCgroupAndCleanroomTests
         }
 
         var tempDir = CreateTempDirectory();
-        var udsPath = Path.Combine(tempDir, "harbor-code.sock");
+        var udsPath = Path.Combine(tempDir, "mistyberry-code.sock");
         var shellPort = AllocateFreeTcpPort();
         var pkgPort = AllocateFreeTcpPort();
         var previewPort = AllocateFreeTcpPort();
@@ -1360,7 +1360,7 @@ public sealed class IsolationCgroupAndCleanroomTests
         backendApp.UseWebSockets();
         backendApp.Map("/lsp/ws", async ctx =>
         {
-            sawTicketInUpstreamQuery = ctx.Request.Query.ContainsKey("__harbor_ticket");
+            sawTicketInUpstreamQuery = ctx.Request.Query.ContainsKey("__mistyberry_ticket");
             upstreamLang = ctx.Request.Query["languageId"].ToString();
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
@@ -1396,20 +1396,20 @@ public sealed class IsolationCgroupAndCleanroomTests
             await kernelApp.StartAsync();
 
             var supervisor = kernelApp.Services.GetRequiredService<AppProcessSupervisor>();
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 SchemaVersion: 1,
-                Id: "harbor-code",
+                Id: "mistyberry-code",
                 Name: "MistyBerry Code",
                 Description: "IDE",
                 Version: "1.1.0",
-                Icon: "harbor:code-studio",
+                Icon: "mistyberry:code-studio",
                 WebEntry: "index.html",
-                DefaultSize: new HarborWindowSize(1280, 800),
-                MinSize: new HarborWindowSize(800, 600),
+                DefaultSize: new MistyBerryWindowSize(1280, 800),
+                MinSize: new MistyBerryWindowSize(800, 600),
                 Capabilities: ["workspaces.rw"],
-                Backend: new HarborAppBackendSpec("harbor-code-server", 300));
-            supervisor.DevSessions["harbor-code"] = new HarborDevSessionRequest(
-                "harbor-code",
+                Backend: new MistyBerryAppBackendSpec("mistyberry-code-server", 300));
+            supervisor.DevSessions["mistyberry-code"] = new MistyBerryDevSessionRequest(
+                "mistyberry-code",
                 5198,
                 udsPath,
                 manifest);
@@ -1429,7 +1429,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             Assert.True(bootResp.IsSuccessStatusCode);
             var sessionCookie = bootResp.Headers.GetValues("Set-Cookie").First().Split(';')[0];
 
-            using var mintReq = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{shellPort}/api/apps/harbor-code/_stream-ticket")
+            using var mintReq = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{shellPort}/api/apps/mistyberry-code/_stream-ticket")
             {
                 Content = new StringContent("""{"path":"/lsp/ws","query":{"rootPath":"/workspace","languageId":"csharp"}}""", Encoding.UTF8, "application/json"),
             };
@@ -1494,15 +1494,15 @@ public sealed class IsolationCgroupAndCleanroomTests
         }
 
         var digests = allFiles
-            .Select(kv => new HarborPackageFileDigest(
+            .Select(kv => new MistyBerryPackageFileDigest(
                 kv.Key,
                 kv.Value.LongLength,
                 Convert.ToHexStringLower(SHA256.HashData(kv.Value))))
             .ToArray();
         var canonicalPayload = MbpkgPackageInstaller.BuildCanonicalDigestPayload(digests);
         var signature = PackageSigner.SignDetached(canonicalPayload, privateKeyPem);
-        var sigDoc = new HarborPackageSignature(keyId, "ecdsa-p256-sha256", digests, signature);
-        var sigBytes = JsonSerializer.SerializeToUtf8Bytes(sigDoc, HarborAppSdkJsonContext.Default.HarborPackageSignature);
+        var sigDoc = new MistyBerryPackageSignature(keyId, "ecdsa-p256-sha256", digests, signature);
+        var sigBytes = JsonSerializer.SerializeToUtf8Bytes(sigDoc, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageSignature);
 
         var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -1540,7 +1540,7 @@ public sealed class IsolationCgroupAndCleanroomTests
     /// <returns>临时目录完整路径</returns>
     private static string CreateTempDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), "harbor-iso-tests-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(Path.GetTempPath(), "mistyberry-iso-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

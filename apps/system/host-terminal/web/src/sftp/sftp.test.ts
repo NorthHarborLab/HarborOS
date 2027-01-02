@@ -51,13 +51,13 @@ describe("remote-files helpers and business rules", () => {
     const encodedFull = encodeAppIntent({
       intent: "open-remote-files",
       hostId: "42",
-      remotePath: "/srv/harbor//releases/",
+      remotePath: "/srv/mistyberry//releases/",
       localPath: "/home/hope/builds/../artifacts",
     });
     expect(resolveIncomingRemoteFilesIntent(encodedFull)).toEqual({
       kind: "open-remote-files",
       hostId: "42",
-      remotePath: "/srv/harbor/releases",
+      remotePath: "/srv/mistyberry/releases",
       localPath: "/home/hope/artifacts",
     });
 
@@ -88,11 +88,11 @@ describe("remote-files helpers and business rules", () => {
     expect(joinPosixPath("/srv/app/", "/logs/access.log")).toBe("/srv/app/logs/access.log");
     expect(getParentPosixPath("/")).toBeNull();
     expect(getParentPosixPath("/srv")).toBe("/");
-    expect(getParentPosixPath("/srv/harbor/releases")).toBe("/srv/harbor");
-    expect(buildPosixBreadcrumbs("/srv/harbor")).toEqual([
+    expect(getParentPosixPath("/srv/mistyberry/releases")).toBe("/srv/mistyberry");
+    expect(buildPosixBreadcrumbs("/srv/mistyberry")).toEqual([
       { name: "/", path: "/" },
       { name: "srv", path: "/srv" },
-      { name: "harbor", path: "/srv/harbor" },
+      { name: "mistyberry", path: "/srv/mistyberry" },
     ]);
   });
 
@@ -111,12 +111,12 @@ describe("remote-files helpers and business rules", () => {
     expect(
       buildTransferTargetPaths({
         direction: "upload",
-        sourcePath: "/home/hope/releases/harbor-v2.tar.gz",
+        sourcePath: "/home/hope/releases/mistyberry-v2.tar.gz",
         targetDirectory: "/srv/deploy/",
       }),
     ).toEqual({
-      localPath: "/home/hope/releases/harbor-v2.tar.gz",
-      remotePath: "/srv/deploy/harbor-v2.tar.gz",
+      localPath: "/home/hope/releases/mistyberry-v2.tar.gz",
+      remotePath: "/srv/deploy/mistyberry-v2.tar.gz",
     });
 
     expect(

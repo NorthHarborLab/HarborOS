@@ -18,7 +18,7 @@ test("管理员从收起的用量侧栏保存限额，命令面板回读，处�
     expect(verified).toBe(true);
     if (request.method() === "DELETE") {
       const params = new URL(request.url()).searchParams;
-      expect(params.get("scopeKey")).toBe("app:harbor-mind");
+      expect(params.get("scopeKey")).toBe("app:mistyberry-mind");
       expect(params.get("updatedAtMs")).toBe("2");
       policies = [];
     } else {
@@ -31,7 +31,7 @@ test("管理员从收起的用量侧栏保存限额，命令面板回读，处�
       }
       expect(request.headers()["if-none-match"]).toBe("*");
       expect(policy).toEqual({
-        scopeKey: "app:harbor-mind",
+        scopeKey: "app:mistyberry-mind",
         dailyLimitUsd: "1.25",
         maxOutputTokens: 2048,
         maxConcurrency: 2,
@@ -59,7 +59,7 @@ test("管理员从收起的用量侧栏保存限额，命令面板回读，处�
   const save = page.getByRole("button", { name: "保存", exact: true });
   await expect(save).toBeDisabled();
   await page.getByLabel("适用范围").selectOption("app");
-  await page.getByRole("combobox", { name: "选择应用" }).selectOption("harbor-mind");
+  await page.getByRole("combobox", { name: "选择应用" }).selectOption("mistyberry-mind");
   const usd = page.getByPlaceholder("0.00");
   await usd.fill("0");
   await expect(page.getByText(/预算为 0/)).toBeVisible();
@@ -78,7 +78,7 @@ test("管理员从收起的用量侧栏保存限额，命令面板回读，处�
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "搜索应用与命令" }).fill("限额");
   await page.getByText("AI 设置限额", { exact: true }).click();
-  await page.getByLabel("已设置的限额").selectOption("app:harbor-mind");
+  await page.getByLabel("已设置的限额").selectOption("app:mistyberry-mind");
   await expect(usd).toHaveValue("1.25");
   conflict = true;
   await usd.fill("3");
@@ -115,7 +115,7 @@ test("AI 配置侧栏回读长账号和带分隔符的任务，读取失败时�
     if (fail) return json(route, {}, 503);
     return json(
       route,
-      ["account:9223372036854775807", "task:harbor-mind:export:1"].map((scopeKey) => ({
+      ["account:9223372036854775807", "task:mistyberry-mind:export:1"].map((scopeKey) => ({
         ...policy,
         scopeKey,
       })),
@@ -133,7 +133,7 @@ test("AI 配置侧栏回读长账号和带分隔符的任务，读取失败时�
   const list = page.getByLabel("已设置的限额");
   await list.selectOption("account:9223372036854775807");
   await expect(page.getByLabel("账号 ID")).toHaveValue("9223372036854775807");
-  await list.selectOption("task:harbor-mind:export:1");
+  await list.selectOption("task:mistyberry-mind:export:1");
   await expect(page.getByLabel("任务 ID")).toHaveValue("export:1");
   await expect(page.getByPlaceholder("0.00")).toHaveValue("0.001");
   await expect(save).toBeEnabled();
@@ -168,14 +168,14 @@ test("能力路由保存、回读及版本冲突不覆盖变更", async ({ page 
   await tab.click();
   const choices = page.getByRole("combobox", { name: "首选渠道" }).locator("option");
   await expect(choices).toHaveCount(2);
-  await page.getByRole("combobox", { name: "应用", exact: true }).selectOption("harbor-mind");
+  await page.getByRole("combobox", { name: "应用", exact: true }).selectOption("mistyberry-mind");
   await expect(choices).toHaveCount(1);
   await expect(page.getByLabel("用途", { exact: true })).toHaveValue("card-order");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect
     .poll(() => saved)
     .toMatchObject({
-      appId: "harbor-mind",
+      appId: "mistyberry-mind",
       accountId: "9007199254740993",
       purpose: "card-order",
       revision: 1,
@@ -264,7 +264,7 @@ test("用量侧栏按能力过滤未确认费用", async ({ page }) => {
   );
 });
 
-if (process.env.HARBOR_ROUTING_SOCKET) {
+if (process.env.MISTYBERRY_ROUTING_SOCKET) {
   test("CandidateRoutingBrowser 三个系统应用共享真实内核的同一条决策回执", async ({ context }) => {
     await context.route("**/api/system/ai/routing**", async (route) => {
       const r = route.request();
@@ -272,7 +272,7 @@ if (process.env.HARBOR_ROUTING_SOCKET) {
       const result = await new Promise<{ status: number; body: string }>((resolve, reject) => {
         const req = httpRequest(
           {
-            socketPath: process.env.HARBOR_ROUTING_SOCKET,
+            socketPath: process.env.MISTYBERRY_ROUTING_SOCKET,
             path: url.pathname + url.search,
             method: r.method(),
           },
@@ -308,8 +308,8 @@ if (process.env.HARBOR_ROUTING_SOCKET) {
     await expect(settings.getByRole("combobox", { name: "首选渠道" })).toHaveValue(
       "decision/local/local.exact/1",
     );
-    const online = process.env.HARBOR_ONLINE_DECISION === "1";
-    const cpu = !!process.env.HARBOR_DECISION_STAGE && !online;
+    const online = process.env.MISTYBERRY_ONLINE_DECISION === "1";
+    const cpu = !!process.env.MISTYBERRY_DECISION_STAGE && !online;
     if (online) {
       const primary = settings.getByRole("combobox", { name: "首选渠道" });
       const option = primary.locator("option").filter({ hasText: "结构化输出" });

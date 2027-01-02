@@ -42,23 +42,23 @@ describe("devApiClient shell bridge and stream WebSocket URL validation", () => 
     expect(
       resolveApiStreamWebSocketUrl(
         "/api/dev-agent/api-client/stream?ticket=tok_456",
-        "https://harbor.example",
+        "https://mistyberry.example",
       ),
-    ).toBe("wss://harbor.example/api/dev-agent/api-client/stream?ticket=tok_456");
+    ).toBe("wss://mistyberry.example/api/dev-agent/api-client/stream?ticket=tok_456");
 
     expect(() =>
-      resolveApiStreamWebSocketUrl("wss://evil.example/stream?ticket=1", "https://harbor.example"),
+      resolveApiStreamWebSocketUrl("wss://evil.example/stream?ticket=1", "https://mistyberry.example"),
     ).toThrow(/无效/);
     expect(() =>
       resolveApiStreamWebSocketUrl(
         "/api/dev-agent/api-client/stream/../other?ticket=1",
-        "https://harbor.example",
+        "https://mistyberry.example",
       ),
     ).toThrow(/无效/);
     expect(() =>
       resolveApiStreamWebSocketUrl(
         "/api/dev-agent/api-client/stream?foo=1",
-        "https://harbor.example",
+        "https://mistyberry.example",
       ),
     ).toThrow(/票据缺失/);
   });
@@ -85,7 +85,7 @@ describe("devApiClient shell bridge and stream WebSocket URL validation", () => 
     const granted = new Set<string>([read]);
     const bridge = createDevApiClientBridge({
       signal: new AbortController().signal,
-      origin: () => "https://harbor.example",
+      origin: () => "https://mistyberry.example",
       active: () => true,
       can: (p) => granted.has(p),
     });
@@ -259,7 +259,7 @@ describe("devApiClient shell bridge and stream WebSocket URL validation", () => 
           JSON.stringify({
             collectionId: colId,
             content: "### Health\nGET {{baseUrl}}/health\n",
-            savedFilePath: "/srv/harbor/core.http",
+            savedFilePath: "/srv/mistyberry/core.http",
           }),
         ) as never;
       }
@@ -313,12 +313,12 @@ describe("devApiClient shell bridge and stream WebSocket URL validation", () => 
       url: "http://127.0.0.1:8080/events",
     });
     expect(streamTicket.wsUrl).toBe(
-      "wss://harbor.example/api/dev-agent/api-client/stream?ticket=aes_ticket_xyz",
+      "wss://mistyberry.example/api/dev-agent/api-client/stream?ticket=aes_ticket_xyz",
     );
 
     expect((await bridge.importHttp({ content: "GET http://127.0.0.1/health" })).id).toBe(colId);
     expect((await bridge.exportHttp({ collectionId: colId })).savedFilePath).toBe(
-      "/srv/harbor/core.http",
+      "/srv/mistyberry/core.http",
     );
   });
 });

@@ -76,7 +76,7 @@ public sealed partial class KernelSdkSocketHost
         /// </summary>
         /// <param name="after">已读取的字符偏移</param>
         /// <returns>处理结果</returns>
-        internal HarborSdkHostPtyOutputResponse Read(long after)
+        internal MistyBerrySdkHostPtyOutputResponse Read(long after)
         {
             lock (output)
             {
@@ -134,7 +134,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="executable">原始可执行程序名或绝对路径</param>
     /// <param name="caller">可选调用者身份用于探测个人工具目录</param>
     /// <returns>解析后的绝对路径或原始输入</returns>
-    private static string ResolveExecutablePath(string executable, HarborCallerIdentity? caller)
+    private static string ResolveExecutablePath(string executable, MistyBerryCallerIdentity? caller)
     {
         if (string.IsNullOrWhiteSpace(executable) || Path.IsPathFullyQualified(executable))
         {
@@ -184,11 +184,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> ExecuteHost(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ExecuteHost(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkHostExecRequest);
+        var input = await Input(ctx, Sdk.MistyBerrySdkHostExecRequest);
         var timeout = Math.Clamp(input.TimeoutSeconds ?? 30, 1, 300);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var executable = ResolveExecutablePath(input.Executable, caller);
         var payload = new HostSdkExecPayload(executable, input.Arguments.ToArray(), input.WorkingDirectory ?? identity.DataDirectory,
             timeout, ExecutionUid(ctx, identity.AppId, input.RunAsCallerUid));
@@ -199,7 +199,7 @@ public sealed partial class KernelSdkSocketHost
             : agent;
         var result = await client.InvokeAsync("host.sdk.exec", JsonSerializer.Serialize(payload, json.HostSdkExecPayload),
             json.HostSdkExecResult, ctx.RequestAborted);
-        return Results.Json(new HarborSdkHostExecResponse(result.ExitCode, result.Stdout, result.Stderr, result.TimedOut), Sdk.HarborSdkHostExecResponse);
+        return Results.Json(new MistyBerrySdkHostExecResponse(result.ExitCode, result.Stdout, result.Stderr, result.TimedOut), Sdk.MistyBerrySdkHostExecResponse);
     }
 
     /// <summary>
@@ -208,14 +208,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> Docker(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> Docker(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkDockerProxyRequest);
+        var input = await Input(ctx, Sdk.MistyBerrySdkDockerProxyRequest);
         var json = HostBridgeJsonContext.Default;
         var payload = new HostDockerProxyPayload(input.Method, input.Path, input.BodyJson);
         var result = await (agent ?? new UnixSocketHostClient(options.HostAgentSocketPath)).InvokeAsync("host.docker.proxy",
             JsonSerializer.Serialize(payload, json.HostDockerProxyPayload), json.HostDockerProxyResult, ctx.RequestAborted);
-        return Results.Json(new HarborSdkDockerProxyResponse(result.StatusCode, result.Body, result.ContentType), Sdk.HarborSdkDockerProxyResponse);
+        return Results.Json(new MistyBerrySdkDockerProxyResponse(result.StatusCode, result.Body, result.ContentType), Sdk.MistyBerrySdkDockerProxyResponse);
     }
 
     /// <summary>
@@ -224,14 +224,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> Pty(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> Pty(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var app = identity.AppId;
         if (ctx.Request.RouteValues["sessionId"] is not string id)
         {
-            var input = await Input(ctx, Sdk.HarborSdkHostPtyOpenRequest);
-            var caller = supervisor.Caller(app, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+            var input = await Input(ctx, Sdk.MistyBerrySdkHostPtyOpenRequest);
+            var caller = supervisor.Caller(app, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
             var executable = ResolveExecutablePath(input.Executable, caller);
             var uid = ExecutionUid(ctx, app, input.RunAsCallerUid);
             var start = new HostPtyStartPayload(uid, input.WorkingDirectory ?? identity.DataDirectory, executable,
@@ -240,7 +240,7 @@ public sealed partial class KernelSdkSocketHost
             var token = Guid.NewGuid().ToString("N");
             terminals[(app, token)] = created;
             _ = created.Pump();
-            return Results.Json(new HarborSdkHostPtyOpenResponse(token), Sdk.HarborSdkHostPtyOpenResponse);
+            return Results.Json(new MistyBerrySdkHostPtyOpenResponse(token), Sdk.MistyBerrySdkHostPtyOpenResponse);
         }
         if (!terminals.TryGetValue((app, id), out var terminal))
         {
@@ -250,13 +250,13 @@ public sealed partial class KernelSdkSocketHost
         {
             case "read":
                 long.TryParse(ctx.Request.Query["afterOffset"], out var after);
-                return Results.Json(terminal.Read(Math.Max(0, after)), Sdk.HarborSdkHostPtyOutputResponse);
+                return Results.Json(terminal.Read(Math.Max(0, after)), Sdk.MistyBerrySdkHostPtyOutputResponse);
             case "resize":
-                var size = await Input(ctx, Sdk.HarborSdkHostPtyResizeRequest);
+                var size = await Input(ctx, Sdk.MistyBerrySdkHostPtyResizeRequest);
                 await terminal.Session.ResizeAsync(size.Cols, size.Rows, ct);
                 break;
             case "input":
-                var input = await Input(ctx, Sdk.HarborSdkHostPtyInputRequest);
+                var input = await Input(ctx, Sdk.MistyBerrySdkHostPtyInputRequest);
                 await terminal.Session.WriteInputAsync(Encoding.UTF8.GetBytes(input.Data), ct);
                 break;
             default:
@@ -278,7 +278,7 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>活跃伪终端会话</returns>
     private static Task<HostPtySession> StartPtyAsync(string socket, HostPtyStartPayload start, CancellationToken ct)
     {
-        var binary = Path.Combine(AppContext.BaseDirectory, "harbor-host-agent");
+        var binary = Path.Combine(AppContext.BaseDirectory, "mistyberry-host-agent");
         if (!File.Exists(binary))
         {
             var output = new DirectoryInfo(AppContext.BaseDirectory);
@@ -286,7 +286,7 @@ public sealed partial class KernelSdkSocketHost
             if (project?.Name == "MistyBerry.Kernel" && output.Parent?.Parent?.Name == "bin")
             {
                 binary = Path.GetFullPath(Path.Combine(project.FullName, "..", "MistyBerry.HostAgent", "bin",
-                    output.Parent.Name, output.Name, "harbor-host-agent"));
+                    output.Parent.Name, output.Name, "mistyberry-host-agent"));
             }
         }
 

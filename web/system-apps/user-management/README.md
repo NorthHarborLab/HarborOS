@@ -26,7 +26,7 @@
 | 启动权限模式 | `all`                                                                                                                                                                                                                                                                                                                              |
 | 启动权限     | `identity.person/read`                                                                                                                                                                                                                                                                                                             |
 | 可选动作     | `identity.person/create`、`identity.person/edit`、`identity.person/archive`、`identity.person/reset-password`、`identity.person/reset-mfa`、`identity.person/unlock`、`identity.person/create-highest`、`identity.role/read`、`identity.session/read`、`identity.session/revoke`、`identity.device/read`、`identity.device/revoke` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)                                                                                                                                                                                                                                                            |
+| SDK 制品     | [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz)                                                                                                                                                                                                                                                            |
 
 能力声明：`userManagement`=`true`。
 

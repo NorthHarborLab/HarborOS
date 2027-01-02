@@ -4,7 +4,7 @@ import {
   AppSinglePageLayout,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
 } from "@mistyberry/desktop-sdk";
 import { defineAsyncComponent, watch } from "vue";
 import ResourceWidget from "./host-monitor/components/ResourceWidget.vue";
@@ -14,7 +14,7 @@ const HostMonitorApp = defineAsyncComponent(() => import("./host-monitor/HostMon
 
 const bootLoading = useAppLoading({ delayMs: 100, initialLoading: true });
 const { client, context, params, isWidget, isWidgetPopover, isReady, error, feedback } =
-  useHarborDesktop({
+  useMistyBerryDesktop({
     onReady: () => {
       bootLoading.reset();
     },

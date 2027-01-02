@@ -1,4 +1,4 @@
--- HarborOS 本机 CLI 引擎配置表 (os_ai.db)
+-- MistyBerry 本机 CLI 引擎配置表 (os_ai.db)
 
 CREATE TABLE IF NOT EXISTS ai_cli_engines (
     code TEXT PRIMARY KEY,

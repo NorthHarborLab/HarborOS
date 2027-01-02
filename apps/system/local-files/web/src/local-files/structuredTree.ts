@@ -615,7 +615,7 @@ function buildXmlStructuredNode(el: InternalXmlElement, id: string): StructuredT
     }
   }
 
-  // Compact single-text leaf element: `<Name>Harbor</Name>` -> inline valueText with empty children
+  // Compact single-text leaf element: `<Name>MistyBerry</Name>` -> inline valueText with empty children
   if (
     nonEmptyChildren.length === 1 &&
     nonEmptyChildren[0]!.kind === "text" &&

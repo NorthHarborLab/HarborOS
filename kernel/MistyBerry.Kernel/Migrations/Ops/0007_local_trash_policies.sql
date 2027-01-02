@@ -1,4 +1,4 @@
--- 持久化各账号的 Harbor File 回收站定时清理策略与调度状态
+-- 持久化各账号的 MistyBerry File 回收站定时清理策略与调度状态
 
 CREATE TABLE IF NOT EXISTS local_trash_policies (
     account_id TEXT PRIMARY KEY,

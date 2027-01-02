@@ -755,7 +755,7 @@ function browserPlan(value: unknown): DesktopDevBrowserPlan {
     path.startsWith("//") ||
     path.trim() !== path ||
     /[\0\r\n\\#]/.test(path) ||
-    /^\/__harbor_preview/i.test(path) ||
+    /^\/__mistyberry_preview/i.test(path) ||
     !Array.isArray(steps) ||
     steps.length > 24 ||
     !Array.isArray(postPaths) ||
@@ -768,7 +768,7 @@ function browserPlan(value: unknown): DesktopDevBrowserPlan {
       typeof path !== "string" ||
       !/^\/[a-zA-Z0-9_./-]{0,511}$/.test(path) ||
       path.includes("//") ||
-      /^\/__harbor_preview/i.test(path) ||
+      /^\/__mistyberry_preview/i.test(path) ||
       path.split("/").some((part) => part === "." || part === "..")
     )
       throw invalid();

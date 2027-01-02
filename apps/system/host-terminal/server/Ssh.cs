@@ -22,7 +22,7 @@ internal sealed record HostKey(string Algorithm, string Blob, string Fingerprint
 /// </summary>
 /// <param name="store">档案库</param>
 /// <param name="sdk">内核 SDK 客户端抽象</param>
-internal sealed class Ssh(ProfileStore store, IHarborKernelSdkClient sdk)
+internal sealed class Ssh(ProfileStore store, IMistyBerryKernelSdkClient sdk)
 {
     /// <summary>
     /// 缓存公钥供严格校验使用, 避免每次文件操作都触发匿名握手
@@ -223,7 +223,7 @@ internal sealed class Ssh(ProfileStore store, IHarborKernelSdkClient sdk)
             store.Observe(owner, host, key!.Fingerprint, "healthy", null);
         }
         var name = host.Port == 22 ? host.Host : $"[{host.Host}]:{host.Port}";
-        var credentials = new Credentials(LinuxPty.MemoryFile("harbor_known_hosts",
+        var credentials = new Credentials(LinuxPty.MemoryFile("mistyberry_known_hosts",
             Encoding.UTF8.GetBytes($"{name} {key!.Algorithm} {key.Blob}\n")));
         try
         {
@@ -233,7 +233,7 @@ internal sealed class Ssh(ProfileStore store, IHarborKernelSdkClient sdk)
                 string? prompt;
                 if (host.AuthType == "private-key")
                 {
-                    credentials.Key = LinuxPty.MemoryFile("harbor_ssh_key", KeyBytes(Field(raw,
+                    credentials.Key = LinuxPty.MemoryFile("mistyberry_ssh_key", KeyBytes(Field(raw,
                         "privateKey", "privateKeyPem", "sshPrivateKey", "identityKey", "key", "pem", "value")));
                     prompt = string.IsNullOrEmpty(host.PassphraseSecretReference)
                         ? raw.TrimStart().StartsWith('{') ? Field(raw, "passphrase", "keyPassphrase") : null

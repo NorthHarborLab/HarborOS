@@ -96,7 +96,7 @@ internal sealed partial class TelegramNotificationService
         _vault = vault;
         _http = http;
         _audit = audit;
-        var overrideBase = Environment.GetEnvironmentVariable("HARBOR_TELEGRAM_API_BASE_URL");
+        var overrideBase = Environment.GetEnvironmentVariable("MISTYBERRY_TELEGRAM_API_BASE_URL");
         _baseAddress = !string.IsNullOrWhiteSpace(overrideBase) && Uri.TryCreate(overrideBase, UriKind.Absolute, out var parsed)
             ? parsed
             : DefaultBaseAddress;

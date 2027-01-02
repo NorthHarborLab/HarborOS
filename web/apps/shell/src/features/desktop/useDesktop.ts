@@ -82,7 +82,7 @@ import { createPresenceSampler } from "./presenceSampler";
 import {
   decideCompanionProposal,
   getCompanionSnapshot,
-  harborMindMediaPolicy,
+  mistyberryMindMediaPolicy,
   reportDesktopPresence,
 } from "../companion/api";
 import type { CompanionProposalDecision, CompanionProposalDto } from "../companion/types";
@@ -479,7 +479,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     }
     if (event.type === "task.changed" && event.resource) refreshServerTasks(event.resource);
     if (event.resource === "memo-reminders") {
-      window.dispatchEvent(new CustomEvent("harbor:memo-reminders-changed"));
+      window.dispatchEvent(new CustomEvent("mistyberry:memo-reminders-changed"));
       return;
     }
     if (event.type === "reset") {
@@ -994,7 +994,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
     const installed = apps.value.find((app) => app.id === item.app.id);
     return (
       devWorkbenchMediaPolicy(item.app, installed, auth.permissions) ??
-      harborMindMediaPolicy(item.app, installed, auth.permissions)
+      mistyberryMindMediaPolicy(item.app, installed, auth.permissions)
     );
   }
   function source(item: DesktopWindow) {
@@ -1040,7 +1040,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
       lockRequested.value = true;
       return;
     }
-    if (app.id === "harbor-store" && app.hpkgBackend !== true) {
+    if (app.id === "mistyberry-store" && app.mbpkgBackend !== true) {
       const builtinStore = availableApps.value.find(
         (candidate) => candidate.id === "builtin-package-manager",
       );
@@ -1400,7 +1400,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
                   intentName: entry.name,
                   ...(entry.description ? { description: entry.description } : {}),
                   isPackage:
-                    candidate.hpkgBackend === true ||
+                    candidate.mbpkgBackend === true ||
                     !candidate.entryUrl.includes("/system-packages/"),
                 });
               }
@@ -1452,11 +1452,11 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
       },
       widgets: widgets.api(item.app, connection.signal),
       appBackend:
-        item.app.hpkgBackend === true
+        item.app.mbpkgBackend === true
           ? {
               async createStreamTicket(input) {
                 checkPortal();
-                if (!currentApp()?.hpkgBackend) throw new Error("backend_unavailable");
+                if (!currentApp()?.mbpkgBackend) throw new Error("backend_unavailable");
                 return createStreamTicket(item.app.id, input, connection.signal);
               },
               async request(input) {
@@ -1464,7 +1464,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
                   connection.disposed ||
                   locked ||
                   !current(runtime.context.generation) ||
-                  !currentApp()?.hpkgBackend
+                  !currentApp()?.mbpkgBackend
                 ) {
                   throw Object.assign(new Error("软件包已停用或无权访问"), {
                     code: "FORBIDDEN",
@@ -1489,7 +1489,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
                 }
                 const method = input.method ?? "GET";
                 const headers = new Headers(input.headers);
-                headers.set("X-Harbor-Shell", "1");
+                headers.set("X-MistyBerry-Shell", "1");
                 let body: BodyInit | undefined;
                 if (input.body !== undefined && method !== "GET") {
                   if (typeof input.body === "string") {
@@ -1606,7 +1606,7 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
                   handlerName: handler.name,
                   icon: handler.icon || candidate.icon,
                   isPackage:
-                    candidate.hpkgBackend === true ||
+                    candidate.mbpkgBackend === true ||
                     !candidate.entryUrl.includes("/system-packages/"),
                 });
               }
@@ -1616,10 +1616,10 @@ export function useDesktop(openAiLimits?: () => void, openRouting?: (view: Routi
             matches.unshift({
               appId: "builtin-package-manager",
               appName: "软件中心",
-              appIcon: "harbor:builtin-package-manager",
+              appIcon: "mistyberry:builtin-package-manager",
               handlerId: "sideload-mbpkg",
               handlerName: "使用软件中心安装",
-              icon: "harbor:builtin-package-manager",
+              icon: "mistyberry:builtin-package-manager",
               isPackage: false,
             });
           }

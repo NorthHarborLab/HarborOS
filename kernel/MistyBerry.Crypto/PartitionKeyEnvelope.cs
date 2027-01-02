@@ -143,7 +143,7 @@ public static class PartitionKeyEnvelope
     /// <param name="keyVersion">密钥版本号</param>
     /// <returns>UTF-8 编码的附加认证字节</returns>
     private static byte[] BuildWrapAad(string partitionId, int keyVersion) =>
-        Encoding.UTF8.GetBytes($"harbor.partition-dek.v{keyVersion}:{partitionId}");
+        Encoding.UTF8.GetBytes($"mistyberry.partition-dek.v{keyVersion}:{partitionId}");
 
     /// <summary>
     /// 构造加解密分区数据时使用的附加认证数据
@@ -154,7 +154,7 @@ public static class PartitionKeyEnvelope
     /// <returns>组合后的附加认证字节</returns>
     private static byte[] BuildDataAad(string partitionId, int keyVersion, ReadOnlySpan<byte> associatedData)
     {
-        var prefix = Encoding.UTF8.GetBytes($"harbor.partition-data.v{keyVersion}:{partitionId}:");
+        var prefix = Encoding.UTF8.GetBytes($"mistyberry.partition-data.v{keyVersion}:{partitionId}:");
         var combined = new byte[prefix.Length + associatedData.Length];
         prefix.CopyTo(combined);
         associatedData.CopyTo(combined.AsSpan(prefix.Length));

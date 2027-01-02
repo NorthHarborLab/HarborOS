@@ -23,7 +23,7 @@ internal static class DevSessionRunner
     {
         var manifest = JsonSerializer.Deserialize(
             await File.ReadAllBytesAsync(Path.Combine(projectDirectory, MbpkgArchiveBuilder.ManifestEntryPath)),
-            HarborAppSdkJsonContext.Default.HarborPackageManifest)
+            MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
             ?? throw new InvalidDataException("Empty manifest.json");
         MbpkgArchiveBuilder.ValidateManifest(manifest);
 
@@ -38,13 +38,13 @@ internal static class DevSessionRunner
             throw new ArgumentException("Expected HTTP(S) origin for --kernel");
         }
 
-        var socket = Path.GetFullPath(options.GetValueOrDefault("--backend-socket", "/tmp/harbor-dev.sock"));
-        var request = new HarborDevSessionRequest(manifest.Id, port, socket, manifest);
-        var cookie = options.GetValueOrDefault("--cookie") ?? Environment.GetEnvironmentVariable("HARBOR_DEV_COOKIE");
+        var socket = Path.GetFullPath(options.GetValueOrDefault("--backend-socket", "/tmp/mistyberry-dev.sock"));
+        var request = new MistyBerryDevSessionRequest(manifest.Id, port, socket, manifest);
+        var cookie = options.GetValueOrDefault("--cookie") ?? Environment.GetEnvironmentVariable("MISTYBERRY_DEV_COOKIE");
         if (string.IsNullOrWhiteSpace(cookie))
         {
-            Console.WriteLine($"Preview POST {new Uri(kernel, SessionsPath)} (set HARBOR_DEV_COOKIE to register)");
-            Console.WriteLine(JsonSerializer.Serialize(request, HarborAppSdkJsonContext.Default.HarborDevSessionRequest));
+            Console.WriteLine($"Preview POST {new Uri(kernel, SessionsPath)} (set MISTYBERRY_DEV_COOKIE to register)");
+            Console.WriteLine(JsonSerializer.Serialize(request, MistyBerryAppSdkJsonContext.Default.MistyBerryDevSessionRequest));
             return;
         }
 
@@ -96,9 +96,9 @@ internal static class DevSessionRunner
     /// <param name="client">已设置认证的内核客户端</param>
     /// <param name="request">开发会话配置</param>
     /// <returns>可供注销的会话信息</returns>
-    private static async Task<HarborDevSessionResponse> RegisterAsync(HttpClient client, HarborDevSessionRequest request)
+    private static async Task<MistyBerryDevSessionResponse> RegisterAsync(HttpClient client, MistyBerryDevSessionRequest request)
     {
-        var json = JsonSerializer.Serialize(request, HarborAppSdkJsonContext.Default.HarborDevSessionRequest);
+        var json = JsonSerializer.Serialize(request, MistyBerryAppSdkJsonContext.Default.MistyBerryDevSessionRequest);
         using (var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"))
         {
             using (var response = await client.PostAsync(SessionsPath, content))
@@ -107,10 +107,10 @@ internal static class DevSessionRunner
                 var body = await response.Content.ReadAsStringAsync();
                 var session = string.IsNullOrWhiteSpace(body)
                     ? null
-                    : JsonSerializer.Deserialize(body, HarborAppSdkJsonContext.Default.HarborDevSessionResponse);
+                    : JsonSerializer.Deserialize(body, MistyBerryAppSdkJsonContext.Default.MistyBerryDevSessionResponse);
                 if (session is null || string.IsNullOrWhiteSpace(session.SessionId))
                 {
-                    return new HarborDevSessionResponse(request.AppId, session?.PreviewUrl);
+                    return new MistyBerryDevSessionResponse(request.AppId, session?.PreviewUrl);
                 }
 
                 if (session.SessionId is "." or "..")

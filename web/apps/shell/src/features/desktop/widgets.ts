@@ -248,7 +248,7 @@ export function createWidgets(options: {
         window: { focus: noop, close: noop, open: noop, setDirty: noop, setTitle: noop },
         widgets: api(app, signal, popover),
         appBackend:
-          app.hpkgBackend === true
+          app.mbpkgBackend === true
             ? {
                 async request(input) {
                   if (!allowed()) {
@@ -275,7 +275,7 @@ export function createWidgets(options: {
                   }
                   const method = input.method ?? "GET";
                   const headers = new Headers(input.headers);
-                  headers.set("X-Harbor-Shell", "1");
+                  headers.set("X-MistyBerry-Shell", "1");
                   let body: BodyInit | undefined;
                   if (input.body !== undefined && method !== "GET") {
                     if (typeof input.body === "string") {

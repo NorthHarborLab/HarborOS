@@ -24,32 +24,32 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripCandidatePolicy()
     {
-        await InstallMindPairAsync("harbor-board");
+        await InstallMindPairAsync("mistyberry-board");
         var snapshot = await SendJsonAsync("system/ai/routing");
-        var policy = new AiCandidatePolicy("harbor-mind", snapshot.GetProperty("accountId").GetString()!,
+        var policy = new AiCandidatePolicy("mistyberry-mind", snapshot.GetProperty("accountId").GetString()!,
             "decision", "card-order", ["decision/local/local.exact/1"], "order", false, 0, true, 0);
         const string body = """{"text":"代码和白板","inputModality":"text","brainCoreOverride":"offline","speakReply":false}""";
         var saved = await PutRouteAsync(policy);
-        var sorted = await SendJsonAsync("apps/harbor-mind/turns", body);
+        var sorted = await SendJsonAsync("apps/mistyberry-mind/turns", body);
         var cards = sorted.GetProperty("assistantTurn").GetProperty("screenCards");
         Assert.Equal("diff", cards[0].GetProperty("cardType").GetString());
         Assert.Equal("board", cards[1].GetProperty("cardType").GetString());
         await PutRouteAsync(saved with { Enabled = false });
-        var original = await SendJsonAsync("apps/harbor-mind/turns", body);
+        var original = await SendJsonAsync("apps/mistyberry-mind/turns", body);
         Assert.Equal("board", original.GetProperty("assistantTurn").GetProperty("screenCards")[0].GetProperty("cardType").GetString());
         var row = Assert.Single((await SendJsonAsync("system/ai/routing/usage")).EnumerateArray());
-        Assert.Equal("app:harbor-mind", row.GetProperty("app").GetString());
+        Assert.Equal("app:mistyberry-mind", row.GetProperty("app").GetString());
         Assert.Equal("0", row.GetProperty("cost").GetString());
         Assert.Equal("success", row.GetProperty("status").GetString());
         await PutRouteAsync(policy with { Capability = "rerank", Channels = ["rerank/local/local.lexical/1"] });
-        var reordered = await SendJsonAsync("apps/harbor-mind/turns", body);
+        var reordered = await SendJsonAsync("apps/mistyberry-mind/turns", body);
         Assert.Equal("diff", reordered.GetProperty("assistantTurn").GetProperty("screenCards")[0].GetProperty("cardType").GetString());
         var question = reordered.GetProperty("userTurn");
         var continuation = $$"""{"text":"代码和白板","inputModality":"text","brainCoreOverride":"offline","resumeTurnId":"{{question.GetProperty("turnId").GetString()}}","conversationId":"{{question.GetProperty("conversationId").GetString()}}"}""";
-        var resumed = await SendJsonAsync("apps/harbor-mind/turns", continuation);
+        var resumed = await SendJsonAsync("apps/mistyberry-mind/turns", continuation);
         Assert.Empty(resumed.GetProperty("assistantTurn").GetProperty("screenCards").EnumerateArray());
-        using var duplicate = await SendRawAsync("apps/harbor-mind/turns", continuation, 409);
-        var log = await SendJsonAsync("apps/harbor-mind/operations");
+        using var duplicate = await SendRawAsync("apps/mistyberry-mind/turns", continuation, 409);
+        var log = await SendJsonAsync("apps/mistyberry-mind/operations");
         Assert.Equal("resume/offline", log.GetProperty("turns")[0].GetProperty("route").GetString());
         var rank = Assert.Single((await SendJsonAsync("system/ai/routing/usage?capability=rerank")).EnumerateArray());
         Assert.Equal("local.lexical", rank.GetProperty("model").GetString());
@@ -63,17 +63,17 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripMemory()
     {
-        var cpu = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HARBOR_DECISION_STAGE"));
+        var cpu = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MISTYBERRY_DECISION_STAGE"));
         if (cpu)
         {
             StageDecisionModels();
         }
-        await InstallMindPairAsync("harbor-board");
-        const string mind = "apps/harbor-mind/";
+        await InstallMindPairAsync("mistyberry-board");
+        const string mind = "apps/mistyberry-mind/";
         var account = (await SendJsonAsync("system/ai/routing")).GetProperty("accountId").GetString()!;
         if (cpu)
         {
-            await PutRouteAsync(new AiCandidatePolicy("harbor-mind", account, "decision", "preference-scope",
+            await PutRouteAsync(new AiCandidatePolicy("mistyberry-mind", account, "decision", "preference-scope",
                 ["decision/local/local.scope-zh/2"], "order", false, 0, true, 0));
         }
         await SendJsonAsync(mind + "turns", """{"text":"谢谢","brainCoreOverride":"offline"}""");
@@ -86,7 +86,7 @@ public sealed partial class M3PackageRuntimeTests
         {
             var choice = Assert.Single((await SendJsonAsync("system/ai/routing/usage?capability=decision")).EnumerateArray());
             Assert.Equal("local.scope-zh", choice.GetProperty("model").GetString());
-            if (Environment.GetEnvironmentVariable("HARBOR_MIND_EXPECT_CPU_DENIED") == "1")
+            if (Environment.GetEnvironmentVariable("MISTYBERRY_MIND_EXPECT_CPU_DENIED") == "1")
             {
                 // 外层禁止再开命名空间时单独验证失败路径, 不把取消视为成功分类。
                 Assert.Equal("cancelled", choice.GetProperty("status").GetString());
@@ -113,7 +113,7 @@ public sealed partial class M3PackageRuntimeTests
         Assert.StartsWith("语言文档", baseline);
         Assert.DoesNotContain("英文", baseline);
         Assert.DoesNotContain("不可见", baseline);
-        await PutRouteAsync(new AiCandidatePolicy("harbor-mind", account, "rerank", "memory-recall",
+        await PutRouteAsync(new AiCandidatePolicy("mistyberry-mind", account, "rerank", "memory-recall",
             ["rerank/local/local.lexical/1"], "order", false, 0, true, 0));
         var answer = (await SendJsonAsync(mind + "turns", query)).GetProperty("assistantTurn").GetProperty("content").GetString()!;
         Assert.StartsWith("语言偏好", answer);
@@ -152,8 +152,8 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripProcedure()
     {
-        await InstallMindPairAsync("harbor-agent");
-        const string mind = "apps/harbor-mind/";
+        await InstallMindPairAsync("mistyberry-agent");
+        const string mind = "apps/mistyberry-mind/";
         var core = _app!.Services.GetRequiredService<SqliteDatabase>();
         var ops = _app.Services.GetRequiredKeyedService<SqliteDatabase>("Ops");
         var engine = _app.Services.GetRequiredService<AiCliService>();
@@ -264,9 +264,9 @@ public sealed partial class M3PackageRuntimeTests
     private async Task<JsonElement> AdvanceMindPlanAsync(JsonElement plan, string action)
     {
         var id = plan.GetProperty("id").GetString();
-        using var response = await SendRawAsync("apps/harbor-mind/plans",
+        using var response = await SendRawAsync("apps/mistyberry-mind/plans",
             $$"""{"action":"{{action}}","planId":"{{id}}","operation":"{{plan.GetProperty("operation").GetString()}}"}""", 204);
-        var plans = (await SendJsonAsync("apps/harbor-mind/operations")).GetProperty("plans");
+        var plans = (await SendJsonAsync("apps/mistyberry-mind/operations")).GetProperty("plans");
         return Assert.Single(plans.EnumerateArray(), p => p.GetProperty("id").GetString() == id);
     }
 
@@ -280,9 +280,9 @@ public sealed partial class M3PackageRuntimeTests
     [InlineData(true)]
     public async Task NativeMindRoundTrip(bool accept)
     {
-        await InstallMindPairAsync("harbor-board");
-        const string delegation = "governance/delegations/harbor-mind";
-        const string mind = "apps/harbor-mind/";
+        await InstallMindPairAsync("mistyberry-board");
+        const string delegation = "governance/delegations/mistyberry-mind";
+        const string mind = "apps/mistyberry-mind/";
         const string snapshot = "desktop/companion/snapshot";
         await SendJsonAsync(delegation, """{"scopes":["mind.soma.digest"],"ttlDays":1}""", method: "PUT");
         await SendJsonAsync(mind + "memories", """{"title":"test","kind":"fact","content":"owner"}""", 201);
@@ -296,7 +296,7 @@ public sealed partial class M3PackageRuntimeTests
         await VerifyMindStreamAsync();
         var bus = _app!.Services.GetRequiredService<KernelEventBus>();
         var supervisor = _app.Services.GetRequiredService<AppProcessSupervisor>();
-        var session = await supervisor.EnsureRunningAsync("harbor-mind");
+        var session = await supervisor.EnsureRunningAsync("mistyberry-mind");
         await using var db = new SqliteDatabase(Path.Combine(session.DataDirectory, "mind.db"), readOnly: true);
         const string alert = """{"level":"critical","smartAlerts":1}""";
         var eventId = await bus.PublishInternalAsync("kernel", "os.health.storage", alert);
@@ -325,7 +325,7 @@ public sealed partial class M3PackageRuntimeTests
             return;
         }
         await WaitForMindAsync(db, $"SELECT count(*) FROM mind_delivery WHERE event_id={eventId} AND status='rejected'");
-        Assert.NotEqual(session.Pid, supervisor.GetSessionSnapshot("harbor-mind")?.Pid);
+        Assert.NotEqual(session.Pid, supervisor.GetSessionSnapshot("mistyberry-mind")?.Pid);
         var repeated = await bus.PublishInternalAsync("kernel", "os.health.storage", alert);
         await WaitForMindAsync(db, $"SELECT count(*) FROM mind_event_receipts WHERE event_id={repeated} AND outcome='grounded_suppressed'");
         Assert.Empty((await SendJsonAsync(snapshot)).GetProperty("proposals").EnumerateArray());
@@ -343,19 +343,19 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripWake()
     {
-        await InstallMindPairAsync("harbor-board");
-        const string mind = "apps/harbor-mind/";
-        await SendJsonAsync("governance/delegations/harbor-mind", """{"scopes":["mind.soma.digest"],"ttlDays":1}""", method: "PUT");
+        await InstallMindPairAsync("mistyberry-board");
+        const string mind = "apps/mistyberry-mind/";
+        await SendJsonAsync("governance/delegations/mistyberry-mind", """{"scopes":["mind.soma.digest"],"ttlDays":1}""", method: "PUT");
         using var enable = await SendRawAsync(mind + "plans", """{"action":"enableWake"}""", 204);
         var info = await SendJsonAsync(mind + "operations");
-        var scope = "task:harbor-mind:" + info.GetProperty("wakeTask").GetString();
+        var scope = "task:mistyberry-mind:" + info.GetProperty("wakeTask").GetString();
         var account = (await SendJsonAsync("system/ai/routing")).GetProperty("accountId").GetString()!;
-        await PutRouteAsync(new AiCandidatePolicy("harbor-mind", account, "decision", "soma-wake",
+        await PutRouteAsync(new AiCandidatePolicy("mistyberry-mind", account, "decision", "soma-wake",
             ["decision/local/local.wake/1"], "order", false, 0, true, 0, AllowTasks: true));
         using var budget = await SendRawAsync("system/ai/budgets",
             $$"""{"scopeKey":"{{scope}}","dailyLimitUsd":"1","maxOutputTokens":256,"maxConcurrency":1,"updatedAtMs":0}""", 204, "PUT");
         var bus = _app!.Services.GetRequiredService<KernelEventBus>();
-        var session = await _app.Services.GetRequiredService<AppProcessSupervisor>().EnsureRunningAsync("harbor-mind");
+        var session = await _app.Services.GetRequiredService<AppProcessSupervisor>().EnsureRunningAsync("mistyberry-mind");
         await using var db = new SqliteDatabase(Path.Combine(session.DataDirectory, "mind.db"), readOnly: true);
         await bus.PublishInternalAsync("kernel", "os.sources.changed", """{"action":"granted"}""");
         var id = await bus.PublishInternalAsync("kernel", "os.sources.changed", """{"action":"granted"}""");
@@ -375,17 +375,17 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripApi()
     {
-        await InstallMindPairAsync("harbor-board");
+        await InstallMindPairAsync("mistyberry-board");
         var provider = await SendJsonAsync("system/ai/providers",
             """{"name":"demo","protocol":"openai-compatible","baseUrl":"mock://local","secretKeyRef":"apikey","enabled":true}""", 201);
         await SendJsonAsync("system/ai/models", $$"""
             {"providerId":"{{provider.GetProperty("id").GetString()}}","logicalName":"demo","upstreamModel":"actual",
              "inputPricePer1M":"0","outputPricePer1M":"0","isDefault":true,"enabled":true}
             """, 201);
-        const string path = "apps/harbor-mind/turns";
+        const string path = "apps/mistyberry-mind/turns";
         var first = await SendJsonAsync(path, """{"text":"研发验收和排障","brainCoreOverride":"offline"}""");
         var cards = first.GetProperty("assistantTurn").GetProperty("screenCards");
-        Assert.Contains("harbor-apiman", cards[0].GetProperty("choreographyJson").GetString(), StringComparison.Ordinal);
+        Assert.Contains("mistyberry-apiman", cards[0].GetProperty("choreographyJson").GetString(), StringComparison.Ordinal);
         Assert.Contains("host-logs", cards[1].GetProperty("choreographyJson").GetString(), StringComparison.Ordinal);
         Assert.Contains("open-service-logs", cards[1].GetProperty("choreographyJson").GetString(), StringComparison.Ordinal);
         Assert.Contains("/var/log", cards[1].GetProperty("choreographyJson").GetString(), StringComparison.Ordinal);
@@ -401,7 +401,7 @@ public sealed partial class M3PackageRuntimeTests
         var layout = preview.GetProperty("assistantTurn").GetProperty("screenCards")[0].GetProperty("choreographyJson").GetString();
         Assert.Contains("preview-port", layout, StringComparison.Ordinal);
         Assert.Contains("5173", layout, StringComparison.Ordinal);
-        const string growth = "apps/harbor-mind/growth";
+        const string growth = "apps/mistyberry-mind/growth";
         var dashboard = await SendJsonAsync(growth);
         var rating = $$"""
             {"action":"rate","confirmed":true,"revision":{{dashboard.GetProperty("revision").GetInt64()}},
@@ -422,9 +422,9 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripWorkshop()
     {
-        await InstallMindPairAsync("harbor-board");
-        const string desk = "apps/harbor-mind/workshop";
-        await SendJsonAsync("governance/delegations/harbor-mind", """{"scopes":["mind.soma.digest"],"ttlDays":1}""", method: "PUT");
+        await InstallMindPairAsync("mistyberry-board");
+        const string desk = "apps/mistyberry-mind/workshop";
+        await SendJsonAsync("governance/delegations/mistyberry-mind", """{"scopes":["mind.soma.digest"],"ttlDays":1}""", method: "PUT");
         var provider = await SendJsonAsync("system/ai/providers",
             """{"name":"quorum","protocol":"openai-compatible","baseUrl":"mock://local","secretKeyRef":"apikey","enabled":true}""", 201);
         foreach (var channel in new[] { "one", "two" })
@@ -439,7 +439,7 @@ public sealed partial class M3PackageRuntimeTests
             """);
         Assert.Equal("quorum", review.GetProperty("mode").GetString());
         Assert.Equal(2, review.GetProperty("rows").GetArrayLength());
-        var memory = await SendJsonAsync("apps/harbor-mind/memories", """
+        var memory = await SendJsonAsync("apps/mistyberry-mind/memories", """
             {"kind":"fact","title":"资料","content":"合成样本","purpose":"chat","sensitivity":"normal","projectId":"工作"}
             """, 201);
         var selection = $$"""
@@ -452,7 +452,7 @@ public sealed partial class M3PackageRuntimeTests
         Assert.Equal("waiting", queued.GetProperty("state").GetString());
         using var idle = await SendRawAsync("desktop/presence", """{"state":"idle","idleSeconds":120,"windowFocused":false}""", 204);
         var supervisor = _app!.Services.GetRequiredService<AppProcessSupervisor>();
-        var session = await supervisor.EnsureRunningAsync("harbor-mind");
+        var session = await supervisor.EnsureRunningAsync("mistyberry-mind");
         await using var db = new SqliteDatabase(Path.Combine(session.DataDirectory, "mind.db"), readOnly: true);
         await WaitForMindAsync(db, "SELECT count(*) FROM mind_drill WHERE state='passed' AND backup IS NULL");
         Assert.Equal("passed", (await SendJsonAsync(desk)).GetProperty("state").GetString());
@@ -474,7 +474,7 @@ public sealed partial class M3PackageRuntimeTests
             foreach (var path in new[] { "manifest.json", "web/app.css", "web/app.js", "web/index.html" })
             {
                 var text = files.GetProperty(path).GetString()!;
-                if (Environment.GetEnvironmentVariable("HARBOR_MIND_VERIFIED_CANDIDATES") is { Length: > 0 } verified)
+                if (Environment.GetEnvironmentVariable("MISTYBERRY_MIND_VERIFIED_CANDIDATES") is { Length: > 0 } verified)
                 {
                     Assert.Equal(await File.ReadAllTextAsync(Path.Combine(verified, "candidate-" + patch, path)), text);
                 }
@@ -504,7 +504,7 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativeMindRoundTripPhotoReference()
     {
-        await InstallMindPairAsync("harbor-photos");
+        await InstallMindPairAsync("mistyberry-photos");
         var core = _app!.Services.GetRequiredService<SqliteDatabase>();
         var root = Directory.CreateDirectory(Path.Combine(_tempDir, "album")).FullName;
         await File.WriteAllBytesAsync(Path.Combine(root, "山.png"), Convert.FromBase64String(
@@ -513,21 +513,21 @@ public sealed partial class M3PackageRuntimeTests
         await core.ExecuteWriteAsync("""
             UPDATE accounts SET linux_uid=54999 WHERE username='admin';
             INSERT INTO source_grants(id,account_id,linux_uid,app_id,root,expires_at_ms)
-            SELECT '123456789012345678901234567890ab',id,linux_uid,'harbor-photos',$root,9999999999999
+            SELECT '123456789012345678901234567890ab',id,linux_uid,'mistyberry-photos',$root,9999999999999
             FROM accounts WHERE username='admin';
             """, p => p.AddWithValue("$root", root));
         var supervisor = _app.Services.GetRequiredService<AppProcessSupervisor>();
-        var session = await supervisor.EnsureRunningAsync("harbor-photos");
+        var session = await supervisor.EnsureRunningAsync("mistyberry-photos");
         await using var library = new SqliteDatabase(Path.Combine(session.DataDirectory, "photos.db"), readOnly: true);
         await WaitForMindAsync(library, "SELECT count(*) FROM visible_assets WHERE path='山.png' AND fingerprint IS NOT NULL");
-        var result = await SendJsonAsync("apps/harbor-mind/turns",
+        var result = await SendJsonAsync("apps/mistyberry-mind/turns",
             """{"text":"搜索山照片","inputModality":"text","brainCoreOverride":"offline","speakReply":false}""");
         var card = Assert.Single(result.GetProperty("assistantTurn").GetProperty("screenCards").EnumerateArray());
         Assert.True(card.TryGetProperty("targetReference", out var token) && Guid.TryParseExact(token.GetString(), "N", out _), card.ToString());
         Assert.Equal("open-results", card.GetProperty("targetIntent").GetString());
-        var path = "apps/harbor-photos/results/" + token.GetString();
+        var path = "apps/mistyberry-photos/results/" + token.GetString();
         var redeemed = await SendJsonAsync(path, "{}");
-        Assert.Equal("harbor-mind", redeemed.GetProperty("caller").GetString());
+        Assert.Equal("mistyberry-mind", redeemed.GetProperty("caller").GetString());
         var item = Assert.Single(redeemed.GetProperty("items").EnumerateArray());
         Assert.Equal("123456789012345678901234567890ab", item.GetProperty("source").GetString());
         Assert.False(item.TryGetProperty("path", out _));
@@ -545,11 +545,11 @@ public sealed partial class M3PackageRuntimeTests
         await StartKernelAsync(new FakeAptHostBridge(), tidalGate:
             new MistyBerry.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
-        var stage = Environment.GetEnvironmentVariable("HARBOR_MIND_TEST_STAGE")!;
+        var stage = Environment.GetEnvironmentVariable("MISTYBERRY_MIND_TEST_STAGE")!;
         var (pub, key) = PackageSigner.GenerateKeyPair();
         await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
             new TrustPublisherInput("Mind test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
-        string[] packages = provider == "harbor-photos" ? ["local-files", provider, "harbor-mind"] : [provider, "harbor-mind"];
+        string[] packages = provider == "mistyberry-photos" ? ["local-files", provider, "mistyberry-mind"] : [provider, "mistyberry-mind"];
         foreach (var id in packages)
         {
             var source = Path.Combine(stage, id);
@@ -569,7 +569,7 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>流式交互验证任务</returns>
     private async Task VerifyMindStreamAsync()
     {
-        const string mind = "apps/harbor-mind/";
+        const string mind = "apps/mistyberry-mind/";
         var ticket = await SendJsonAsync(mind + "_stream-ticket", """{"path":"/turns/events"}""");
         using var open = new HttpRequestMessage(HttpMethod.Get, ticket.GetProperty("directUrl").GetString());
         open.Headers.Add("Origin", "http://192.168.1.232:82");

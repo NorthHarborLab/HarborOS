@@ -15,7 +15,7 @@
 
 ## 离线导入
 
-仅适用 Linux x86-64、SSE2、可用的 Bubblewrap 非特权命名空间、系统 Node.js 22 及 glibc 运行库。已验证 Ubuntu 26.04、Node.js 22.22.1。需有 `/usr/bin/node`、`/usr/bin/bwrap`、`/usr/lib64`。准备以下两个原始 npm 压缩包，不要解压或重新打包。可复用相册准备过的缓存，导入不读取图片，也不安装相册。来源及固定 SHA-256 见[导入脚本](../scripts/decision/import.sh)和[相册运行库准备脚本](../apps/harbor-photos/worker/stage-privacy.sh)。
+仅适用 Linux x86-64、SSE2、可用的 Bubblewrap 非特权命名空间、系统 Node.js 22 及 glibc 运行库。已验证 Ubuntu 26.04、Node.js 22.22.1。需有 `/usr/bin/node`、`/usr/bin/bwrap`、`/usr/lib64`。准备以下两个原始 npm 压缩包，不要解压或重新打包。可复用相册准备过的缓存，导入不读取图片，也不安装相册。来源及固定 SHA-256 见[导入脚本](../scripts/decision/import.sh)和[相册运行库准备脚本](../apps/mistyberry-photos/worker/stage-privacy.sh)。
 
 | 本地文件名 | 原始归档 |
 | --- | --- |
@@ -25,12 +25,12 @@
 在仓库根目录执行。以下示例只在临时目录准备测试制品。导入脚本要求两个绝对路径，拒绝替换已有目标，在目标旁建临时目录，验证摘要、形状与固定正反例后再改名。归档来自受信源，摘要校验不能替代来源审查。
 
 ```bash
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/harbor-photos/0.6"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/mistyberry-photos/0.6"
 work=$(mktemp -d)
 bash scripts/decision/import.sh "$cache" "$work/decision-models"
 ```
 
-正式启用时先按[部署手册](deployment.md)准备回退点。由管理员将已核对的目录放到内核 `Harbor:DataDirectory` 下的 `decision-models`，确保仅管理员可写、服务可读。目录含两个模型、工作器、运行库和许可声明。内核启动时才注册这两个版本，未导入时继续使用原有渠道。导入和运行都不会联网下载。启用后复核服务身份能启动沙箱。
+正式启用时先按[部署手册](deployment.md)准备回退点。由管理员将已核对的目录放到内核 `MistyBerry:DataDirectory` 下的 `decision-models`，确保仅管理员可写、服务可读。目录含两个模型、工作器、运行库和许可声明。内核启动时才注册这两个版本，未导入时继续使用原有渠道。导入和运行都不会联网下载。启用后复核服务身份能启动沙箱。
 
 1. 在「AI 配置 → 能力路由」选择当前账号、`ai-playground`、`decision`、`playground`。首选 `decision/local/local.scope-zh/2`，费用上限 0，关闭线上和委托，提权保存。仅在允许自动退回原版时，添加 `decision/local/local.scope-zh/1` 作为备用。
 2. 在「AI 测试 → 路由试验」选择「这次用英文」。预览不派发，运行返回 `once`。到「调用与用量 → 路由记录」核对调用 ID、实际版本、耗时、位置和零费用。
@@ -60,9 +60,9 @@ DOTNET_PROCESSOR_COUNT=1 taskset -c 4 bash scripts/decision/verify.sh "$cache"
 
 [专项用例](../scripts/verify/CpuDecisionIntegration.cs)用隔离内核和真实 SDK 套接字验证核权、零费结算、撤权、版本切换、损坏回退、停用、超时和前台抢占。36 条回归样本与 24 条独立复核样本分别统计。正确数包括正确拒判，错误采纳指选中错误标签或在反例上作出选择。冷、热请求用毫秒记录 P50/P95。每轮进程池峰值按所有已运行版本累计。前台同时记录读取策略接口的额外耗时和原有固定计算任务的 P95 变化。固定任务按 30 组空闲和抢占对照验收，接口读数单独列出。
 
-浏览器复测按[候选路由验收](testing.md#候选路由验收)准备三款前端和临时端口。将其中的内核联调命令替换为以下命令。取消 `HARBOR_DECISION_STAGE` 可单独复核原规则的拒判路径。
+浏览器复测按[候选路由验收](testing.md#候选路由验收)准备三款前端和临时端口。将其中的内核联调命令替换为以下命令。取消 `MISTYBERRY_DECISION_STAGE` 可单独复核原规则的拒判路径。
 
 ```bash
-HARBOR_DECISION_STAGE="$work/decision-models" HARBOR_ROUTING_BROWSER=1 \
+MISTYBERRY_DECISION_STAGE="$work/decision-models" MISTYBERRY_ROUTING_BROWSER=1 \
   dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
 ```

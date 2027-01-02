@@ -10,7 +10,7 @@ internal sealed class SyncPlan
     /// <summary>
     /// 本机所有权文件仅保存配置摘要与托管项名称
     /// </summary>
-    private const string Registry = ".config/harbor-ai-runtime/managed.json";
+    private const string Registry = ".config/mistyberry-ai-runtime/managed.json";
 
     /// <summary>
     /// 本次预览涉及的文件及对应内容

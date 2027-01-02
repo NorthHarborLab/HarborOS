@@ -26,7 +26,7 @@ export function notificationManagementApp(): AppManifest {
     description: "维护全局外部通知发送渠道与按通知级别的目标用户分配策略",
     icon: "Radio",
     version: "1.0.48",
-    entryUrl: process.env.HARBOR_TEST_NOTIFICATION_CHANNELS_ORIGIN ?? "http://127.0.0.1:5694/",
+    entryUrl: process.env.MISTYBERRY_TEST_NOTIFICATION_CHANNELS_ORIGIN ?? "http://127.0.0.1:5694/",
     protocolVersion: 1,
     permissions: ["notification.channel/read"],
     optionalPermissions: [

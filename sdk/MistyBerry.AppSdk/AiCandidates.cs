@@ -5,7 +5,7 @@ namespace MistyBerry.AppSdk;
 /// </summary>
 /// <param name="Id">不含用户信息的短编号</param>
 /// <param name="Label">获准用于判断的最短片段</param>
-public sealed record HarborAiCandidate(string Id, string Label);
+public sealed record MistyBerryAiCandidate(string Id, string Label);
 
 /// <summary>
 /// 在有界候选内作决策或重排, 默认禁止外发与收费
@@ -20,8 +20,8 @@ public sealed record HarborAiCandidate(string Id, string Label);
 /// <param name="MaximumUsd">允许的单次最高美元费用</param>
 /// <param name="TimeoutMs">调用总时限毫秒</param>
 /// <param name="LogicalName">可选的逻辑模型限制</param>
-public sealed record HarborAiCandidateRequest(Guid RequestId, string Capability, string Purpose, string Query,
-    HarborAiCandidate[] Candidates, int Limit = 1, bool LocalOnly = true, decimal MaximumUsd = 0,
+public sealed record MistyBerryAiCandidateRequest(Guid RequestId, string Capability, string Purpose, string Query,
+    MistyBerryAiCandidate[] Candidates, int Limit = 1, bool LocalOnly = true, decimal MaximumUsd = 0,
     int TimeoutMs = 2000, string? LogicalName = null);
 
 /// <summary>
@@ -37,6 +37,6 @@ public sealed record HarborAiCandidateRequest(Guid RequestId, string Capability,
 /// <param name="DurationMs">处理耗时毫秒</param>
 /// <param name="Reason">主选跳过或拒绝原因</param>
 /// <param name="Location">实际处理位置</param>
-public sealed record HarborAiCandidateResult(string Status, string[] Ids, string? InvocationId = null,
+public sealed record MistyBerryAiCandidateResult(string Status, string[] Ids, string? InvocationId = null,
     string? Model = null, string? Version = null, long PolicyVersion = 0, decimal? CostUsd = null,
     long DurationMs = 0, string? Reason = null, string? Location = null);

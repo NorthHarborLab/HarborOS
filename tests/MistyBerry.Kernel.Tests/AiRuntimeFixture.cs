@@ -22,7 +22,7 @@ internal static class AiRuntimeFixture
     /// <returns>原始清单及原生程序路径</returns>
     private static async Task<(string Manifest, string Binary)> BuildAsync()
     {
-        var stage = Environment.GetEnvironmentVariable("HARBOR_AI_RUNTIME_STAGE");
+        var stage = Environment.GetEnvironmentVariable("MISTYBERRY_AI_RUNTIME_STAGE");
         if (string.IsNullOrWhiteSpace(stage))
         {
             var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -44,10 +44,10 @@ internal static class AiRuntimeFixture
             }
             var project = Path.Combine(root.FullName, "apps/system/ai-runtime");
             return (await File.ReadAllTextAsync(Path.Combine(project, "manifest.json")),
-                Path.Combine(project, "server/bin/Release/net11.0/linux-x64/publish/harbor-ai-runtime"));
+                Path.Combine(project, "server/bin/Release/net11.0/linux-x64/publish/mistyberry-ai-runtime"));
         }
         return (await File.ReadAllTextAsync(Path.Combine(stage, "manifest.json")),
-            Path.Combine(stage, "server", "linux-x64", "harbor-ai-runtime"));
+            Path.Combine(stage, "server", "linux-x64", "mistyberry-ai-runtime"));
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ internal static class AiRuntimeFixture
     {
         var publisher = services.GetRequiredService<LocalPublisherKeyStore>();
         var (raw, binary) = await Package.Value;
-        var stage = Directory.CreateTempSubdirectory("harbor-ai-stage-");
+        var stage = Directory.CreateTempSubdirectory("mistyberry-ai-stage-");
         try
         {
             var manifest = JsonNode.Parse(raw)!.AsObject();
@@ -81,7 +81,7 @@ internal static class AiRuntimeFixture
             }
             await File.WriteAllTextAsync(Path.Combine(stage.FullName, "manifest.json"), manifest.ToJsonString());
             var server = stage.CreateSubdirectory("server/linux-x64");
-            File.Copy(binary, Path.Combine(server.FullName, "harbor-ai-runtime"));
+            File.Copy(binary, Path.Combine(server.FullName, "mistyberry-ai-runtime"));
             var archive = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
                 FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
             try

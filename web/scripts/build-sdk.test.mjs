@@ -36,9 +36,9 @@ test("SDK distribution contains only closed imports and declared public dependen
   }
   for (const fnName of [
     "createAppClient",
-    "HarborBackendError",
-    "isHarborBackendError",
-    "useHarborDesktop",
+    "MistyBerryBackendError",
+    "isMistyBerryBackendError",
+    "useMistyBerryDesktop",
     "useWindowIntent",
     "useDesktopStorage",
     "useAppFeedback",
@@ -300,7 +300,7 @@ test("preview is explicit, permission-restricted, isolated and disposable", asyn
     events.dispatchEvent(new Event("pagehide"));
     assert.equal(banner, undefined);
     assert.equal(location.hash, previewHash);
-    assert.ok(history.state.__harborDesktopPreview);
+    assert.ok(history.state.__mistyberryDesktopPreview);
     // A changed bootstrap must never be taken over using a stale preview marker.
     location.hash = "#desktop=real-host-bootstrap";
     assert.throws(

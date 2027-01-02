@@ -15,7 +15,7 @@ public sealed class HostServicesTelemetryTests : IDisposable
     /// <summary>
     /// 隔离测试临时目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-hs-telemetry-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-hs-telemetry-").FullName;
 
     /// <summary>
     /// 用命名管道模拟阻塞的驱动读数, 验证取消采样后摘要请求仍可继续

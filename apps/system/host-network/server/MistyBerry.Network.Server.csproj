@@ -2,13 +2,13 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
-    <AssemblyName>harbor-network-server</AssemblyName>
+    <AssemblyName>mistyberry-network-server</AssemblyName>
     <RootNamespace>MistyBerry.Network.Server</RootNamespace>
     <PublishAot>true</PublishAot>
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MistyBerry.AppSdk" Version="0.6.1" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
     <PackageReference Include="MistyBerry.Sqlite" Version="0.3.0" />
   </ItemGroup>
 </Project>

@@ -387,7 +387,7 @@ export function createCommonServices(options: CommonServiceOptions) {
     try {
       const link = document.createElement("a");
       link.href = url;
-      link.download = `harbor-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `mistyberry-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
     } finally {
       setTimeout(() => URL.revokeObjectURL(url));

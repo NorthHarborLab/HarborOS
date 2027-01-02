@@ -198,7 +198,7 @@ public sealed record AppNavigationDto(
 /// <param name="HostLogs">是否具备系统日志能力</param>
 /// <param name="HostBackup">是否具备备份能力</param>
 /// <param name="HostDisks">是否具备磁盘管理能力</param>
-/// <param name="HpkgBackend">是否为包含按需唤醒后端的 .mbpkg 软件包</param>
+/// <param name="MbpkgBackend">是否为包含按需唤醒后端的 .mbpkg 软件包</param>
 /// <param name="Intents">注册的跨应用意图列表</param>
 /// <param name="Commands">软件声明的静态桌面命令列表</param>
 /// <param name="Services">软件向内核注册的跨应用服务列表</param>
@@ -208,13 +208,13 @@ public sealed record DesktopCatalogItemDto(
     string Kind,
     string Category,
     string Icon,
-    HarborWindowSize DefaultSize,
-    HarborWindowSize MinSize,
+    MistyBerryWindowSize DefaultSize,
+    MistyBerryWindowSize MinSize,
     bool AlwaysAllowed,
     string? EntryUrl,
     string Description,
-    HarborWidgetDefinition[] Widgets,
-    HarborFileHandlerDefinition[] FileHandlers,
+    MistyBerryWidgetDefinition[] Widgets,
+    MistyBerryFileHandlerDefinition[] FileHandlers,
     bool ShowOnDesktopByDefault,
     string Version = "1.0.0",
     int ProtocolVersion = 1,
@@ -246,10 +246,10 @@ public sealed record DesktopCatalogItemDto(
     bool? HostLogs = null,
     bool? HostBackup = null,
     bool? HostDisks = null,
-    bool? HpkgBackend = null,
-    HarborAppIntentDefinition[]? Intents = null,
-    HarborAppCommandDefinition[]? Commands = null,
-    HarborAppServiceDefinition[]? Services = null);
+    bool? MbpkgBackend = null,
+    MistyBerryAppIntentDefinition[]? Intents = null,
+    MistyBerryAppCommandDefinition[]? Commands = null,
+    MistyBerryAppServiceDefinition[]? Services = null);
 
 /// <summary>
 /// 面向桌面前端的只读跨应用服务发现条目

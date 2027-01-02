@@ -295,7 +295,7 @@ public sealed partial class KernelSdkSocketHost
             return (false, "postgres_credential_invalid", 0, false);
         }
 
-        var pgDataDir = Environment.GetEnvironmentVariable("HARBOR_PG_DATA_DIR")
+        var pgDataDir = Environment.GetEnvironmentVariable("MISTYBERRY_PG_DATA_DIR")
             ?? Environment.GetEnvironmentVariable("PGDATA");
         if (!ValidatePgVersionFile(pgDataDir, out _))
         {
@@ -363,13 +363,13 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> Provision(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> Provision(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var app = identity.AppId;
         var cache = ctx.Request.Path.StartsWithSegments("/sdk/v1/cache");
-        var db = cache ? null : await Input(ctx, Sdk.HarborSdkDatabaseProvisionRequest);
-        var redis = cache ? await Input(ctx, Sdk.HarborSdkCacheProvisionRequest) : null;
+        var db = cache ? null : await Input(ctx, Sdk.MistyBerrySdkDatabaseProvisionRequest);
+        var redis = cache ? await Input(ctx, Sdk.MistyBerrySdkCacheProvisionRequest) : null;
         var engine = db?.Engine ?? redis?.Engine;
         var name = db?.Name ?? redis?.KeyPrefix ?? "default";
         if (cache ? engine != "redis" : engine is not ("sqlite" or "postgres") ||
@@ -389,9 +389,9 @@ public sealed partial class KernelSdkSocketHost
             {
                 return Error(ctx, 503, "middleware_redis_unavailable");
             }
-            var value = new HarborSdkCacheProvisionResponse("redis", $"app:{app}:" + redis!.KeyPrefix, "127.0.0.1:6379");
-            data = JsonSerializer.Serialize(value, Sdk.HarborSdkCacheProvisionResponse);
-            result = Results.Json(value, Sdk.HarborSdkCacheProvisionResponse);
+            var value = new MistyBerrySdkCacheProvisionResponse("redis", $"app:{app}:" + redis!.KeyPrefix, "127.0.0.1:6379");
+            data = JsonSerializer.Serialize(value, Sdk.MistyBerrySdkCacheProvisionResponse);
+            result = Results.Json(value, Sdk.MistyBerrySdkCacheProvisionResponse);
         }
         else if (engine == "sqlite")
         {
@@ -406,14 +406,14 @@ public sealed partial class KernelSdkSocketHost
                 await database.ExecuteWriteAsync("PRAGMA user_version=1", cancellationToken: ct);
             }
             var connection = "Data Source=\"" + path.Replace("\"", "\"\"") + "\"";
-            var value = new HarborSdkDatabaseProvisionResponse(engine!, name, connection);
-            data = JsonSerializer.Serialize(value, Sdk.HarborSdkDatabaseProvisionResponse);
-            result = Results.Json(value, Sdk.HarborSdkDatabaseProvisionResponse);
+            var value = new MistyBerrySdkDatabaseProvisionResponse(engine!, name, connection);
+            data = JsonSerializer.Serialize(value, Sdk.MistyBerrySdkDatabaseProvisionResponse);
+            result = Results.Json(value, Sdk.MistyBerrySdkDatabaseProvisionResponse);
         }
         else
         {
             var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(app + "/" + name)));
-            var database = "harbor_" + digest[..32];
+            var database = "mistyberry_" + digest[..32];
             var role = "hbr_" + digest[..24];
             var secretKey = $"db.postgres.{app}.{name}";
             var password = await EnsurePostgresPasswordAsync(app, secretKey, ct);

@@ -37,7 +37,7 @@ internal sealed class EnvelopeVault : IDisposable
     /// <summary>
     /// 内核系统能力 SDK 客户端, 用于在 SecretVault 读取或初始化专属根密钥
     /// </summary>
-    private readonly IHarborKernelSdkClient _sdk;
+    private readonly IMistyBerryKernelSdkClient _sdk;
 
     /// <summary>
     /// 串行化首次向内核 SecretVault 读取或创建根密钥的并发锁
@@ -58,7 +58,7 @@ internal sealed class EnvelopeVault : IDisposable
     /// 使用内核 SDK 客户端初始化信封加密器
     /// </summary>
     /// <param name="sdk">已注入实例身份的内核 SDK 客户端</param>
-    public EnvelopeVault(IHarborKernelSdkClient sdk)
+    public EnvelopeVault(IMistyBerryKernelSdkClient sdk)
     {
         ArgumentNullException.ThrowIfNull(sdk);
         _sdk = sdk;
@@ -178,7 +178,7 @@ internal sealed class EnvelopeVault : IDisposable
                 _cachedMasterKey = decoded;
                 return decoded;
             }
-            catch (HarborSdkException ex) when (ex.StatusCode == StatusCodes.Status404NotFound)
+            catch (MistyBerrySdkException ex) when (ex.StatusCode == StatusCodes.Status404NotFound)
             {
                 // 首次启动尚未初始化专属根密钥, 生成随机 256-bit 密钥并存入 SecretVault
             }
@@ -187,7 +187,7 @@ internal sealed class EnvelopeVault : IDisposable
             var encoded = Convert.ToBase64String(generated);
             await _sdk.PutSecretAsync(
                 MasterSecretKey,
-                new HarborSdkSecretPutRequest(
+                new MistyBerrySdkSecretPutRequest(
                     "Host Network WireGuard Root Key",
                     encoded,
                     "system",

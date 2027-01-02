@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           }"
         >
           <strong class="hp-port-number hp-mono hp-num">:{{ row.port }}</strong>
-          <span v-if="row.isHarborPort" class="hp-core-tag" data-tone="info">
+          <span v-if="row.isMistyBerryPort" class="hp-core-tag" data-tone="info">
             <Shield :size="12" />
             <span>核心保护</span>
           </span>
@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
             PID {{ row.pid }}
           </button>
         </div>
-        <span v-else class="hp-unknown-proc"> 未知（需 harbor-host-agent） </span>
+        <span v-else class="hp-unknown-proc"> 未知（需 mistyberry-host-agent） </span>
       </template>
 
       <template #username="{ row }">

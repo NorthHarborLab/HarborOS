@@ -149,27 +149,27 @@ defineExpose({
 <template>
   <div
     ref="rootRef"
-    class="harbor-split-pane-layout"
+    class="mistyberry-split-pane-layout"
     :class="{ 'is-single-column': isSingleColumn }"
   >
     <AppContextBar v-if="$slots.toolbar">
       <slot name="toolbar" :is-collapsed="isSingleColumn" :active-pane="resolvedPane" />
     </AppContextBar>
 
-    <div class="harbor-split-pane-layout__body">
+    <div class="mistyberry-split-pane-layout__body">
       <aside
         v-show="!isSingleColumn || resolvedPane === 'list'"
-        class="harbor-split-pane-layout__list"
+        class="mistyberry-split-pane-layout__list"
         :style="listStyle"
       >
-        <div v-if="$slots['list-header']" class="harbor-split-pane-layout__pane-header">
+        <div v-if="$slots['list-header']" class="mistyberry-split-pane-layout__pane-header">
           <slot
             name="list-header"
             :is-collapsed="isSingleColumn"
             :open-detail="openDetail"
           />
         </div>
-        <div class="harbor-split-pane-layout__list-content">
+        <div class="mistyberry-split-pane-layout__list-content">
           <slot
             name="list"
             :is-collapsed="isSingleColumn"
@@ -180,7 +180,7 @@ defineExpose({
 
       <div
         v-if="resizable && !isSingleColumn"
-        class="harbor-split-pane-layout__splitter"
+        class="mistyberry-split-pane-layout__splitter"
         role="separator"
         aria-orientation="vertical"
         :aria-label="t('resizeDivider')"
@@ -189,16 +189,16 @@ defineExpose({
 
       <section
         v-show="!isSingleColumn || resolvedPane === 'detail'"
-        class="harbor-split-pane-layout__detail"
+        class="mistyberry-split-pane-layout__detail"
       >
         <div
           v-if="$slots['detail-header'] || isSingleColumn"
-          class="harbor-split-pane-layout__pane-header"
+          class="mistyberry-split-pane-layout__pane-header"
         >
           <button
             v-if="isSingleColumn"
             type="button"
-            class="button harbor-split-pane-layout__back"
+            class="button mistyberry-split-pane-layout__back"
             @click="backToList"
           >
             <AppIcon name="lucide:arrow-left" :size="14" />
@@ -211,7 +211,7 @@ defineExpose({
           />
         </div>
 
-        <div class="harbor-split-pane-layout__detail-content">
+        <div class="mistyberry-split-pane-layout__detail-content">
           <slot
             v-if="hasSelection === false && $slots.empty"
             name="empty"
@@ -235,7 +235,7 @@ defineExpose({
 </template>
 
 <style scoped>
-.harbor-split-pane-layout {
+.mistyberry-split-pane-layout {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -247,14 +247,14 @@ defineExpose({
   color: var(--text);
 }
 
-.harbor-split-pane-layout__body {
+.mistyberry-split-pane-layout__body {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
 }
 
-.harbor-split-pane-layout__list {
+.mistyberry-split-pane-layout__list {
   display: flex;
   flex-direction: column;
   flex: none;
@@ -264,13 +264,13 @@ defineExpose({
   border-right: 1px solid var(--border);
 }
 
-.harbor-split-pane-layout.is-single-column .harbor-split-pane-layout__list {
+.mistyberry-split-pane-layout.is-single-column .mistyberry-split-pane-layout__list {
   flex: 1 1 auto;
   width: 100%;
   border-right: 0;
 }
 
-.harbor-split-pane-layout__pane-header {
+.mistyberry-split-pane-layout__pane-header {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -280,7 +280,7 @@ defineExpose({
   border-bottom: 1px solid var(--border);
 }
 
-.harbor-split-pane-layout__list-content {
+.mistyberry-split-pane-layout__list-content {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -289,7 +289,7 @@ defineExpose({
   overflow: auto;
 }
 
-.harbor-split-pane-layout__splitter {
+.mistyberry-split-pane-layout__splitter {
   flex: none;
   width: 4px;
   margin-left: -2px;
@@ -300,11 +300,11 @@ defineExpose({
   transition: background-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-split-pane-layout__splitter:hover {
+.mistyberry-split-pane-layout__splitter:hover {
   background-color: var(--accent);
 }
 
-.harbor-split-pane-layout__detail {
+.mistyberry-split-pane-layout__detail {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -314,7 +314,7 @@ defineExpose({
   background-color: var(--surface);
 }
 
-.harbor-split-pane-layout__detail-content {
+.mistyberry-split-pane-layout__detail-content {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -323,7 +323,7 @@ defineExpose({
   overflow: auto;
 }
 
-.harbor-split-pane-layout__back {
+.mistyberry-split-pane-layout__back {
   min-height: 30px;
   padding: 0 10px;
   font-size: 12px;

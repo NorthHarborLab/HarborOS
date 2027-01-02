@@ -5,7 +5,7 @@ import {
   AppSidebarLayout,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
   type DesktopMatchedIntentHandler,
   type DesktopOpenParams,
@@ -43,7 +43,7 @@ import {
   validateAndNormalizePreviewPath,
 } from "./helpers";
 
-const { client, feedback, readyPromise } = useHarborDesktop({
+const { client, feedback, readyPromise } = useMistyBerryDesktop({
   onWindowOpened: (params) => {
     void applyIncomingParams(params);
   },

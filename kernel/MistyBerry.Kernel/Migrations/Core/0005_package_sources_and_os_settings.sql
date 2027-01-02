@@ -1,4 +1,4 @@
--- HarborOS 核心数据库 (os_core.db) M3.5 系统参数, 软件包源仓库与个人资料扩展表
+-- MistyBerry 核心数据库 (os_core.db) M3.5 系统参数, 软件包源仓库与个人资料扩展表
 
 CREATE TABLE os_settings (
     setting_key TEXT PRIMARY KEY,

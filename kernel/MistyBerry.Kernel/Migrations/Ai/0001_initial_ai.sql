@@ -1,4 +1,4 @@
--- HarborOS 系统级 AI 路由与成本账本数据库 (os_ai.db) 初始基线结构
+-- MistyBerry 系统级 AI 路由与成本账本数据库 (os_ai.db) 初始基线结构
 
 CREATE TABLE ai_providers (
     id INTEGER PRIMARY KEY,

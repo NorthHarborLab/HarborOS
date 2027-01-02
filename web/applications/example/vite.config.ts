@@ -18,7 +18,7 @@ export default defineConfig({
     headers: isolationHeaders,
     proxy: {
       "/packages/": {
-        target: process.env.HARBOR_API_URL ?? "http://127.0.0.1:8080",
+        target: process.env.MISTYBERRY_API_URL ?? "http://127.0.0.1:8080",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/packages\//, "/api/configuration/desktop-assets/"),
       },

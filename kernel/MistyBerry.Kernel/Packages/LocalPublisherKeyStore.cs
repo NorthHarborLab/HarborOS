@@ -72,7 +72,6 @@ public sealed class LocalPublisherKeyStore
             INSERT INTO trusted_publishers(key_id, name, public_key_pem, is_builtin, created_at_ms)
             VALUES($id, $name, $pem, 1, $now)
             ON CONFLICT(key_id) DO UPDATE SET
-                name = CASE WHEN trusted_publishers.name = 'HarborOS Local Publisher' THEN excluded.name ELSE trusted_publishers.name END,
                 public_key_pem = excluded.public_key_pem, is_builtin = 1
             """,
             p =>

@@ -199,7 +199,7 @@ export function parseVaultArchive(value: unknown) {
   const obj = record(value);
   const raw = "archive" in obj ? obj.archive : obj.result;
   const result = text(raw);
-  if (!result.startsWith("harbor") || result.length > 1572864) throw invalid();
+  if (!result.startsWith("mistyberry") || result.length > 1572864) throw invalid();
   return result;
 }
 export function parseUpgradeProtection(value: unknown) {

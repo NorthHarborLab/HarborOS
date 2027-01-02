@@ -14,7 +14,7 @@ public sealed partial class KernelBusMcpAndSdkTests
     /// </summary>
     /// <param name="sdk">带在途身份的 SDK 客户端</param>
     /// <returns>隔离调用结果</returns>
-    private static async Task VerifyGovernanceToolsAsync(HarborKernelSdkClient sdk)
+    private static async Task VerifyGovernanceToolsAsync(MistyBerryKernelSdkClient sdk)
     {
         var id = Guid.NewGuid().ToString("N");
         var query = new JsonObject { ["operationId"] = id };
@@ -31,7 +31,7 @@ public sealed partial class KernelBusMcpAndSdkTests
             var ticket = await sdk.IssueMcpTicketAsync(SingleCall(tool, args));
             var altered = args.DeepClone().AsObject();
             altered["operationId"] = Guid.NewGuid().ToString("N");
-            await Assert.ThrowsAsync<HarborSdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, tool, altered));
+            await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, tool, altered));
             var response = await sdk.CallMcpToolAsync(ticket.SignedToken, tool, args.DeepClone().AsObject());
             var body = Assert.Single(response.Content).Text;
             Assert.False(response.IsError, body);
@@ -42,8 +42,8 @@ public sealed partial class KernelBusMcpAndSdkTests
             approval ??= receipt["consentId"]!.ToString();
             Assert.Equal(approval, receipt["consentId"]!.ToString());
             Assert.Equal(tool == "audit.query", receipt["events"] is not null);
-            await Assert.ThrowsAsync<HarborSdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, tool, args.DeepClone().AsObject()));
+            await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, tool, args.DeepClone().AsObject()));
         }
-        await Assert.ThrowsAsync<HarborSdkException>(() => sdk.IssueMcpTicketAsync(SingleCall("approvals.approve", query)));
+        await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.IssueMcpTicketAsync(SingleCall("approvals.approve", query)));
     }
 }

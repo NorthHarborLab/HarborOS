@@ -124,8 +124,8 @@ for (const [spec, expected] of specs) {
       cwd: desktopRoot,
       env: {
         ...process.env,
-        HARBOR_TEST_WEB_SERVER_COMMAND: command,
-        HARBOR_LAYOUT_APPS: JSON.stringify(apps),
+        MISTYBERRY_TEST_WEB_SERVER_COMMAND: command,
+        MISTYBERRY_LAYOUT_APPS: JSON.stringify(apps),
         PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath,
       },
       stdio: "inherit",

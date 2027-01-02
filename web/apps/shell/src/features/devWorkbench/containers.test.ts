@@ -41,7 +41,7 @@ function fixture() {
     active: () => true,
     signal: controller.signal,
     can: (p) => grants.has(p),
-    origin: () => "https://harbor.example",
+    origin: () => "https://mistyberry.example",
   });
   const responses: object[] = [];
   const paths: string[] = [];
@@ -86,7 +86,7 @@ describe("SSH container bridge", () => {
       binding,
       target,
     );
-    await expect(f.connect()).resolves.toEqual({ wsUrl: "wss://harbor.example" + ticket.wsPath });
+    await expect(f.connect()).resolves.toEqual({ wsUrl: "wss://mistyberry.example" + ticket.wsPath });
     expect(f.paths).toEqual([discover, inspect, discover, inspect, issue, discover, inspect]);
   });
 

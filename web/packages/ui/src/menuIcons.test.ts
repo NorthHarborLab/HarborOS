@@ -10,14 +10,14 @@ describe("shared menu icon collection", () => {
     expect(options.find((option) => option.name === "lucide:folder")?.component).toBe(
       await resolveMenuIcon("lucide:folder"),
     );
-    expect(names).toContain("harbor:code-studio");
-    expect(names).toContain("harbor:host-gateway");
-    expect(names).toContain("harbor:host-ladder");
+    expect(names).toContain("mistyberry:code-studio");
+    expect(names).toContain("mistyberry:host-gateway");
+    expect(names).toContain("mistyberry:host-ladder");
     expect(names).toContain("lucide:folder");
     expect(names).toContain("lucide:grid-2x2");
     expect(names).toContain("lucide:shield-check");
-    expect(options.find((option) => option.name === "harbor:code-studio")?.component).toBe(
-      await resolveMenuIcon("harbor:code-studio"),
+    expect(options.find((option) => option.name === "mistyberry:code-studio")?.component).toBe(
+      await resolveMenuIcon("mistyberry:code-studio"),
     );
     expect(await resolveMenuIcon("lucide:shield-check")).toBe(await resolveMenuIcon("ShieldCheck"));
     expect(await resolveMenuIcon("lucide:Bot")).toBe(await resolveMenuIcon("lucide:bot"));

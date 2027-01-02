@@ -61,7 +61,7 @@ internal sealed class DesktopRealtimeHub : IDisposable
     /// <summary>
     /// 宿主机特权守护桥接客户端
     /// </summary>
-    private readonly IHarborHostBridge hostBridge;
+    private readonly IMistyBerryHostBridge hostBridge;
 
     /// <summary>
     /// 宿主机资源采样本地回退服务
@@ -125,7 +125,7 @@ internal sealed class DesktopRealtimeHub : IDisposable
     /// <param name="monitorService">本地资源采样服务</param>
     /// <param name="logger">日志记录器</param>
     internal DesktopRealtimeHub(
-        IHarborHostBridge hostBridge,
+        IMistyBerryHostBridge hostBridge,
         HostResourceMonitor monitorService,
         ILogger<DesktopRealtimeHub> logger)
     {

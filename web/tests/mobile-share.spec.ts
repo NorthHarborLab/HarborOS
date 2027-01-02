@@ -4,18 +4,18 @@ import { fixtureCatalog, installSessionRoutes, json, primary } from "./helpers/s
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-const stage = process.env.HARBOR_BROWSER_STAGE;
+const stage = process.env.MISTYBERRY_BROWSER_STAGE;
 const app = {
   ...fixtureCatalog.apps[0]!,
-  id: "harbor-browser",
+  id: "mistyberry-browser",
   name: "MistyBerry Browser",
-  hpkgBackend: true,
+  mbpkgBackend: true,
   intents: [{ id: "mobile-share", name: "分享到探索舱" }],
 };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    if (window === window.top) sessionStorage.setItem("harbor-desktop-session", "browser-fixture");
+    if (window === window.top) sessionStorage.setItem("mistyberry-desktop-session", "browser-fixture");
   });
   await installSessionRoutes(page);
   await page.route(/\/api\/desktop\/(?:presence|companion\/snapshot)/, (route) =>
@@ -49,13 +49,13 @@ test("旧版浏览器未声明分享意图时仍保持小屏提示", async ({ pa
 });
 
 test("手机视口从已登录的 Shell 主动投递，不读取历史消息或访问分享的链接", async ({ page }) => {
-  test.skip(!stage, "Set HARBOR_BROWSER_STAGE to a built Browser candidate");
+  test.skip(!stage, "Set MISTYBERRY_BROWSER_STAGE to a built Browser candidate");
   await page.route("**/api/auth/me", (route) =>
     json(route, { ...primary, isAdmin: false, allowSudo: false, allowedAppIds: [app.id] }),
   );
   const calls: string[] = [];
   const payloads: unknown[] = [];
-  await page.route("**/api/apps/harbor-browser/**", async (route) => {
+  await page.route("**/api/apps/mistyberry-browser/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     calls.push(request.method() + " " + url.pathname);
@@ -98,7 +98,7 @@ test("手机视口从已登录的 Shell 主动投递，不读取历史消息或�
   expect(calls).toHaveLength(2);
   await frame.getByRole("button", { name: "保存到本机" }).tap();
   await expect(frame.getByRole("status")).toContainText("已保存到探索舱");
-  expect(calls).toEqual(Array(3).fill("POST /api/apps/harbor-browser/scout/share"));
+  expect(calls).toEqual(Array(3).fill("POST /api/apps/mistyberry-browser/scout/share"));
   expect(payloads).toEqual([
     { action: "share", kind: "link", text: "https://public.test/selected" },
     { action: "share", kind: "text", text: "只保存这条文字" },

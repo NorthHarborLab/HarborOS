@@ -29,20 +29,20 @@ MistyBerry 面向私有服务器、家庭实验室与边缘节点，管理员需
    - **`MistyBerry.HostBridge.Network` 与 `MistyBerry.HostAgent`（底层受控原语）**：暴露 `host.net.snapshot`、`host.net.nic.apply`、`host.net.rollback.confirm`、`host.net.rollback.revert`、`host.net.wg.keygen`、`host.net.wg.apply`、`host.net.wg.down` 与 `host.net.diagnose`。使用纯 C# RFC 7748 X25519 实现离线密钥生成与公钥推导；自动识别并适配 `NetworkManager`、`systemd-networkd`、`netplan`（`0600` 权限）与 `ifupdown` 四类持久化后端。
    - **`HostNetworkRollbackCoordinator`（防自锁死与 30 秒超时回滚）**：拒绝直接关闭唯一承载管理端口（`:81` / `:22`）或当前客户端路由的物理管理网卡；当 `requireConfirm == true` 时在内存中完整备份原持久化文件与运行时链路/IP/路由快照，30 秒内未收到 `confirm` 自动恢复磁盘配置与运行时网络状态。
    - **`KernelSdkSocketHost`（`/sdk/v1/host/net/*` 零隐式权限网关）**：统一要求 `host.network` 能力授权。所有交互式写端点（`keygen`、`nic/apply`、`wg/apply`、`wg/down`）强制核验在途 `caller.IsAdmin && caller.SudoActive`（缺失返回 `403 sudo_elevation_required`）并写入按月分片防篡改审计库；`rollback/confirm` 与 `rollback/revert` 核验在途 `caller.IsAdmin`；专用恢复端点 `POST /sdk/v1/host/net/reconcile` 严格限制仅 `SystemPackageWhitelist.IsSystemPackage(identity.AppId)` 可调，强制以 `requireConfirm = false` 幂等同步目标 WireGuard 接口集合并记录 `host.net.reconcile` 系统审计。
-   - **受保护全栈系统包 `apps/system/host-network`（`网卡管理` / `MistyBerry NIC`）**：注册入 `SystemPackageWhitelist`（第 23 项受保护系统包，图标 `harbor:host-network`）与 `system-package-policy.json`，声明 `backend.lifecycle: "daemon"` 及 APT 依赖 `iproute2`、`wireguard-tools`。后端仅消费 `.artifacts/sdk/nuget/` 中的 `MistyBerry.AppSdk` 与 `MistyBerry.Sqlite` 制品，借助内核 `SecretVault` 托管根密钥对私库 `host_network.db` 中的接口私钥、PSK 与客户端私钥实施 AES-256-GCM 加密，启动时由 `BootReconciler` 自动对账恢复 `enabled` 状态。
+   - **受保护全栈系统包 `apps/system/host-network`（`网卡管理` / `MistyBerry NIC`）**：注册入 `SystemPackageWhitelist`（第 23 项受保护系统包，图标 `mistyberry:host-network`）与 `system-package-policy.json`，声明 `backend.lifecycle: "daemon"` 及 APT 依赖 `iproute2`、`wireguard-tools`。后端仅消费 `.artifacts/sdk/nuget/` 中的 `MistyBerry.AppSdk` 与 `MistyBerry.Sqlite` 制品，借助内核 `SecretVault` 托管根密钥对私库 `host_network.db` 中的接口私钥、PSK 与客户端私钥实施 AES-256-GCM 加密，启动时由 `BootReconciler` 自动对账恢复 `enabled` 状态。
 2. **WireGuard 路由、防火墙与前端离线二维码规范**：
    - 虚拟网卡名强制匹配 `^wg[a-zA-Z0-9_-]{0,13}$` 且严禁覆盖非 `wireguard` 既有接口；所有密钥仅经 `stdin` 管道传入 `/usr/bin/wg syncconf <iface> /dev/stdin`。
-   - 包含 `0.0.0.0/0` 或 `::/0` 时采用独立策略路由表（如 `51820` 与 `FwMark 0xca6c`），保护管理网卡入站连接原路回包且不与 `ladder0` 冲突；NAT 与内网转发统一挂载于独立自定义链 `HARBOR-WG-FWD` / `HARBOR-WG-NAT`。
+   - 包含 `0.0.0.0/0` 或 `::/0` 时采用独立策略路由表（如 `51820` 与 `FwMark 0xca6c`），保护管理网卡入站连接原路回包且不与 `ladder0` 冲突；NAT 与内网转发统一挂载于独立自定义链 `MISTYBERRY-WG-FWD` / `MISTYBERRY-WG-NAT`。
    - 前端遵循 Windows 11 Fluent Design 双模 Token 与 `AppSidebarLayout` 规范，内置零外部请求纯 TypeScript QR 矩阵编码器直接渲染带高对比白底衬板的内联 `<svg>`，确保离线内网与纯 HTTP 直连下均可正常扫码。
 
 ## 影响与验证
 
 - **受影响组件**：
   - 内核与特权桥接：`kernel/MistyBerry.HostBridge/Network/*`、`kernel/MistyBerry.HostBridge/HostBridgeJsonContext.cs`、`kernel/MistyBerry.HostAgent/HostOpsDispatcher.cs`、`kernel/MistyBerry.Kernel/Contracts/HostNetworkSdkContracts.cs`、`kernel/MistyBerry.Kernel/Packages/{KernelSdkSocketHost.cs,SdkHostNetwork.cs}`、`kernel/MistyBerry.Kernel/Core/SystemPackageWhitelist.cs`。
-  - 系统应用与共享图标：`apps/system/host-network/{manifest.json,build-mbpkg.sh,server/*,web/*}`、`web/packages/ui/src/{appIcons.ts,icons/harborIconFactory.ts,icons/hostNetworkIcon.ts}`、`scripts/verify/system-package-policy.json`。
+  - 系统应用与共享图标：`apps/system/host-network/{manifest.json,build-mbpkg.sh,server/*,web/*}`、`web/packages/ui/src/{appIcons.ts,icons/mistyberryIconFactory.ts,icons/hostNetworkIcon.ts}`、`scripts/verify/system-package-policy.json`。
 - **回退方案**：
   - 单次高危改网异常可在 30 秒窗口内点击立即回滚或等待协调器超时自动恢复原持久化配置与运行时路由；
-  - 若升级后的 `host-network` 包存在问题，可通过软件中心 `rollback-factory` 回退至出厂预置版本，或由管理员停用对应 WireGuard 隧道并经 `wg/down` 清理虚拟接口与 `HARBOR-WG-*` 规则链。
+  - 若升级后的 `host-network` 包存在问题，可通过软件中心 `rollback-factory` 回退至出厂预置版本，或由管理员停用对应 WireGuard 隧道并经 `wg/down` 清理虚拟接口与 `MISTYBERRY-WG-*` 规则链。
 - **验证要求**：
   - Roslyn 门禁与 AOT 发布：`csharp-xml-comments.sh`、`csharp-style.sh`、`aot-boundary.sh` 全绿，且 `MistyBerry.HostAgent`、`MistyBerry.Kernel` 与 `MistyBerry.Network.Server` Native AOT（`linux-x64`）零警告编译发布。
   - 自动化测试：`tests/MistyBerry.Kernel.Tests/HostNetworkAndWireGuardTests.cs` 覆盖 X25519 密钥推导、4 类 Linux 持久化后端配置生成与回滚、管理网卡防自锁死拦截、30 秒超时自动回滚、`/sdk/v1/host/net/*` Sudo 鉴权拒绝及系统包 `reconcile` 幂等恢复；前端 Vitest 与 `forge-sandbox-verify.sh --system-id host-network` 离线洁净室校验全部通过。

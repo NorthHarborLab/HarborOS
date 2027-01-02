@@ -120,14 +120,14 @@ public sealed partial class M3PackageRuntimeTests
         var workers = services.GetRequiredService<CpuDecisionWorkers>();
         const string app = "scope-test";
         var token = await AiSpeechSdkTests.StartStubAppAsync(options, core, supervisor, app, ["ai.invoke"]);
-        using var sdk = new HarborKernelSdkClient(options.KernelSdkSocketPath, token);
+        using var sdk = new MistyBerryKernelSdkClient(options.KernelSdkSocketPath, token);
         const string purpose = "preference-scope";
         var request = ExampleRequest() with { Purpose = purpose, Query = "请先问问我" };
-        var missing = await Assert.ThrowsAsync<HarborSdkException>(() => sdk.RouteCandidatesAsync(request));
+        var missing = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.RouteCandidatesAsync(request));
         Assert.Equal(403, missing.StatusCode);
         await PutRouteAsync(policy with { AppId = app, Purpose = purpose, Revision = 0 });
         var account = long.Parse(policy.AccountId, CultureInfo.InvariantCulture);
-        var caller = new HarborCallerIdentity(account, "admin", 1001, true, false, "");
+        var caller = new MistyBerryCallerIdentity(account, "admin", 1001, true, false, "");
         await supervisor.WithCallerAsync(app, caller, async identity =>
         {
             var bound = sdk.WithCallerTrace(identity.TraceId);
@@ -147,7 +147,7 @@ public sealed partial class M3PackageRuntimeTests
             var denied = await pending;
             Assert.Equal("revoked", denied.Status);
             Assert.Empty(denied.Ids);
-            var rejected = await Assert.ThrowsAsync<HarborSdkException>(() => bound.RouteCandidatesAsync(request));
+            var rejected = await Assert.ThrowsAsync<MistyBerrySdkException>(() => bound.RouteCandidatesAsync(request));
             Assert.Equal(403, rejected.StatusCode);
         });
         Assert.Equal(2, (await SendJsonAsync("system/ai/routing/usage")).GetArrayLength());

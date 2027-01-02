@@ -15,7 +15,7 @@ internal sealed class GitIgnoreMatcher
         .hg/
         .cache/
         .local/share/Trash/
-        .harbor/
+        .mistyberry/
 
         # 依赖与构建产物
         node_modules/
@@ -136,7 +136,7 @@ internal sealed class GitIgnoreMatcher
     }
 
     /// <summary>
-    /// 读取指定目录下的 .nomedia, .gitignore 与 .harborignore 并返回子匹配器
+    /// 读取指定目录下的 .nomedia, .gitignore 与 .mistyberryignore 并返回子匹配器
     /// </summary>
     /// <param name="directoryFullPath">当前目录绝对路径</param>
     /// <param name="directoryRelativePath">当前目录相对于扫描根的路径</param>
@@ -195,12 +195,12 @@ internal sealed class GitIgnoreMatcher
     }
 
     /// <summary>
-    /// 检查目录是否包含 .nomedia 或任意大小的 .harborignore 以无条件排除整棵子树
+    /// 检查目录是否包含 .nomedia 或任意大小的 .mistyberryignore 以无条件排除整棵子树
     /// </summary>
     /// <param name="directoryFullPath">当前目录绝对路径</param>
     /// <returns>命中无条件排除标记时返回真</returns>
     internal static bool HasUnconditionalSubtreeExclusion(string directoryFullPath) =>
-        File.Exists(Path.Combine(directoryFullPath, ".harborignore")) ||
+        File.Exists(Path.Combine(directoryFullPath, ".mistyberryignore")) ||
         File.Exists(Path.Combine(directoryFullPath, ".nomedia"));
 
     /// <summary>

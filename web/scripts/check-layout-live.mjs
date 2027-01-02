@@ -28,7 +28,7 @@ const output = resolve(
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
-  executablePath: process.env.HARBOR_TEST_CHROME ?? "/opt/google/chrome/chrome",
+  executablePath: process.env.MISTYBERRY_TEST_CHROME ?? "/opt/google/chrome/chrome",
   args,
 });
 const context = await browser.newContext({
@@ -58,7 +58,7 @@ try {
   await page.waitForTimeout(2000);
   const packages = await page.evaluate(async () => {
     const headers = {
-      Authorization: "Bearer " + sessionStorage.getItem("harbor-desktop-session"),
+      Authorization: "Bearer " + sessionStorage.getItem("mistyberry-desktop-session"),
     };
     const items = [];
     for (let offset = 0; ; offset += 100) {
@@ -249,7 +249,7 @@ try {
 } finally {
   const logoutStatus = await page
     .evaluate(async () => {
-      const token = sessionStorage.getItem("harbor-desktop-session");
+      const token = sessionStorage.getItem("mistyberry-desktop-session");
       if (!token) return undefined;
       return (
         await fetch("/api/identity/auth/logout", {

@@ -8,7 +8,7 @@ export const vInteractive: Directive<HTMLElement> = {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const target =
       element.querySelector<HTMLElement>(
-        ".shortcut-icon, .small-app-icon, .harbor-app-icon, svg",
+        ".shortcut-icon, .small-app-icon, .mistyberry-app-icon, svg",
       ) ?? element;
     const animate = (y: number, scale: number, clearOnComplete = false) => {
       if (media.matches) return;

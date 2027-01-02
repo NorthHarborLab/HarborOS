@@ -21,7 +21,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
     /// <summary>
     /// 隔离测试根目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-ai-cli-stream-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-ai-cli-stream-").FullName;
 
     /// <summary>
     /// 异步初始化测试夹具
@@ -118,7 +118,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                     prompt = params["prompt"][0]["text"]
                     assert params["sessionId"] == sid
                     if prompt == "hang":
-                        with open({{{{{{JsonSerializer.Serialize(pidFile, HarborAppSdkJsonContext.Default.String)}}}}}}, "w", encoding="utf-8") as f:
+                        with open({{{{{{JsonSerializer.Serialize(pidFile, MistyBerryAppSdkJsonContext.Default.String)}}}}}}, "w", encoding="utf-8") as f:
                             f.write(str(os.getpid()))
                         update("agent_message_chunk", content={"text":"holding"})
                         time.sleep(30)
@@ -437,10 +437,10 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
             await File.WriteAllTextAsync(scriptPath, """
                 #!/usr/bin/env python3
                 import os, socket, signal
-                sock_path = os.environ["HARBOR_APP_SOCKET"]
-                token_out = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+                sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+                token_out = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
                 with open(token_out, "w", encoding="utf-8") as f:
-                    f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                    f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
                 if os.path.exists(sock_path):
                     os.unlink(sock_path)
                 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -465,13 +465,13 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                 File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 1, appId, "CLI Stream Test App", "Test", "1.0.0", "lucide:terminal", "index.html",
-                new HarborWindowSize(800, 600), new HarborWindowSize(400, 300),
+                new MistyBerryWindowSize(800, 600), new MistyBerryWindowSize(400, 300),
                 ["ai.invoke", "workspaces.read", "mcp.invoke", "workspaces.rw"],
-                new HarborAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
+                new MistyBerryAppBackendSpec("run-backend.sh", IdleTimeoutSeconds: 60, Headless: true),
                 Headless: true);
-            var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             await coreDb.ExecuteWriteAsync("""
                 INSERT INTO installed_apps(app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
                 VALUES($id, 'CLI Stream', '1.0.0', 1, 1, 'test-key', $manifest, $now, $now);
@@ -499,60 +499,60 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
 
             var session = await supervisor.EnsureRunningAsync(appId);
             var instanceToken = (await File.ReadAllTextAsync(Path.Combine(session.DataDirectory, "token.txt"))).Trim();
-            using (var sdkClient = new HarborKernelSdkClient(opts.KernelSdkSocketPath, instanceToken))
+            using (var sdkClient = new MistyBerryKernelSdkClient(opts.KernelSdkSocketPath, instanceToken))
             {
                 // 1. 无显式调用身份必须被 403 ai_budget_required 拦截
-                var noCaller = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                    sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice")));
+                var noCaller = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                    sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice")));
                 Assert.Equal(403, noCaller.StatusCode);
                 Assert.Equal("ai_budget_required", noCaller.ErrorCode);
 
-                var noCallerComplete = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                    sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "hi", "harbor-code.commit-draft")));
+                var noCallerComplete = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                    sdkClient.CompleteAiCliTextAsync(new MistyBerrySdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "hi", "mistyberry-code.commit-draft")));
                 Assert.Equal(403, noCallerComplete.StatusCode);
                 Assert.Equal("ai_budget_required", noCallerComplete.ErrorCode);
 
                 var accessor = new HttpContextAccessor();
-                var alice = new HarborCallerIdentity(301, "alice", currentUid, false, false, "trace-alice");
+                var alice = new MistyBerryCallerIdentity(301, "alice", currentUid, false, false, "trace-alice");
                 await supervisor.WithCallerAsync(appId, alice, async scoped =>
                 {
                     var prev = accessor.HttpContext;
                     try
                     {
                         accessor.HttpContext = new DefaultHttpContext();
-                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                        accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderTraceId] = scoped.TraceId;
 
 
                         // 2. 越权工作区, 缺失工作区与写模式缺 workspaces.rw 能力均被拒绝
-                        var missingWs = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi")));
+                        var missingWs = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "hi")));
                         Assert.Equal(400, missingWs.StatusCode);
                         Assert.Equal("workspace_required", missingWs.ErrorCode);
 
-                        var otherWs = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-bob")));
+                        var otherWs = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-bob")));
                         Assert.Equal(403, otherWs.StatusCode);
                         Assert.Equal("workspace_forbidden", otherWs.ErrorCode);
 
-                        var writeDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", Mode: "accept-edits", WorkspaceId: "ws-alice")));
+                        var writeDenied = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "hi", Mode: "accept-edits", WorkspaceId: "ws-alice")));
                         Assert.Equal(403, writeDenied.StatusCode);
                         Assert.Equal("capability_denied", writeDenied.ErrorCode);
 
-                        var noGrant = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                        var noGrant = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                             sdkClient.OpenAiCliTurnStreamAsync(new("opencode", "test", Mode: "default", WorkspaceId: "ws-alice")));
                         Assert.Equal(403, noGrant.StatusCode);
 
                         // 3. 方案 A: 后台任务 (带 TaskId) 未配置 CLI 预占上限必须拒绝
-                        var delegatedDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice", TaskId: "bg-1")));
+                        var delegatedDenied = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "hi", WorkspaceId: "ws-alice", TaskId: "bg-1")));
                         Assert.Equal(403, delegatedDenied.StatusCode);
                         Assert.Equal("ai_budget_required", delegatedDenied.ErrorCode);
 
                         // 4. 方案 A: 在途用户交互式会话无预占策略时允许执行, 并由内核归一化 agy 与 codex 流式事件且自动写账本
-                        var agyEvents = new List<HarborSdkAiCliTurnEvent>();
+                        var agyEvents = new List<MistyBerrySdkAiCliTurnEvent>();
                         await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
-                            new HarborSdkAiCliTurnRequest("agy", "hello-world", WorkspaceId: "ws-alice", Scene: "test-agy")))
+                            new MistyBerrySdkAiCliTurnRequest("agy", "hello-world", WorkspaceId: "ws-alice", Scene: "test-agy")))
                         {
                             agyEvents.Add(evt);
                         }
@@ -565,9 +565,9 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         Assert.Equal(11, agyDone.PromptTokens);
                         Assert.Equal(17, agyDone.CompletionTokens);
 
-                        var codexEvents = new List<HarborSdkAiCliTurnEvent>();
+                        var codexEvents = new List<MistyBerrySdkAiCliTurnEvent>();
                         await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
-                            new HarborSdkAiCliTurnRequest("codex", "fix-bug", ExternalSessionId: "codex-resume-9", WorkspaceId: "ws-alice", Scene: "test-codex")))
+                            new MistyBerrySdkAiCliTurnRequest("codex", "fix-bug", ExternalSessionId: "codex-resume-9", WorkspaceId: "ws-alice", Scene: "test-codex")))
                         {
                             codexEvents.Add(evt);
                         }
@@ -594,16 +594,16 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             "INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms) VALUES('global','1.0',4096,2,$now);",
                             p => p.AddWithValue("$now", now));
 
-                        var reservedEvents = new List<HarborSdkAiCliTurnEvent>();
+                        var reservedEvents = new List<MistyBerrySdkAiCliTurnEvent>();
                         await foreach (var evt in sdkClient.StreamAiCliTurnAsync(
-                            new HarborSdkAiCliTurnRequest("agy", "budgeted", WorkspaceId: "ws-alice")))
+                            new MistyBerrySdkAiCliTurnRequest("agy", "budgeted", WorkspaceId: "ws-alice")))
                         {
                             reservedEvents.Add(evt);
                         }
 
                         Assert.Contains(reservedEvents, e => e.Kind == "done");
-                        var exceeded = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "over-limit", WorkspaceId: "ws-alice")));
+                        var exceeded = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "over-limit", WorkspaceId: "ws-alice")));
                         Assert.Equal(429, exceeded.StatusCode);
                         Assert.Equal("ai_budget_exceeded", exceeded.ErrorCode);
 
@@ -613,7 +613,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         using (var cancelCts = new CancellationTokenSource())
                         {
                             await using (var hangStream = await sdkClient.OpenAiCliTurnStreamAsync(
-                                new HarborSdkAiCliTurnRequest("agy", "hang", WorkspaceId: "ws-alice"),
+                                new MistyBerrySdkAiCliTurnRequest("agy", "hang", WorkspaceId: "ws-alice"),
                                 cancelCts.Token))
                             {
                                 await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
@@ -651,7 +651,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         var preview = await sdkClient.ControlCodexAsync(new("ws-alice", "read", ThreadId: "one"));
                         Assert.Contains("Visible", preview.Data.ToJsonString());
                         Assert.DoesNotContain("Hidden", preview.Data.ToJsonString());
-                        var cross = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                        var cross = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                             sdkClient.ControlCodexAsync(new("ws-alice", "read", ThreadId: "other")));
                         Assert.Equal(403, cross.StatusCode);
                         var tools = await sdkClient.ControlCodexAsync(new("ws-alice", "tools"));
@@ -675,13 +675,13 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                     using (var document = JsonDocument.Parse(evt.Content!))
                                     {
                                         var inputId = document.RootElement.GetProperty("inputId").GetString();
-                                        var answer = new HarborSdkCodexRequest("ws-alice", "answer", control, inputId, Answers: [["A"]]);
-                                        var wrong = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                                        var answer = new MistyBerrySdkCodexRequest("ws-alice", "answer", control, inputId, Answers: [["A"]]);
+                                        var wrong = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                                             sdkClient.ControlCodexAsync(answer with { ControlId = "other" }));
                                         Assert.Equal(409, wrong.StatusCode);
                                         await sdkClient.ControlCodexAsync(new("ws-alice", "steer", control, Text: "detail"));
                                         await sdkClient.ControlCodexAsync(answer);
-                                        var duplicate = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(answer));
+                                        var duplicate = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.ControlCodexAsync(answer));
                                         Assert.Equal(409, duplicate.StatusCode);
                                     }
                                 }
@@ -693,7 +693,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             }
                         }
                         Assert.Equal(["session", "question", "activity", "interrupted", "done"], events);
-                        var stale = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                        var stale = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                             sdkClient.ControlCodexAsync(new("ws-alice", "interrupt", control)));
                         Assert.Equal(409, stale.StatusCode);
 
@@ -758,9 +758,9 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                         {
                                             using var details = JsonDocument.Parse(evt.Content!);
                                             Assert.Equal(name, details.RootElement.GetProperty("kind").GetString());
-                                            var answer = new HarborSdkCodexRequest("ws-alice", "approve", key,
+                                            var answer = new MistyBerrySdkCodexRequest("ws-alice", "approve", key,
                                                 details.RootElement.GetProperty("approvalId").GetString(), Engine: name);
-                                            await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(answer with { Engine = "agy" }));
+                                            await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.ControlCodexAsync(answer with { Engine = "agy" }));
                                             await sdkClient.ControlCodexAsync(answer);
                                         }
                                         if (evt.Kind == "assistant" && prompt == "stop")
@@ -778,22 +778,22 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                         ["session", "approval", "assistant", "done"], seen);
                                 }
                             }
-                            var link = new HarborSdkCodexRequest("ws-alice", "read", ThreadId: "local-deepseek-harness", Engine: "deepseek-harness");
+                            var link = new MistyBerrySdkCodexRequest("ws-alice", "read", ThreadId: "local-deepseek-harness", Engine: "deepseek-harness");
                             var linked = await sdkClient.ControlCodexAsync(link);
                             Assert.False(linked.Data["canLoad"]!.GetValue<bool>());
                             Assert.False(linked.Data["canFork"]!.GetValue<bool>());
                             Assert.Empty(linked.Data["messages"]!.AsArray());
-                            var outside = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            var outside = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                                 sdkClient.ControlCodexAsync(link with { ThreadId = "other" }));
                             Assert.Equal(403, outside.StatusCode);
                             var listing = await sdkClient.ControlCodexAsync(new("ws-alice", "list", Engine: "agy"));
                             Assert.Single(listing.Data["items"]!.AsArray());
-                            var read = new HarborSdkCodexRequest("ws-alice", "read", ThreadId: "agy-conv-42", Engine: "agy");
+                            var read = new MistyBerrySdkCodexRequest("ws-alice", "read", ThreadId: "agy-conv-42", Engine: "agy");
                             var history = await sdkClient.ControlCodexAsync(read);
                             Assert.Equal(2, history.Data["messages"]!.AsArray().Count);
                             var cloned = await sdkClient.ControlCodexAsync(read with { Action = "fork", Revision = history.Data["revision"]!.ToString() });
                             Assert.Equal("acp-fork", cloned.Data["entry"]!["externalId"]!.ToString());
-                            var deniedHistory = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            var deniedHistory = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                                 sdkClient.ControlCodexAsync(read with { ThreadId = "foreign" }));
                             Assert.Equal(403, deniedHistory.StatusCode);
                             foreach (var prompt in new[] { "permission", "decline" })
@@ -806,10 +806,10 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                     if (evt.Kind == "approval")
                                     {
                                         using var details = JsonDocument.Parse(evt.Content!);
-                                        var approval = new HarborSdkCodexRequest("ws-alice", prompt == "permission" ? "approve" : "decline", acpKey,
+                                        var approval = new MistyBerrySdkCodexRequest("ws-alice", prompt == "permission" ? "approve" : "decline", acpKey,
                                             details.RootElement.GetProperty("approvalId").GetString(), Engine: "agy");
                                         await sdkClient.ControlCodexAsync(approval);
-                                        var duplicate = await Assert.ThrowsAsync<HarborSdkException>(() => sdkClient.ControlCodexAsync(approval));
+                                        var duplicate = await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdkClient.ControlCodexAsync(approval));
                                         Assert.Equal(409, duplicate.StatusCode);
                                         decisions++;
                                     }
@@ -839,8 +839,8 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             }
                             Assert.True(receivedImage);
                             var revision = preview.Data["revision"]!.ToString();
-                            var fork = new HarborSdkCodexRequest("ws-alice", "fork", ThreadId: "one", Revision: revision, ThroughTurnId: "t1");
-                            var outdated = await Assert.ThrowsAsync<HarborSdkException>(() =>
+                            var fork = new MistyBerrySdkCodexRequest("ws-alice", "fork", ThreadId: "one", Revision: revision, ThroughTurnId: "t1");
+                            var outdated = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                                 sdkClient.ControlCodexAsync(fork with { Revision = "old" }));
                             Assert.Equal(409, outdated.StatusCode);
                             Assert.Equal("fork", (await sdkClient.ControlCodexAsync(fork)).Data["entry"]!["externalId"]!.ToString());
@@ -854,17 +854,17 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             new AiCliEngineConfigItem("agy", "Fake Agy", false, fakeAgy, now + 1),
                             new AiCliEngineConfigItem("codex", "Fake Codex", true, fakeCodex, now + 1),
                         ], CancellationToken.None);
-                        var disabled = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.OpenAiCliTurnStreamAsync(new HarborSdkAiCliTurnRequest("agy", "blocked", WorkspaceId: "ws-alice")));
+                        var disabled = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.OpenAiCliTurnStreamAsync(new MistyBerrySdkAiCliTurnRequest("agy", "blocked", WorkspaceId: "ws-alice")));
                         Assert.Equal(503, disabled.StatusCode);
                         Assert.Equal("ai_cli_disabled", disabled.ErrorCode);
 
-                        var completeDisabled = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "draft", "harbor-agent.commit-draft")));
+                        var completeDisabled = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new MistyBerrySdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "draft", "mistyberry-agent.commit-draft")));
                         Assert.Equal(503, completeDisabled.StatusCode);
                         Assert.Equal("ai_cli_disabled", completeDisabled.ErrorCode);
 
-                        // 8. 恢复引擎并验证 /sdk/v1/ai/cli/complete 分级预算门控 (harbor-code 与 harbor-agent 提交消息草稿链路)
+                        // 8. 恢复引擎并验证 /sdk/v1/ai/cli/complete 分级预算门控 (mistyberry-code 与 mistyberry-agent 提交消息草稿链路)
                         await aiCli.UpdateConfigItemsAsync(
                         [
                             new AiCliEngineConfigItem("agy", "Fake Agy", true, fakeAgy, now + 2),
@@ -873,13 +873,13 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         await aiDb.ExecuteWriteAsync("DELETE FROM ai_invocations WHERE account_id=301;");
 
                         var codexDraft = await sdkClient.CompleteAiCliTextAsync(
-                            new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "feat-diff", "harbor-code.commit-draft"));
+                            new MistyBerrySdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "feat-diff", "mistyberry-code.commit-draft"));
                         Assert.Equal("codex", codexDraft.Engine);
                         Assert.Equal("gpt-6.1-sol", codexDraft.Model);
                         Assert.Equal("reply-codex:feat-diff:codex-thread-7", codexDraft.Text);
 
                         var agyDraft = await sdkClient.CompleteAiCliTextAsync(
-                            new HarborSdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "fix-diff", "harbor-agent.commit-draft"));
+                            new MistyBerrySdkAiCliCompleteRequest("agy", "gemini-4-neon-high", "fix-diff", "mistyberry-agent.commit-draft"));
                         Assert.Equal("agy", agyDraft.Engine);
                         Assert.Equal("gemini-4-neon-high", agyDraft.Model);
                         Assert.Equal("draft-agy:gemini-4-neon-high:fix-diff", agyDraft.Text);
@@ -888,21 +888,21 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                             "SELECT caller_source,model_logical_name,prompt_tokens,completion_tokens,status,meter FROM ai_invocations WHERE account_id=301 ORDER BY created_at_ms ASC;",
                             r => (r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetString(4), r.GetString(5)));
                         Assert.Equal(2, completeLogged.Count);
-                        Assert.Equal(("harbor-code.commit-draft", "codex:gpt-6.1-sol", 23, 31, "success", "cli"), completeLogged[0]);
-                        Assert.Equal(("harbor-agent.commit-draft", "agy:gemini-4-neon-high", 19, 7, "success", "cli"), completeLogged[1]);
+                        Assert.Equal(("mistyberry-code.commit-draft", "codex:gpt-6.1-sol", 23, 31, "success", "cli"), completeLogged[0]);
+                        Assert.Equal(("mistyberry-agent.commit-draft", "agy:gemini-4-neon-high", 19, 7, "success", "cli"), completeLogged[1]);
 
                         // 9. 受托后台调用未配置 ceiling_usd 时必须返回 403 ai_budget_required
                         supervisor.RegisterDelegatedCaller(appId, "delegated-tok-1", alice, TimeSpan.FromMinutes(2), $"task:{appId}:bg-draft");
                         accessor.HttpContext = new DefaultHttpContext();
-                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken] = "delegated-tok-1";
-                        var delegatedCompleteDenied = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "bg-diff", "harbor-agent.commit-draft")));
+                        accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken] = "delegated-tok-1";
+                        var delegatedCompleteDenied = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new MistyBerrySdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "bg-diff", "mistyberry-agent.commit-draft")));
                         Assert.Equal(403, delegatedCompleteDenied.StatusCode);
                         Assert.Equal("ai_budget_required", delegatedCompleteDenied.ErrorCode);
 
                         // 10. 恢复前台身份并验证 model='default' 回退预占上限与日限拦截
                         accessor.HttpContext = new DefaultHttpContext();
-                        accessor.HttpContext.Request.Headers[HarborAppHost.HeaderTraceId] = scoped.TraceId;
+                        accessor.HttpContext.Request.Headers[MistyBerryAppHost.HeaderTraceId] = scoped.TraceId;
                         await aiDb.ExecuteWriteAsync(
                             "INSERT INTO ai_cli_reservations(engine,model,ceiling_usd) VALUES('codex','default','0.6');");
                         await opsDb.ExecuteWriteAsync(
@@ -913,7 +913,7 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                         Assert.Equal(1L, await aiDb.QueryScalarInt64Async(
                             "SELECT COUNT(*) FROM ai_invocations WHERE account_id=301 AND status='unconfirmed' AND model_logical_name='runtime-model'"));
                         var budgetedDraft = await sdkClient.CompleteAiCliTextAsync(
-                            new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "budgeted-diff", "harbor-code.commit-draft"));
+                            new MistyBerrySdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "budgeted-diff", "mistyberry-code.commit-draft"));
                         Assert.Equal("reply-codex:budgeted-diff:codex-thread-7", budgetedDraft.Text);
                         Assert.Equal(
                             (23, 31, "0.6", "unconfirmed"),
@@ -921,8 +921,8 @@ public sealed partial class AiCliStreamTurnTests : IAsyncLifetime
                                 "SELECT prompt_tokens,completion_tokens,cost_decimal,status FROM ai_invocations WHERE account_id=301 AND status='unconfirmed' AND meter='cli';",
                                 r => (r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3))));
 
-                        var completeExceeded = await Assert.ThrowsAsync<HarborSdkException>(() =>
-                            sdkClient.CompleteAiCliTextAsync(new HarborSdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "over-limit-diff", "harbor-code.commit-draft")));
+                        var completeExceeded = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+                            sdkClient.CompleteAiCliTextAsync(new MistyBerrySdkAiCliCompleteRequest("codex", "gpt-6.1-sol", "over-limit-diff", "mistyberry-code.commit-draft")));
                         Assert.Equal(429, completeExceeded.StatusCode);
                         Assert.Equal("ai_budget_exceeded", completeExceeded.ErrorCode);
                     }

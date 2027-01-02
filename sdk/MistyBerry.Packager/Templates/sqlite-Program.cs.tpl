@@ -38,11 +38,11 @@ internal static class Program
     /// <returns>异步宿主运行任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(SampleJsonContext.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(SampleJsonContext.Default);
 
         var app = builder.Build();
-        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+        var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
         await using (var database = new SqliteDatabase(Path.Combine(runtime.DataDir, "__APP_ID__.db")))
         {
             var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(
@@ -50,12 +50,12 @@ internal static class Program
                 "MistyBerry.Sample.Migrations.");
             await database.ApplyMigrationsAsync(migrations);
 
-            app.UseHarborGateway();
+            app.UseMistyBerryGateway();
 
             app.MapGet("/status", (RequestDelegate)(async context =>
             {
-                var caller = context.GetHarborCaller();
-                var sdk = context.RequestServices.GetRequiredService<IHarborKernelSdkClient>();
+                var caller = context.GetMistyBerryCaller();
+                var sdk = context.RequestServices.GetRequiredService<IMistyBerryKernelSdkClient>();
                 var ct = context.RequestAborted;
                 await database.ExecuteWriteAsync(
                     "INSERT INTO app_visit_log (username, visited_at_ms) VALUES ($user, $now);",

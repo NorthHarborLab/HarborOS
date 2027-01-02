@@ -3,11 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installSession, json, primary } from "./session";
 
-const stage = process.env.HARBOR_STAGE_PARENT;
+const stage = process.env.MISTYBERRY_STAGE_PARENT;
 
 export async function openStagedPackage(page: Page, id: string, windowMode = false) {
   test.skip(!stage || !existsSync(join(stage, id, "manifest.json")), "Missing staged " + id);
-  const external = id.startsWith("harbor-");
+  const external = id.startsWith("mistyberry-");
   await installSession(page);
   const pkg = join(stage!, id);
   const manifest = JSON.parse(readFileSync(join(pkg, "manifest.json"), "utf8"));
@@ -16,7 +16,7 @@ export async function openStagedPackage(page: Page, id: string, windowMode = fal
   const app = {
     ...manifest,
     kind: external ? "package" : "system",
-    hpkgBackend: !!manifest.backend,
+    mbpkgBackend: !!manifest.backend,
     showOnDesktopByDefault: true,
     protocolVersion: 1,
     entryUrl: prefix + "index.html",

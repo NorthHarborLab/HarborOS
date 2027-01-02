@@ -20,7 +20,7 @@ internal sealed partial class FileApi
     /// <param name="provider">内核发现的应用库</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>有效来源列表, 不可用时返回空引用</returns>
-    private static async Task<LibraryRoot[]?> ReadRootsAsync(IHarborKernelSdkClient sdk, HarborSdkAppServiceInfo provider, CancellationToken ct)
+    private static async Task<LibraryRoot[]?> ReadRootsAsync(IMistyBerryKernelSdkClient sdk, MistyBerrySdkAppServiceInfo provider, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -35,7 +35,7 @@ internal sealed partial class FileApi
             }
             return roots.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();
         }
-        catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or JsonException or IOException ||
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or JsonException or IOException ||
             ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return null;
@@ -47,7 +47,7 @@ internal sealed partial class FileApi
     /// </summary>
     /// <param name="services">在途用户可见的服务列表</param>
     /// <returns>按库标识分组并按应用标识稳定排序的提供者</returns>
-    internal static ILookup<string, HarborSdkAppServiceInfo> GroupLibraries(IEnumerable<HarborSdkAppServiceInfo> services) =>
+    internal static ILookup<string, MistyBerrySdkAppServiceInfo> GroupLibraries(IEnumerable<MistyBerrySdkAppServiceInfo> services) =>
         services.Where(s => s.HasBackend && s.RequiredCapability == "service.files.libraries" &&
                 s.ServiceId.StartsWith("library-", StringComparison.Ordinal) && s.ServiceId.Length is > 8 and <= 64 &&
                 s.ServiceId[8..].All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
@@ -61,7 +61,7 @@ internal sealed partial class FileApi
     /// <param name="sdk">内核服务总线客户端</param>
     /// <param name="ct">请求取消信号</param>
     /// <returns>库目录或只读文件分页</returns>
-    internal async Task<IResult> LibrariesAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
+    internal async Task<IResult> LibrariesAsync(IMistyBerryKernelSdkClient sdk, CancellationToken ct)
     {
         var libraries = GroupLibraries((await sdk.ListAppServicesAsync(ct)).Items);
         if (id.Length == 0)

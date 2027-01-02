@@ -75,7 +75,7 @@ public sealed partial class MbpkgPackageInstaller
             throw new UnauthorizedAccessException();
         }
 
-        var previous = prior == null ? null : JsonSerializer.Deserialize(prior.Manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var previous = prior == null ? null : JsonSerializer.Deserialize(prior.Manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var previousGrants = prior?.Grants ?? "[]";
         var revision = prior?.Revision ?? 0;
         var previousCapabilities = JsonNode.Parse(previousGrants)!.AsArray().Select(g => g![0]!.GetValue<string>());
@@ -85,7 +85,7 @@ public sealed partial class MbpkgPackageInstaller
             $"声明 [{string.Join(',', manifest.Capabilities)}] · 依赖 [{Dependencies(previous)}] -> [{Dependencies(manifest)}]";
         var bound = new JsonArray(file, archive, revision, previousGrants, prior?.Manifest,
             new JsonArray([.. grants.Order(StringComparer.Ordinal).Select(value => JsonValue.Create(value))]));
-        var intent = new OperationIntent(actor, "harbor-store", version, id, id,
+        var intent = new OperationIntent(actor, "mistyberry-store", version, id, id,
             prior == null ? "package.install" : "package.upgrade", target,
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(bound.ToJsonString()))), 0, 600);
         if (request)
@@ -131,7 +131,7 @@ public sealed partial class MbpkgPackageInstaller
             await service.AdvanceOperationAsync(ticket, "executing", result, null, CancellationToken.None);
         }
 
-        static string Dependencies(HarborPackageManifest? package) => string.Join(',',
+        static string Dependencies(MistyBerryPackageManifest? package) => string.Join(',',
             (package?.AptDependencies ?? []).Select(d => d.Package + (d.MinVersion == null ? "" : ">=" + d.MinVersion)));
     }
 

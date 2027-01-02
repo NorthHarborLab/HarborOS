@@ -17,7 +17,7 @@ public sealed class AiCliTests : IAsyncDisposable
     /// <summary>
     /// 测试临时数据目录
     /// </summary>
-    private readonly string directory = Directory.CreateTempSubdirectory("harbor-ai-cli-").FullName;
+    private readonly string directory = Directory.CreateTempSubdirectory("mistyberry-ai-cli-").FullName;
 
     /// <summary>
     /// 测试宿主应用实例

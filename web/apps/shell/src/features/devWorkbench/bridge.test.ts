@@ -1428,7 +1428,7 @@ describe("devWorkbench shell bridge", () => {
       signal: new AbortController().signal,
       active: () => true,
       can: (p) => perms.has(p),
-      origin: () => "https://harbor.example",
+      origin: () => "https://mistyberry.example",
     });
     const issue = () =>
       bridge.containerTerminal(projectId, workspaceId, target.root, target.revision, 80, 24);
@@ -1483,7 +1483,7 @@ describe("devWorkbench shell bridge", () => {
     expect(issued).toBe(1);
     changed = false;
     await expect(issue()).resolves.toEqual({
-      wsUrl: "wss://harbor.example/api/host/terminal/ws/one",
+      wsUrl: "wss://mistyberry.example/api/host/terminal/ws/one",
     });
     kind = "local";
     await expect(issue()).rejects.toThrow("容器终端票据无效");
@@ -1499,7 +1499,7 @@ describe("devWorkbench shell bridge", () => {
       signal: new AbortController().signal,
       active: () => true,
       can: (p) => permissions.has(p),
-      origin: () => "https://harbor.example",
+      origin: () => "https://mistyberry.example",
     });
     const issue = () => bridge.workspaceTerminal(projectId, workspaceId, "/repo", 80, 24);
     await expect(issue()).rejects.toMatchObject({ status: 403 });
@@ -1543,7 +1543,7 @@ describe("devWorkbench shell bridge", () => {
         }),
       );
     });
-    expect(await issue()).toEqual({ wsUrl: "wss://harbor.example/api/host/terminal/ws/v1_temp" });
+    expect(await issue()).toEqual({ wsUrl: "wss://mistyberry.example/api/host/terminal/ws/v1_temp" });
     list();
     vi.mocked(request).mockImplementationOnce(async (_path, _init, parse) => {
       permissions.delete("host.terminal/read");
@@ -1647,7 +1647,7 @@ describe("devWorkbench shell bridge", () => {
       return parse!(JSON.stringify(edit));
     });
     await expect(bridge.previewEdit(id, approval)).rejects.toMatchObject({ status: 403 });
-    let protocol = "harbor-ai";
+    let protocol = "mistyberry-ai";
     vi.mocked(request).mockImplementation(async (path, _options, parse) => {
       if (String(path).includes("includeCustom=true"))
         return parse!(JSON.stringify({ engines: [{ engine: "custom", available: true }] }));
@@ -1697,7 +1697,7 @@ describe("devWorkbench shell bridge", () => {
     });
 
     await expect(
-      bridge.createProject({ name: "Harbor", rootPath: "/srv/harbor" }),
+      bridge.createProject({ name: "MistyBerry", rootPath: "/srv/mistyberry" }),
     ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
     await expect(bridge.sendTurn("188000000000000303", { prompt: "hi" })).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -2172,12 +2172,12 @@ describe("devWorkbench shell bridge", () => {
     const projectId = "188000000000000101";
     const workspaceId = "188000000000000202";
 
-    await expect(bridge.generateSshKey({ name: "harbor_ed25519" })).rejects.toMatchObject({
+    await expect(bridge.generateSshKey({ name: "mistyberry_ed25519" })).rejects.toMatchObject({
       code: "FORBIDDEN",
       status: 403,
     });
     await expect(
-      bridge.gitSaveRemote(projectId, { name: "origin", url: "git@github.com:hope/harbor.git" }),
+      bridge.gitSaveRemote(projectId, { name: "origin", url: "git@github.com:hope/mistyberry.git" }),
     ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
     await expect(bridge.gitPush(workspaceId, { setUpstream: true })).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -2194,8 +2194,8 @@ describe("devWorkbench shell bridge", () => {
                 name: "id_ed25519",
                 algorithm: "ED25519",
                 fingerprint: "SHA256:keyfp",
-                comment: "hope@harbor",
-                publicKey: "ssh-ed25519 AAAAC3Nza hope@harbor",
+                comment: "hope@mistyberry",
+                publicKey: "ssh-ed25519 AAAAC3Nza hope@mistyberry",
                 hasPrivateKey: true,
                 updatedAt: "2026-12-20T00:00:00Z",
               },
@@ -2207,7 +2207,7 @@ describe("devWorkbench shell bridge", () => {
       if (path === "/api/dev-agent/ssh-keys" && options?.method === "POST") {
         return parser!(
           JSON.stringify({
-            name: "harbor_ed25519",
+            name: "mistyberry_ed25519",
             algorithm: "ED25519",
             fingerprint: "SHA256:newfp",
             comment: "deploy",
@@ -2306,8 +2306,8 @@ describe("devWorkbench shell bridge", () => {
             items: [
               {
                 name: "origin",
-                fetchUrl: "git@github.com:hope/harbor.git",
-                pushUrl: "git@github.com:hope/harbor.git",
+                fetchUrl: "git@github.com:hope/mistyberry.git",
+                pushUrl: "git@github.com:hope/mistyberry.git",
               },
             ],
           }),
@@ -2327,7 +2327,7 @@ describe("devWorkbench shell bridge", () => {
           JSON.stringify({
             reachable: true,
             remoteName: "origin",
-            remoteUrl: "git@github.com:hope/harbor.git",
+            remoteUrl: "git@github.com:hope/mistyberry.git",
             authMode: "local-ssh-key",
             defaultBranch: "main",
             headCount: 3,
@@ -2422,13 +2422,13 @@ describe("devWorkbench shell bridge", () => {
     expect((await bridge.gitStashDrop(workspaceId, { index: 0 })).items).toHaveLength(1);
 
     granted.add(manageProject);
-    const generated = await bridge.generateSshKey({ name: "harbor_ed25519", comment: "deploy" });
+    const generated = await bridge.generateSshKey({ name: "mistyberry_ed25519", comment: "deploy" });
     expect(generated.fingerprint).toBe("SHA256:newfp");
     expect(
       (
         await bridge.gitSaveRemote(projectId, {
           name: "origin",
-          url: "git@github.com:hope/harbor.git",
+          url: "git@github.com:hope/mistyberry.git",
         })
       ).items,
     ).toHaveLength(1);

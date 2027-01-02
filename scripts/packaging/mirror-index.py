@@ -211,7 +211,7 @@ def main():
     parser.add_argument("source", help="本地索引、目录或 HTTP(S) 索引地址")
     parser.add_argument("destination", type=Path, help="尚不存在的镜像目录")
     parser.add_argument("--public-key", type=Path, required=True, help="独立取得的仓库签名公钥")
-    parser.add_argument("--packager", required=True, help="harbor-packager 可执行文件")
+    parser.add_argument("--packager", required=True, help="mistyberry-packager 可执行文件")
     args = parser.parse_args()
     try:
         count = mirror(args.source, args.destination, args.public_key, args.packager)

@@ -20,7 +20,7 @@
 | 启动权限模式 | `all`                                                                   |
 | 启动权限     | `ai.settings/read`                                                      |
 | 可选动作     | `ai.settings/edit`、`ai.model/read`                                     |
-| SDK 制品     | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) |
+| SDK 制品     | [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz) |
 
 能力声明：`aiManagement`=`"settings"`。
 

@@ -86,10 +86,10 @@ describe("local-files archive detection, naming & background job polling", () =>
 
     expect(
       suggestExtractTargetDirectory(
-        { name: "harbor-sdk.tar.gz", parentPath: "/home/hope/downloads" },
+        { name: "mistyberry-sdk.tar.gz", parentPath: "/home/hope/downloads" },
         "/home/hope",
       ),
-    ).toBe("/home/hope/downloads/harbor-sdk");
+    ).toBe("/home/hope/downloads/mistyberry-sdk");
   });
 
   it("polls localArchiveJob until settled and computes accurate progress percentages", async () => {

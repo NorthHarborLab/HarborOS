@@ -44,9 +44,9 @@ describe("hostTerminal shell bridge and WebSocket URL resolution", () => {
     expect(
       resolveHostWebSocketUrl(
         "/api/system/terminal/ws?ticket=v1_ticket_tls",
-        "https://workbench.harbor.internal:8443",
+        "https://workbench.mistyberry.internal:8443",
       ),
-    ).toBe("wss://workbench.harbor.internal:8443/api/system/terminal/ws?ticket=v1_ticket_tls");
+    ).toBe("wss://workbench.mistyberry.internal:8443/api/system/terminal/ws?ticket=v1_ticket_tls");
 
     for (const malicious of [
       "https://evil.example/api/system/terminal/ws?ticket=1",

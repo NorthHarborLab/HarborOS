@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-target_dir="${1:-/var/lib/harbor-os/models/bge-small-zh-v1.5}"
-cache_dir="${HARBOR_EMBEDDING_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/harbor-os/bge-small-zh-v1.5}"
-ort_cache="${HARBOR_PHOTO_MODELS:-${XDG_CACHE_HOME:-$HOME/.cache}/harbor-photos/0.6}"
+target_dir="${1:-/var/lib/mistyberry-os/models/bge-small-zh-v1.5}"
+cache_dir="${MISTYBERRY_EMBEDDING_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/mistyberry-os/bge-small-zh-v1.5}"
+ort_cache="${MISTYBERRY_PHOTO_MODELS:-${XDG_CACHE_HOME:-$HOME/.cache}/mistyberry-photos/0.6}"
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 mkdir -p "$cache_dir" "$ort_cache" "$target_dir/ort/node_modules/onnxruntime-common"
@@ -24,7 +24,7 @@ fetch_verified() {
   mv "$temp" "$dest"
 }
 
-# Reuse the same SHA-256 verified onnxruntime-node 1.22.0 artifacts as harbor-photos.
+# Reuse the same SHA-256 verified onnxruntime-node 1.22.0 artifacts as mistyberry-photos.
 ort_node_tgz="$ort_cache/onnxruntime-node"
 ort_common_tgz="$ort_cache/onnxruntime-common"
 fetch_verified "$ort_node_tgz" "8007ce525b5b185b77d2b4103d3ec147ecef6d861eb14726d0bdda5e2947dbd7" \
@@ -45,8 +45,8 @@ install -m644 "$model_file" "$target_dir/model.onnx"
 install -m644 "$vocab_file" "$target_dir/vocab.txt"
 install -m755 "$script_dir/text-embedding-worker.mjs" "$target_dir/text-embedding-worker.mjs"
 
-if [[ -f "$script_dir/../../apps/harbor-photos/worker/ONNXRuntime-LICENSE.txt" ]]; then
-  install -m644 "$script_dir/../../apps/harbor-photos/worker/ONNXRuntime-LICENSE.txt" "$target_dir/ONNXRuntime-LICENSE.txt"
+if [[ -f "$script_dir/../../apps/mistyberry-photos/worker/ONNXRuntime-LICENSE.txt" ]]; then
+  install -m644 "$script_dir/../../apps/mistyberry-photos/worker/ONNXRuntime-LICENSE.txt" "$target_dir/ONNXRuntime-LICENSE.txt"
 fi
 
 weights_sha="$(sha256sum "$target_dir/model.onnx" | awk '{print $1}')"

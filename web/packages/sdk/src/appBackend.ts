@@ -13,7 +13,7 @@ import type {
   DesktopSseMessage,
 } from "@desktop/contracts";
 
-export interface HarborBackendErrorInit {
+export interface MistyBerryBackendErrorInit {
   status: number;
   code: string;
   message: string;
@@ -23,15 +23,15 @@ export interface HarborBackendErrorInit {
 }
 
 /** 表示应用后端返回的非 2xx HTTP 错误，自动提取结构化 { code, message } 与 HTTP 状态码。 */
-export class HarborBackendError extends Error {
-  override readonly name = "HarborBackendError";
+export class MistyBerryBackendError extends Error {
+  override readonly name = "MistyBerryBackendError";
   readonly status: number;
   readonly code: string;
   readonly headers: Record<string, string>;
   readonly bodyText: string;
   readonly details?: unknown;
 
-  constructor(init: HarborBackendErrorInit) {
+  constructor(init: MistyBerryBackendErrorInit) {
     super(init.message);
     Object.setPrototypeOf(this, new.target.prototype);
     this.status = init.status;
@@ -44,7 +44,7 @@ export class HarborBackendError extends Error {
   static fromResponse(
     response: Pick<DesktopAppBackendResponse, "status" | "headers" | "bodyText" | "bodyBytes">,
     fallbackCode?: string,
-  ): HarborBackendError {
+  ): MistyBerryBackendError {
     const defaultCode = fallbackCode ?? `HTTP_${response.status}`;
     const rawText =
       response.bodyText ||
@@ -71,7 +71,7 @@ export class HarborBackendError extends Error {
             (typeof record.detail === "string" && record.detail.trim()) ||
             (typeof record.title === "string" && record.title.trim()) ||
             `Backend request failed with status ${response.status}`;
-          return new HarborBackendError({
+          return new MistyBerryBackendError({
             status: response.status,
             code,
             message,
@@ -84,7 +84,7 @@ export class HarborBackendError extends Error {
         // Non-JSON error body falls back to plain text summary below.
       }
     }
-    return new HarborBackendError({
+    return new MistyBerryBackendError({
       status: response.status,
       code: defaultCode,
       message: trimmed || `Backend request failed with status ${response.status}`,
@@ -94,8 +94,8 @@ export class HarborBackendError extends Error {
   }
 }
 
-export function isHarborBackendError(error: unknown): error is HarborBackendError {
-  return error instanceof HarborBackendError;
+export function isMistyBerryBackendError(error: unknown): error is MistyBerryBackendError {
+  return error instanceof MistyBerryBackendError;
 }
 
 function createAbortError(reason?: unknown): Error {
@@ -135,7 +135,7 @@ function withAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<
 
 function ensureSuccess(response: DesktopAppBackendClientResponse): DesktopAppBackendClientResponse {
   if (response.status < 200 || response.status >= 300) {
-    throw HarborBackendError.fromResponse(response);
+    throw MistyBerryBackendError.fromResponse(response);
   }
   return response;
 }
@@ -486,7 +486,7 @@ export function createAppBackendClient(
           response.headers.forEach((v, k) => {
             respHeaders[k] = v;
           });
-          throw HarborBackendError.fromResponse({
+          throw MistyBerryBackendError.fromResponse({
             status: response.status,
             headers: respHeaders,
             bodyText,

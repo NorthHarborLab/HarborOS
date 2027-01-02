@@ -16,7 +16,7 @@ internal sealed partial class RuntimeSession
     /// <param name="args">通知参数</param>
     /// <param name="remaining">剩余可输出文本字符数</param>
     /// <returns>归一化事件或不展示时的空值</returns>
-    internal static HarborSdkAiCliTurnEvent? Activity(string method, JsonElement args, ref int remaining)
+    internal static MistyBerrySdkAiCliTurnEvent? Activity(string method, JsonElement args, ref int remaining)
     {
         var item = args.GetField("item");
         var type = item.GetString("type") ?? method;
@@ -108,6 +108,6 @@ internal sealed partial class RuntimeSession
         }
         var content = data.ToJsonString();
         remaining -= content.Length;
-        return new HarborSdkAiCliTurnEvent("activity", content, type);
+        return new MistyBerrySdkAiCliTurnEvent("activity", content, type);
     }
 }

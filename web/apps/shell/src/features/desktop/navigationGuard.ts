@@ -1,6 +1,6 @@
 import type { DesktopNavigationDirection } from "@desktop/contracts";
 
-const GUARD_STATE_KEY = "__harborNavGuard";
+const GUARD_STATE_KEY = "__mistyberryNavGuard";
 const RECENTER_TIMEOUT_MS = 300;
 
 type GuardSlot = -1 | 0 | 1;
@@ -71,7 +71,7 @@ export function installDesktopNavigationGuard(
 ): DesktopNavigationGuard {
   const win = options.targetWindow ?? window;
   const schedule = options.scheduleDispatch ?? ((fn) => queueMicrotask(fn));
-  const guardId = `harbor-nav-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const guardId = `mistyberry-nav-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   // 0 = sitting on -1 (back sentinel), 1 = sitting on 0 (back armed), 2 = sitting on 0 (back + forward armed)
   let stage: 0 | 1 | 2 = 0;

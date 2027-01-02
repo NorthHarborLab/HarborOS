@@ -122,10 +122,10 @@ watch(thinkingAvailable, (available) => {
 });
 
 function syncSidebarDomAttributes(): void {
-  const rail = rootRef.value?.querySelector<HTMLElement>(".harbor-sidebar-layout__rail");
+  const rail = rootRef.value?.querySelector<HTMLElement>(".mistyberry-sidebar-layout__rail");
   rail?.classList.add("test-nav-rail");
   const buttons = rootRef.value?.querySelectorAll<HTMLButtonElement>(
-    '.harbor-sidebar-layout__nav button[role="tab"]',
+    '.mistyberry-sidebar-layout__nav button[role="tab"]',
   );
   if (!buttons) return;
   AI_TEST_DEFINITIONS.forEach((item, index) => {

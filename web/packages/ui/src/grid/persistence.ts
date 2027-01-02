@@ -156,7 +156,7 @@ export function persistentGridId<Row extends object>(
   location: Pick<Location, "pathname" | "port">,
 ): string {
   const identity = persistenceKey?.trim() || columnIdentity(options.columns) || "table";
-  return `harbor:${gridPersistenceScope(location)}:${normalizeIdentity(identity)}`;
+  return `mistyberry:${gridPersistenceScope(location)}:${normalizeIdentity(identity)}`;
 }
 
 function columnIdentity<Row extends object>(columns: VxeTableGridOptions<Row>["columns"]): string {

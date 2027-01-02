@@ -124,7 +124,7 @@ test("discovers all 22 repository MistyBerry applications across desktop framewo
   }
   for (const retired of [
     "personal-center",
-    "harbor-info",
+    "mistyberry-info",
     "permission-catalog",
     "remote-files",
     "identity-security",

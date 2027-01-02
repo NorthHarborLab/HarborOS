@@ -5,7 +5,7 @@ import type {
   StorageService,
 } from "@desktop/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HarborBackendError, isHarborBackendError } from "./appBackend";
+import { MistyBerryBackendError, isMistyBerryBackendError } from "./appBackend";
 import { createAppClient } from "./appClient";
 import { createDesktopClient } from "./client";
 import { createDesktopHost, type DesktopHostOptions } from "./host";
@@ -113,7 +113,7 @@ describe("createAppClient & enhanced appBackend", () => {
     host.destroy();
   });
 
-  it("supports typed getJson/postJson/putJson/deleteJson and structured HarborBackendError", async () => {
+  it("supports typed getJson/postJson/putJson/deleteJson and structured MistyBerryBackendError", async () => {
     const received: DesktopAppBackendWireRequest[] = [];
     const { appClient, host } = setupBridge({
       async request(input): Promise<DesktopAppBackendResponse> {
@@ -156,11 +156,11 @@ describe("createAppClient & enhanced appBackend", () => {
     } catch (err) {
       caught = err;
     }
-    expect(isHarborBackendError(caught)).toBe(true);
-    expect(caught).toBeInstanceOf(HarborBackendError);
-    expect((caught as HarborBackendError).status).toBe(404);
-    expect((caught as HarborBackendError).code).toBe("NOTE_NOT_FOUND");
-    expect((caught as HarborBackendError).message).toBe("笔记不存在");
+    expect(isMistyBerryBackendError(caught)).toBe(true);
+    expect(caught).toBeInstanceOf(MistyBerryBackendError);
+    expect((caught as MistyBerryBackendError).status).toBe(404);
+    expect((caught as MistyBerryBackendError).code).toBe("NOTE_NOT_FOUND");
+    expect((caught as MistyBerryBackendError).message).toBe("笔记不存在");
     expect(received).toHaveLength(5);
 
     appClient.destroy();
@@ -214,8 +214,8 @@ describe("createAppClient & enhanced appBackend", () => {
   it("streams GET and POST SSE frames via createStreamTicket + fetch and cleans up on break", async () => {
     const createStreamTicket = vi.fn(async () => ({
       ticket: "sse-ticket",
-      directUrl: "https://desktop.example/api/apps/notes-pro/chat/stream?__harbor_ticket=sse-ticket",
-      wsUrl: "wss://desktop.example/api/apps/notes-pro/chat/stream?__harbor_ticket=sse-ticket",
+      directUrl: "https://desktop.example/api/apps/notes-pro/chat/stream?__mistyberry_ticket=sse-ticket",
+      wsUrl: "wss://desktop.example/api/apps/notes-pro/chat/stream?__mistyberry_ticket=sse-ticket",
       expiresAtMs: Date.now() + 60_000,
     }));
 

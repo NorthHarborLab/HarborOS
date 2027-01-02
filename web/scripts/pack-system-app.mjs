@@ -42,16 +42,16 @@ if (!existsSync(resolve(distDir, "index.html"))) {
 
 const packager = resolve(
   repoRoot,
-  "sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager",
+  "sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/mistyberry-packager",
 );
 const privKey = resolve(repoRoot, ".runtime/data/system/local-publisher-private.pem");
 const pubKey = resolve(repoRoot, ".runtime/data/system/local-publisher-public.pem");
 if (!existsSync(packager) || !existsSync(privKey) || !existsSync(pubKey)) {
-  console.error("Missing harbor-packager binary or local publisher signing keys.");
+  console.error("Missing mistyberry-packager binary or local publisher signing keys.");
   process.exit(1);
 }
 
-const stageDir = mkdtempSync(resolve(tmpdir(), `harbor-syspkg-${appId}-`));
+const stageDir = mkdtempSync(resolve(tmpdir(), `mistyberry-syspkg-${appId}-`));
 try {
   mkdirSync(resolve(stageDir, "web"), { recursive: true });
   cpSync(distDir, resolve(stageDir, "web"), { recursive: true });
@@ -73,7 +73,7 @@ try {
   writeFileSync(resolve(stageDir, "manifest.json"), JSON.stringify(pkgManifest, null, 2));
 
   mkdirSync(outDir, { recursive: true });
-  const targetPath = resolve(outDir, `${appId.replace(/^harbor-/, "mistyberry-")}-${manifestVersion}.mbpkg`);
+  const targetPath = resolve(outDir, `${appId}-${manifestVersion}.mbpkg`);
   execFileSync(packager, ["pack", stageDir, targetPath, privKey, pubKey], { stdio: "inherit" });
   execFileSync(packager, ["verify", targetPath, pubKey], { stdio: "inherit" });
   console.log(`Ready in repo: ${targetPath}`);

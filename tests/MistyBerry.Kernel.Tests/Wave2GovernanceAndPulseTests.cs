@@ -40,7 +40,7 @@ public sealed class Wave2GovernanceAndPulseTests
     [Fact]
     public async Task RollingAuditStoreQueriesDissentingOpinions()
     {
-        var dir = Path.Combine(Path.GetTempPath(), $"harbor-dissent-{Guid.NewGuid():N}");
+        var dir = Path.Combine(Path.GetTempPath(), $"mistyberry-dissent-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         try
         {
@@ -78,12 +78,12 @@ public sealed class Wave2GovernanceAndPulseTests
     [Fact]
     public void ForgePackageSignerPacksValidMbpkgAndRejectsForbiddenFiles()
     {
-        var temp = Path.Combine(Path.GetTempPath(), $"harbor-forge-sign-{Guid.NewGuid():N}");
+        var temp = Path.Combine(Path.GetTempPath(), $"mistyberry-forge-sign-{Guid.NewGuid():N}");
         var stage = Path.Combine(temp, "stage");
         Directory.CreateDirectory(Path.Combine(stage, "web"));
         try
         {
-            var manifest = new HarborPackageManifest(
+            var manifest = new MistyBerryPackageManifest(
                 SchemaVersion: 1,
                 Id: "demo-forge-app",
                 Name: "Demo Forge",
@@ -91,13 +91,13 @@ public sealed class Wave2GovernanceAndPulseTests
                 Version: "0.1.0",
                 Icon: "lucide:Box",
                 WebEntry: "index.html",
-                DefaultSize: new HarborWindowSize(800, 600),
-                MinSize: new HarborWindowSize(400, 300),
+                DefaultSize: new MistyBerryWindowSize(800, 600),
+                MinSize: new MistyBerryWindowSize(400, 300),
                 Backend: null,
                 Capabilities: []);
             File.WriteAllBytes(
                 Path.Combine(stage, "manifest.json"),
-                JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                JsonSerializer.SerializeToUtf8Bytes(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
             File.WriteAllText(Path.Combine(stage, "web", "index.html"), "<!doctype html><title>ok</title>", Encoding.UTF8);
 
             var (pubPem, privPem) = PackageSigner.GenerateKeyPair();
@@ -134,7 +134,7 @@ public sealed class Wave2GovernanceAndPulseTests
     [Fact]
     public async Task MaintenanceUpgradePreservesGrantsAndRejectsExpandedCapabilities()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"harbor-maint-upg-{Guid.NewGuid():N}");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"mistyberry-maint-upg-{Guid.NewGuid():N}");
         var dataDir = Path.Combine(tempRoot, "data");
         var webRoot = Path.Combine(tempRoot, "www");
         var sysPkgs = Path.Combine(tempRoot, "sys");
@@ -164,7 +164,7 @@ public sealed class Wave2GovernanceAndPulseTests
             {
                 var stage = Path.Combine(tempRoot, $"stage-{version}");
                 Directory.CreateDirectory(Path.Combine(stage, "web"));
-                var manifest = new HarborPackageManifest(
+                var manifest = new MistyBerryPackageManifest(
                     SchemaVersion: 1,
                     Id: "demo-maint-app",
                     Name: "Demo Maint",
@@ -172,13 +172,13 @@ public sealed class Wave2GovernanceAndPulseTests
                     Version: version,
                     Icon: "lucide:Box",
                     WebEntry: "index.html",
-                    DefaultSize: new HarborWindowSize(800, 600),
-                    MinSize: new HarborWindowSize(400, 300),
+                    DefaultSize: new MistyBerryWindowSize(800, 600),
+                    MinSize: new MistyBerryWindowSize(400, 300),
                     Backend: null,
                     Capabilities: caps);
                 File.WriteAllBytes(
                     Path.Combine(stage, "manifest.json"),
-                    JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+                    JsonSerializer.SerializeToUtf8Bytes(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
                 File.WriteAllText(Path.Combine(stage, "web", "index.html"), $"<!doctype html><title>{version}</title>", Encoding.UTF8);
                 var archivePath = Path.Combine(catalogDir, $"demo-maint-app-{version}.mbpkg");
                 ForgePackageSigner.PackAndSign(stage, archivePath, privPem, keys.PublicKeyPem);

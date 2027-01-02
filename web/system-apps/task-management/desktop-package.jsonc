@@ -4,7 +4,7 @@
   "menuId": "task.schedule",
   "name": "任务管理",
   "description": "管理周期任务、执行器与执行历史",
-  "icon": "harbor:task-management",
+  "icon": "mistyberry:task-management",
   "version": "1.2.6",
   "entry": "index.html",
   "protocolVersion": 1,

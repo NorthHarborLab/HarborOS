@@ -8,161 +8,161 @@ const eighteenApps = [
     id: "code-studio",
     name: "MistyBerry Code",
     icon: "lucide:file-code-2",
-    expected: "harbor:code-studio",
+    expected: "mistyberry:code-studio",
   },
   {
     id: "dev-workbench",
     name: "MistyBerry Agent",
     icon: "lucide:code-xml",
-    expected: "harbor:dev-workbench",
+    expected: "mistyberry:dev-workbench",
   },
   {
     id: "host-packages",
     name: "MistyBerry Apt",
     icon: "lucide:package-check",
-    expected: "harbor:host-packages",
+    expected: "mistyberry:host-packages",
   },
-  { id: "local-files", name: "MistyBerry File", icon: "HardDrive", expected: "harbor:local-files" },
+  { id: "local-files", name: "MistyBerry File", icon: "HardDrive", expected: "mistyberry:local-files" },
   {
     id: "host-monitor",
     name: "MistyBerry Resources",
     icon: "lucide:activity",
-    expected: "harbor:host-monitor",
+    expected: "mistyberry:host-monitor",
   },
   {
     id: "host-services",
     name: "MistyBerry Services",
     icon: "lucide:server-cog",
-    expected: "harbor:host-services",
+    expected: "mistyberry:host-services",
   },
   {
     id: "host-docker",
     name: "MistyBerry Container",
     icon: "lucide:container",
-    expected: "harbor:host-docker",
+    expected: "mistyberry:host-docker",
   },
   {
     id: "host-backup",
     name: "MistyBerry Backup",
     icon: "lucide:archive-restore",
-    expected: "harbor:host-backup",
+    expected: "mistyberry:host-backup",
   },
   {
     id: "task-management",
     name: "任务管理",
     icon: "CalendarClock",
-    expected: "harbor:task-management",
+    expected: "mistyberry:task-management",
   },
-  { id: "host-logs", name: "系统日志", icon: "lucide:scroll-text", expected: "harbor:host-logs" },
+  { id: "host-logs", name: "系统日志", icon: "lucide:scroll-text", expected: "mistyberry:host-logs" },
   {
     id: "host-terminal",
     name: "MistyBerry Terminal",
     icon: "lucide:terminal",
-    expected: "harbor:host-terminal",
+    expected: "mistyberry:host-terminal",
   },
-  { id: "db-studio", name: "MistyBerry DB", icon: "lucide:database", expected: "harbor:db-studio" },
+  { id: "db-studio", name: "MistyBerry DB", icon: "lucide:database", expected: "mistyberry:db-studio" },
   {
-    id: "harbor-chat",
+    id: "mistyberry-chat",
     name: "MistyBerry Chat",
     icon: "MessagesSquare",
-    expected: "harbor:harbor-chat",
+    expected: "mistyberry:mistyberry-chat",
   },
   {
     id: "host-firewall",
     name: "MistyBerry FW",
     icon: "lucide:shield-alert",
-    expected: "harbor:host-firewall",
+    expected: "mistyberry:host-firewall",
   },
   {
     id: "host-ports",
     name: "MistyBerry Net",
     icon: "lucide:globe-lock",
-    expected: "harbor:host-ports",
+    expected: "mistyberry:host-ports",
   },
   {
     id: "host-network",
     name: "网卡管理",
-    icon: "harbor:host-network",
-    expected: "harbor:host-network",
+    icon: "mistyberry:host-network",
+    expected: "mistyberry:host-network",
   },
-  { id: "api-client", name: "MistyBerry ApiMan", icon: "lucide:send", expected: "harbor:api-client" },
+  { id: "api-client", name: "MistyBerry ApiMan", icon: "lucide:send", expected: "mistyberry:api-client" },
   {
     id: "host-gateway",
     name: "MistyBerry Gateway",
     icon: "lucide:network",
-    expected: "harbor:host-gateway",
+    expected: "mistyberry:host-gateway",
   },
   {
     id: "host-ladder",
     name: "MistyBerry Ladder",
     icon: "lucide:network",
-    expected: "harbor:host-ladder",
+    expected: "mistyberry:host-ladder",
   },
   {
     id: "secret-management",
     name: "密钥管理",
     icon: "KeyRound",
-    expected: "harbor:secret-management",
+    expected: "mistyberry:secret-management",
   },
   {
     id: "system-audit",
     name: "系统审计",
-    icon: "harbor:system-audit",
-    expected: "harbor:system-audit",
+    icon: "mistyberry:system-audit",
+    expected: "mistyberry:system-audit",
   },
   {
     id: "ai-settings",
     name: "AI 配置",
-    icon: "harbor:ai-settings",
-    expected: "harbor:ai-settings",
+    icon: "mistyberry:ai-settings",
+    expected: "mistyberry:ai-settings",
   },
   {
     id: "ai-invocations",
     name: "调用与用量",
-    icon: "harbor:ai-invocations",
-    expected: "harbor:ai-invocations",
+    icon: "mistyberry:ai-invocations",
+    expected: "mistyberry:ai-invocations",
   },
   {
     id: "ai-playground",
     name: "模型调试",
-    icon: "harbor:ai-playground",
-    expected: "harbor:ai-playground",
+    icon: "mistyberry:ai-playground",
+    expected: "mistyberry:ai-playground",
   },
   {
     id: "user-management",
     name: "用户管理",
-    icon: "harbor:user-management",
-    expected: "harbor:user-management",
+    icon: "mistyberry:user-management",
+    expected: "mistyberry:user-management",
   },
   {
     id: "notification-channels",
     name: "通知渠道",
-    icon: "harbor:notification-channels",
-    expected: "harbor:notification-channels",
+    icon: "mistyberry:notification-channels",
+    expected: "mistyberry:notification-channels",
   },
   {
     id: "object-storage",
     name: "对象存储",
-    icon: "harbor:object-storage",
-    expected: "harbor:object-storage",
+    icon: "mistyberry:object-storage",
+    expected: "mistyberry:object-storage",
   },
   {
-    id: "harbor-browser",
+    id: "mistyberry-browser",
     name: "MistyBerry Browser",
-    icon: "harbor:harbor-browser",
-    expected: "harbor:harbor-browser",
+    icon: "mistyberry:mistyberry-browser",
+    expected: "mistyberry:mistyberry-browser",
   },
   {
     id: "notification-center",
     name: "通知中心",
-    icon: "harbor:notification-center",
-    expected: "harbor:notification-center",
+    icon: "mistyberry:notification-center",
+    expected: "mistyberry:notification-center",
   },
   {
-    id: "harbor-devkit",
+    id: "mistyberry-devkit",
     name: "MistyBerry DevKit",
-    icon: "harbor:harbor-devkit",
-    expected: "harbor:harbor-devkit",
+    icon: "mistyberry:mistyberry-devkit",
+    expected: "mistyberry:mistyberry-devkit",
   },
 ] as const;
 
@@ -285,21 +285,21 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
 
   await expect(
     page.locator(
-      '.shortcut-group[data-entry-id="app:builtin-package-manager"] svg[data-harbor-icon="harbor:builtin-package-manager"]',
+      '.shortcut-group[data-entry-id="app:builtin-package-manager"] svg[data-mistyberry-icon="mistyberry:builtin-package-manager"]',
     ),
   ).toBeVisible();
 
   const renderedIcons: string[] = [];
   for (const app of eighteenApps) {
     const shortcut = page.locator(`.shortcut-group[data-entry-id="app:${app.id}"]`);
-    const iconSvg = shortcut.locator(`svg[data-harbor-icon="${app.expected}"]`);
+    const iconSvg = shortcut.locator(`svg[data-mistyberry-icon="${app.expected}"]`);
     await expect(iconSvg).toBeVisible();
     renderedIcons.push(app.expected);
   }
   expect(new Set(renderedIcons).size).toBe(30);
 
   const customShortcut = page.locator(
-    '.shortcut-group[data-entry-id="app:custom-svg-app"] img.harbor-app-icon--img',
+    '.shortcut-group[data-entry-id="app:custom-svg-app"] img.mistyberry-app-icon--img',
   );
   await expect(customShortcut).toBeVisible();
   await expect
@@ -322,22 +322,22 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
   ]) {
     await expect(
       page.locator(
-        `.start-app[data-app-id="${builtinId}"] svg[data-harbor-icon="harbor:${builtinId}"]`,
+        `.start-app[data-app-id="${builtinId}"] svg[data-mistyberry-icon="mistyberry:${builtinId}"]`,
       ),
     ).toBeVisible();
   }
   await expect(
     page.locator(
-      '.start-app[data-app-id="host-gateway"] svg[data-harbor-icon="harbor:host-gateway"]',
+      '.start-app[data-app-id="host-gateway"] svg[data-mistyberry-icon="mistyberry:host-gateway"]',
     ),
   ).toBeVisible();
   await expect(
     page.locator(
-      '.start-app[data-app-id="host-ladder"] svg[data-harbor-icon="harbor:host-ladder"]',
+      '.start-app[data-app-id="host-ladder"] svg[data-mistyberry-icon="mistyberry:host-ladder"]',
     ),
   ).toBeVisible();
   await expect(
-    page.locator('.start-app[data-app-id="custom-svg-app"] img.harbor-app-icon--img'),
+    page.locator('.start-app[data-app-id="custom-svg-app"] img.mistyberry-app-icon--img'),
   ).toBeVisible();
   await page
     .getByRole("region", { name: "开始菜单" })
@@ -349,9 +349,9 @@ test("renders 18 unique graphic app icons and custom package iconUrl across desk
     .locator('.shortcut-group[data-entry-id="app:code-studio"] .desktop-shortcut')
     .dblclick();
   await expect(
-    page.locator('.desktop-window .window-titlebar svg[data-harbor-icon="harbor:code-studio"]'),
+    page.locator('.desktop-window .window-titlebar svg[data-mistyberry-icon="mistyberry:code-studio"]'),
   ).toBeVisible();
-  await expect(page.locator('.task-app svg[data-harbor-icon="harbor:code-studio"]')).toBeVisible();
+  await expect(page.locator('.task-app svg[data-mistyberry-icon="mistyberry:code-studio"]')).toBeVisible();
   await page
     .locator(".desktop-window")
     .getByRole("button", { name: "关闭窗口", exact: true })

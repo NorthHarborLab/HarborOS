@@ -17,12 +17,12 @@ namespace MistyBerry.Kernel.Core;
 /// <param name="keys">用途密钥</param>
 /// <param name="options">内核配置</param>
 /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
-internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IHarborHostBridge hostBridge)
+internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IMistyBerryHostBridge hostBridge)
 {
     /// <summary>
     /// 浏览器会话名称
     /// </summary>
-    private const string CookieName = "harbor_session";
+    private const string CookieName = "mistyberry_session";
 
     /// <summary>
     /// 请求取消信号
@@ -56,7 +56,7 @@ internal sealed partial class CoreApi(HttpContext context, SqliteDatabase db, Ma
     /// <param name="keys">用途密钥</param>
     /// <param name="options">内核配置</param>
     /// <param name="hostBridge">宿主机特权守护桥接客户端</param>
-    internal static void Map(WebApplication app, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IHarborHostBridge hostBridge)
+    internal static void Map(WebApplication app, SqliteDatabase db, MasterKeyProvider keys, KernelOptions options, IMistyBerryHostBridge hostBridge)
     {
         var routes = app.MapGroup("/api");
         MapAuth(routes, Invoke);

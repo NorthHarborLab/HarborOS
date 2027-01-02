@@ -118,17 +118,17 @@ test("login artwork is available as synchronized desktop wallpaper", async ({ pa
   for (const name of ["深港灯塔", "石墨门户", "静谧控制台"])
     await expect(dialog.getByRole("button", { name, exact: true })).toBeVisible();
 
-  for (const path of ["deep-harbor.png", "graphite-gateway.png", "quiet-console.png"])
+  for (const path of ["deep-mistyberry.png", "graphite-gateway.png", "quiet-console.png"])
     expect((await page.request.get(`/login-assets/${path}`)).ok()).toBe(true);
 
   await dialog.getByRole("button", { name: "深港灯塔", exact: true }).click();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  expect(state.saved.wallpaperId).toBe("deep-harbor");
-  await expect(page.locator("main.desktop")).toHaveCSS("background-image", /deep-harbor\.png/);
+  expect(state.saved.wallpaperId).toBe("deep-mistyberry");
+  await expect(page.locator("main.desktop")).toHaveCSS("background-image", /deep-mistyberry\.png/);
 
   await page.reload();
-  await expect(page.locator("main.desktop")).toHaveCSS("background-image", /deep-harbor\.png/);
+  await expect(page.locator("main.desktop")).toHaveCSS("background-image", /deep-mistyberry\.png/);
 });
 
 test("system appearance updates live, fixed mode overrides it, and conflicts can reload the authoritative theme", async ({

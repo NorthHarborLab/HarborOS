@@ -73,7 +73,7 @@ describe("hostPorts shell bridge and preview URL validation", () => {
     granted.add(preview);
     granted.add(manage);
     const previewOrigin = "http://nas.lan:83",
-      bootstrapUrl = previewOrigin + "/_harbor/preview/bootstrap?ticket=abc&redirect=%2Fdev";
+      bootstrapUrl = previewOrigin + "/_mistyberry/preview/bootstrap?ticket=abc&redirect=%2Fdev";
     reply("host/network", {
       devPreviewOrigin: previewOrigin,
       listeningPorts: [

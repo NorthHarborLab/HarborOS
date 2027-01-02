@@ -92,7 +92,7 @@ import type {
 } from "./commonServices";
 export type * from "./commonServices";
 export type * from "./resourceQuery";
-export const DESKTOP_CHANNEL = "harbor.desktop.v1" as const;
+export const DESKTOP_CHANNEL = "mistyberry.desktop.v1" as const;
 
 export interface DesktopTheme {
   mode: "light" | "dark";

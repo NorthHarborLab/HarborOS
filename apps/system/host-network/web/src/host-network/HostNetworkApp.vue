@@ -6,7 +6,7 @@ import {
   EmptyState,
   formatCountdownMmSs,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
   type DesktopOpenParams,
   type DesktopSudoStatus,
@@ -54,7 +54,7 @@ import type {
 } from "./types";
 import type { ValidationErrorKey } from "./validators";
 
-const { client, locale, feedback, readyPromise } = useHarborDesktop({
+const { client, locale, feedback, readyPromise } = useMistyBerryDesktop({
   onWindowOpened: (params) => applyIncomingParams(params),
 });
 const appLoading = useAppLoading({ delayMs: 100 });

@@ -23,7 +23,7 @@
   "ai-runtime": {
     "capabilities": [],
     "backend": {
-      "entrypoint": "harbor-ai-runtime",
+      "entrypoint": "mistyberry-ai-runtime",
       "headless": true,
       "lifecycle": "daemon"
     },
@@ -38,13 +38,13 @@
       "audit.write"
     ],
     "backend": {
-      "entrypoint": "harbor-ai-settings",
+      "entrypoint": "mistyberry-ai-settings",
       "idleTimeoutSeconds": 600
     },
     "aptDependencies": null,
     "headless": false
   },
-  "harbor-store": {
+  "mistyberry-store": {
     "capabilities": [
       "system.apps.manage"
     ],
@@ -60,7 +60,7 @@
       "notifications.send"
     ],
     "backend": {
-      "entrypoint": "harbor-backup-server",
+      "entrypoint": "mistyberry-backup-server",
       "lifecycle": "daemon"
     },
     "aptDependencies": null,
@@ -103,7 +103,7 @@
       "audit.write"
     ],
     "backend": {
-      "entrypoint": "harbor-gateway-server",
+      "entrypoint": "mistyberry-gateway-server",
       "idleTimeoutSeconds": 300
     },
     "aptDependencies": null,
@@ -136,7 +136,7 @@
       "notifications.send"
     ],
     "backend": {
-      "entrypoint": "harbor-network-server",
+      "entrypoint": "mistyberry-network-server",
       "lifecycle": "daemon"
     },
     "aptDependencies": [
@@ -187,7 +187,7 @@
       "audit.write"
     ],
     "backend": {
-      "entrypoint": "harbor-terminal-server",
+      "entrypoint": "mistyberry-terminal-server",
       "lifecycle": "daemon"
     },
     "aptDependencies": [
@@ -208,7 +208,7 @@
       "service.object-storage.buckets"
     ],
     "backend": {
-      "entrypoint": "harbor-files-server",
+      "entrypoint": "mistyberry-files-server",
       "lifecycle": "daemon"
     },
     "aptDependencies": null,
@@ -241,7 +241,7 @@
       "notifications.send"
     ],
     "backend": {
-      "entrypoint": "harbor-storage-server",
+      "entrypoint": "mistyberry-storage-server",
       "idleTimeoutSeconds": 300
     },
     "aptDependencies": null,

@@ -12,7 +12,7 @@ export async function openAiWindow(
 ) {
   const name = playground ? "AI 测试" : settings ? "AI 配置" : "调用与用量";
   await page.addInitScript(() => {
-    if (window === window.top) sessionStorage.setItem("harbor-desktop-session", "browser-fixture");
+    if (window === window.top) sessionStorage.setItem("mistyberry-desktop-session", "browser-fixture");
   });
   await installSessionRoutes(page);
   if (englishDark) {
@@ -38,7 +38,7 @@ export async function openAiWindow(
       ...fixtureCatalog.apps[0]!,
       id,
       name,
-      hpkgBackend: settings,
+      mbpkgBackend: settings,
       aiManagement: playground ? "playground" : settings ? "settings" : "invocations",
       permissions: [
         playground ? "ai.model/read" : settings ? "ai.settings/read" : "ai.invocation/read",
@@ -57,7 +57,7 @@ export async function openAiWindow(
     },
     {
       ...fixtureCatalog.apps[0]!,
-      id: "harbor-mind",
+      id: "mistyberry-mind",
       name: "主脑",
       entryUrl: "http://127.0.0.1:5681/mind/",
     },
@@ -101,7 +101,7 @@ export async function openAiWindow(
   );
   await page.route("**/api/system/ai/cli/**", (route) => json(route, { items: [], engines: [] }));
   await page.route("**/api/system/secrets**", (route) => json(route, { items: [] }));
-  await page.route("**/api/apps/harbor-mind/overview**", (route) =>
+  await page.route("**/api/apps/mistyberry-mind/overview**", (route) =>
     json(route, {
       persona: {
         brainCoreMode: "hybrid",

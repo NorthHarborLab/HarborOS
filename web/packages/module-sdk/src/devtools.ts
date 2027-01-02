@@ -62,7 +62,7 @@ export function startDesktopPreview(options: DesktopPreviewOptions): DesktopPrev
   if (document.querySelector("[data-desktop-preview]"))
     throw new Error("Desktop preview is already running");
 
-  const stateKey = "__harborDesktopPreview";
+  const stateKey = "__mistyberryDesktopPreview";
   const state: unknown = history.state;
   const stateRecord = state && typeof state === "object" ? (state as Record<string, unknown>) : {};
   const marker = stateRecord[stateKey] as
@@ -854,7 +854,7 @@ export function startDesktopPreview(options: DesktopPreviewOptions): DesktopPrev
           headers: {
             "content-type":
               responseType === "bytes" ? "application/octet-stream" : "application/json",
-            "x-harbor-preview": "1",
+            "x-mistyberry-preview": "1",
           },
           bodyText: responseType === "bytes" ? "" : "{}",
           ...(responseType === "bytes" ? { bodyBytes: new Uint8Array(0) } : {}),

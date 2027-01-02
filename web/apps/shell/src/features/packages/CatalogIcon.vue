@@ -21,7 +21,7 @@ watch(
     v-if="url && !failed"
     :key="url"
     :src="url"
-    class="harbor-app-icon harbor-app-icon--img"
+    class="mistyberry-app-icon mistyberry-app-icon--img"
     alt=""
     draggable="false"
     loading="lazy"

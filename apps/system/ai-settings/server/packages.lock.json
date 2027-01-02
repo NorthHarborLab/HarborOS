@@ -16,18 +16,18 @@
       },
       "MistyBerry.AiRuntime.Management": {
         "type": "Direct",
-        "requested": "[1.4.1, )",
-        "resolved": "1.4.1",
-        "contentHash": "ZMU7iWOSZrsTrmi5bc299K5XWZRKOB05y0fmGhYSO+h/4hfY0jclGeV51f1IpnXePSfUoJ9rDtroSvdP3QdgRA==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "VcoRz0cdiepPsMLIV637/EU1qsd/jl6suvzkDkfg5DfWie2fsfmO5fjEU4Un+bjmdt6hGAGbHcDYqOMmSVAiVA==",
         "dependencies": {
           "Tomlyn": "2.11.6"
         }
       },
       "MistyBerry.AppSdk": {
         "type": "Direct",
-        "requested": "[0.6.1, )",
-        "resolved": "0.6.1",
-        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "3Afv7zFxZWa6Kh6xW+6wvGch4n1F0LJW9MrO9b5J+L7kV09ccXffKZKIfvBjqpOIqmZ7MRlDiXtogQgAk+uD8A=="
       },
       "Tomlyn": {
         "type": "Transitive",

@@ -5,10 +5,10 @@ import { openStagedPackage } from "./helpers/stagedPackage";
 test("profile dialog keeps title and actions visible when proxy fields expand", async ({
   page,
 }) => {
-  await page.route("**/api/apps/harbor-browser/state", (route) =>
+  await page.route("**/api/apps/mistyberry-browser/state", (route) =>
     json(route, { profiles: [], sessions: [] }),
   );
-  const browser = await openStagedPackage(page, "harbor-browser", true);
+  const browser = await openStagedPackage(page, "mistyberry-browser", true);
   const frame = page.locator(".desktop-window iframe");
   await frame.evaluate((el) => {
     el.style.width = "760px";
@@ -16,7 +16,7 @@ test("profile dialog keeps title and actions visible when proxy fields expand", 
   });
   const start = browser.getByRole("button", { name: "新建加密个人仓" });
   await expect(start).toBeVisible();
-  const actions = browser.locator(".live-workspace .harbor-empty-state__actions");
+  const actions = browser.locator(".live-workspace .mistyberry-empty-state__actions");
   await expect(actions.getByRole("button")).toHaveCount(3);
   expect(
     await actions.evaluate(
@@ -83,13 +83,13 @@ test("remote canvas retains keyboard and IME focus and releases drags outside th
     viewportWidth: 1280,
     viewportHeight: 720,
   };
-  await page.route("**/api/apps/harbor-browser/state", (route) =>
+  await page.route("**/api/apps/mistyberry-browser/state", (route) =>
     json(route, { sessions: [session] }),
   );
-  await page.route("**/api/apps/harbor-browser/**/downloads", (route) =>
+  await page.route("**/api/apps/mistyberry-browser/**/downloads", (route) =>
     json(route, { items: [] }),
   );
-  await page.route("**/api/apps/harbor-browser/_stream-ticket", (route) =>
+  await page.route("**/api/apps/mistyberry-browser/_stream-ticket", (route) =>
     json(route, { ticket: "test", expiresAtMs: Date.now() + 60000 }),
   );
   const events: Array<{ eventType?: string; type: string; text?: string; button?: string }> = [];
@@ -114,7 +114,7 @@ test("remote canvas retains keyboard and IME focus and releases drags outside th
       }
     });
   });
-  const app = await openStagedPackage(page, "harbor-browser", true);
+  const app = await openStagedPackage(page, "mistyberry-browser", true);
   const canvas = app.locator("canvas.viewport-canvas");
   const ime = app.locator(".viewport-ime-input");
   await expect.poll(() => events[0]?.type).toBe("viewport");

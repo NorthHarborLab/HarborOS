@@ -66,7 +66,7 @@ public static partial class MbpkgArchiveBuilder
     /// <param name="privateKeyPem">发布者 ECDSA P-256 私钥 PEM</param>
     /// <param name="publicKeyPem">配套发布者公钥 PEM (用于计算 KeyId 并回验)</param>
     /// <returns>经过校验并写入归档的安装包清单</returns>
-    public static HarborPackageManifest PackDirectory(
+    public static MistyBerryPackageManifest PackDirectory(
         string sourceDirectory,
         Stream outputStream,
         string privateKeyPem,
@@ -85,7 +85,7 @@ public static partial class MbpkgArchiveBuilder
         }
 
         var manifestBytes = File.ReadAllBytes(manifestFile);
-        var manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
+        var manifest = JsonSerializer.Deserialize(manifestBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
                        ?? throw new InvalidOperationException("manifest.json 解析结果为空");
         ValidateManifest(manifest);
 
@@ -93,7 +93,7 @@ public static partial class MbpkgArchiveBuilder
         {
             [ManifestEntryPath] = JsonSerializer.SerializeToUtf8Bytes(
                 manifest,
-                HarborAppSdkJsonContext.Default.HarborPackageManifest),
+                MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest),
         };
 
         if (!string.IsNullOrWhiteSpace(manifest.WebEntry))
@@ -112,7 +112,7 @@ public static partial class MbpkgArchiveBuilder
         }
 
         long totalBytes = 0;
-        var digests = new List<HarborPackageFileDigest>(candidateFiles.Count);
+        var digests = new List<MistyBerryPackageFileDigest>(candidateFiles.Count);
         foreach (var (entryPath, bytes) in candidateFiles)
         {
             if (bytes.Length > MaxSingleFileBytes)
@@ -127,7 +127,7 @@ public static partial class MbpkgArchiveBuilder
             }
 
             var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            digests.Add(new HarborPackageFileDigest(entryPath, bytes.Length, sha256));
+            digests.Add(new MistyBerryPackageFileDigest(entryPath, bytes.Length, sha256));
         }
 
         var canonicalPayload = BuildCanonicalDigestPayload(digests);
@@ -137,14 +137,14 @@ public static partial class MbpkgArchiveBuilder
             throw new InvalidOperationException("发布者公私钥对不匹配，签名自检失败");
         }
 
-        var signatureDoc = new HarborPackageSignature(
+        var signatureDoc = new MistyBerryPackageSignature(
             KeyId: PackageSigner.ComputeKeyId(publicKeyPem),
             Algorithm: SignatureAlgorithm,
             Files: digests,
             Signature: signatureText);
         var signatureBytes = JsonSerializer.SerializeToUtf8Bytes(
             signatureDoc,
-            HarborAppSdkJsonContext.Default.HarborPackageSignature);
+            MistyBerryAppSdkJsonContext.Default.MistyBerryPackageSignature);
 
         using (var archive = new ZipArchive(outputStream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -167,7 +167,7 @@ public static partial class MbpkgArchiveBuilder
     /// <param name="publicWebOutputDir">供 :82 暴露的纯前端静态资产输出目录</param>
     /// <param name="privateServerOutputDir">供内核受控唤醒的私有后端二进制输出目录 (不可被 :82 访问)</param>
     /// <returns>验签与写后回读全部通过的应用清单</returns>
-    public static HarborPackageManifest VerifyAndExtractSplit(
+    public static MistyBerryPackageManifest VerifyAndExtractSplit(
         Stream mbpkgStream,
         string trustedPublicKeyPem,
         string publicWebOutputDir,
@@ -221,7 +221,7 @@ public static partial class MbpkgArchiveBuilder
             throw new InvalidOperationException(".mbpkg 缺少 manifest.json");
         }
 
-        var sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
+        var sigDoc = JsonSerializer.Deserialize(sigBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageSignature)
                      ?? throw new InvalidOperationException("signature.json 反序列化失败");
         if (!string.Equals(sigDoc.Algorithm, SignatureAlgorithm, StringComparison.Ordinal))
         {
@@ -260,7 +260,7 @@ public static partial class MbpkgArchiveBuilder
             }
         }
 
-        var manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
+        var manifest = JsonSerializer.Deserialize(manifestBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
                        ?? throw new InvalidOperationException("manifest.json 反序列化失败");
         ValidateManifest(manifest);
 
@@ -319,7 +319,7 @@ public static partial class MbpkgArchiveBuilder
     /// </summary>
     /// <param name="manifest">已校验的清单</param>
     /// <param name="entries">按规范路径索引的文件</param>
-    private static void ValidateEntrypoints(HarborPackageManifest manifest, IReadOnlyDictionary<string, byte[]> entries)
+    private static void ValidateEntrypoints(MistyBerryPackageManifest manifest, IReadOnlyDictionary<string, byte[]> entries)
     {
         if (!string.IsNullOrWhiteSpace(manifest.WebEntry) &&
             !entries.ContainsKey("web/" + manifest.WebEntry))
@@ -338,7 +338,7 @@ public static partial class MbpkgArchiveBuilder
     /// 校验应用清单各必填字段与路径格式合法性
     /// </summary>
     /// <param name="manifest">待检查清单对象</param>
-    public static void ValidateManifest(HarborPackageManifest manifest)
+    public static void ValidateManifest(MistyBerryPackageManifest manifest)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         if (manifest.SchemaVersion != 1)
@@ -496,7 +496,7 @@ public static partial class MbpkgArchiveBuilder
     /// <param name="size">待校验网格尺寸</param>
     /// <param name="widgetId">所属小组件标识</param>
     /// <param name="fieldName">字段名称</param>
-    private static void ValidateWidgetSize(HarborWidgetSize size, string widgetId, string fieldName)
+    private static void ValidateWidgetSize(MistyBerryWidgetSize size, string widgetId, string fieldName)
     {
         if (size.Columns < 1 || size.Columns > 12 || size.Rows < 1 || size.Rows > 12)
         {
@@ -564,7 +564,7 @@ public static partial class MbpkgArchiveBuilder
     /// </summary>
     /// <param name="digests">文件摘要列表</param>
     /// <returns>规范化 UTF-8 字节数组</returns>
-    private static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
+    private static byte[] BuildCanonicalDigestPayload(IReadOnlyList<MistyBerryPackageFileDigest> digests)
     {
         var sb = new StringBuilder();
         sb.Append("mistyberry-mbpkg-v1\n");

@@ -112,7 +112,7 @@ describe("host-services runtime & unit-file state helpers", () => {
 
     expect(isCriticalSystemService("ssh.service")).toBe(true);
     expect(isCriticalSystemService("sshd.service")).toBe(true);
-    expect(isCriticalSystemService("harbor-host-agent.service")).toBe(true);
+    expect(isCriticalSystemService("mistyberry-host-agent.service")).toBe(true);
     expect(isCriticalSystemService("redis-server.service")).toBe(false);
   });
 });
@@ -386,7 +386,7 @@ describe("host-services SDK 1.2.0 layout, motion, loading & host feedback compli
       "utf8",
     );
     expect(appSource).toContain("AppSidebarLayout");
-    expect(appSource).toContain("useHarborDesktop");
+    expect(appSource).toContain("useMistyBerryDesktop");
 
     for (const filePath of files) {
       const content = fs.readFileSync(filePath, "utf8");

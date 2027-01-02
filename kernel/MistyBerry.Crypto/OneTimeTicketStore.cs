@@ -47,7 +47,7 @@ public sealed class OneTimeTicketStore
     public OneTimeTicketStore(ReadOnlySpan<byte> masterKey32)
     {
         ArgumentOutOfRangeException.ThrowIfNotEqual(masterKey32.Length, 32, nameof(masterKey32));
-        _key = AesGcmEnvelope.DeriveSubkey(masterKey32, "Harbor.Crypto.OneTimeTicketStore.v1");
+        _key = AesGcmEnvelope.DeriveSubkey(masterKey32, "MistyBerry.Crypto.OneTimeTicketStore.v1");
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/ort/node_modules/onnxruntime-common"
 tar -xzf "$cache/onnxruntime-node" -C "$stage/ort" --strip-components=1 package/dist package/bin/napi-v6/linux/x64
 tar -xzf "$cache/onnxruntime-common" -C "$stage/ort/node_modules/onnxruntime-common" --strip-components=1 package/package.json package/dist/cjs
-install -m644 worker.mjs ../../LICENSE ../../apps/harbor-photos/worker/ONNXRuntime-LICENSE.txt "$stage"
+install -m644 worker.mjs ../../LICENSE ../../apps/mistyberry-photos/worker/ONNXRuntime-LICENSE.txt "$stage"
 for version in 1 2; do
   file="scope-$version.json"
   digest=$(awk -v file="$file" '$2 == file {print $1}' models.sha256)

@@ -1,5 +1,5 @@
--- HarborOS 核心系统数据库 (os_core.db) 初始基线结构
--- 覆盖 OS 账号, 会话, 多因子凭据, 用户软件授权开关, 桌面个人加密存储, 已安装 .hpkg 清单与系统能力授权及 Cron 调度表
+-- MistyBerry 核心系统数据库 (os_core.db) 初始基线结构
+-- 覆盖 OS 账号, 会话, 多因子凭据, 用户软件授权开关, 桌面个人加密存储, 已安装 .mbpkg 清单与系统能力授权及 Cron 调度表
 
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,

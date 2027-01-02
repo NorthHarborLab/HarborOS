@@ -7,7 +7,7 @@ using System.Text;
 namespace MistyBerry.HostBridge.Network;
 
 /// <summary>
-/// 受控管理内核 WireGuard 虚拟网卡, 纯标准输入密钥同步, 全局策略路由防失联回包以及独立 HARBOR-WG-* 防火墙转发链
+/// 受控管理内核 WireGuard 虚拟网卡, 纯标准输入密钥同步, 全局策略路由防失联回包以及独立 MISTYBERRY-WG-* 防火墙转发链
 /// </summary>
 public sealed class HostWireGuardManager
 {
@@ -24,12 +24,12 @@ public sealed class HostWireGuardManager
     /// <summary>
     /// 定义 filter 表中承载 WireGuard 隧道转发放行规则的独立自定义链名称
     /// </summary>
-    public const string ForwardChainName = "HARBOR-WG-FWD";
+    public const string ForwardChainName = "MISTYBERRY-WG-FWD";
 
     /// <summary>
     /// 定义 nat 表中承载 WireGuard 出站源地址伪装规则的独立自定义链名称
     /// </summary>
-    public const string NatChainName = "HARBOR-WG-NAT";
+    public const string NatChainName = "MISTYBERRY-WG-NAT";
 
     /// <summary>
     /// 定义管理网卡本机源地址原路回包策略规则的高优先级序号
@@ -118,7 +118,7 @@ public sealed class HostWireGuardManager
     }
 
     /// <summary>
-    /// 创建或热同步 WireGuard 虚拟网卡, 通过 stdin 灌入密钥, 配置策略路由与 HARBOR-WG-* 链并返回回滚动作
+    /// 创建或热同步 WireGuard 虚拟网卡, 通过 stdin 灌入密钥, 配置策略路由与 MISTYBERRY-WG-* 链并返回回滚动作
     /// </summary>
     /// <param name="request">WireGuard 应用请求</param>
     /// <param name="currentSnapshot">变更前宿主机网络快照</param>
@@ -289,7 +289,7 @@ public sealed class HostWireGuardManager
                 }
             }
 
-            // 5. 受控启用 ip_forward 并同步独立 HARBOR-WG-FWD 与 HARBOR-WG-NAT 自定义链
+            // 5. 受控启用 ip_forward 并同步独立 MISTYBERRY-WG-FWD 与 MISTYBERRY-WG-NAT 自定义链
             await SyncIptablesChainsAsync(spec, cancellationToken).ConfigureAwait(false);
         }
         catch
@@ -309,7 +309,7 @@ public sealed class HostWireGuardManager
     }
 
     /// <summary>
-    /// 校验目标为 WireGuard 虚拟网卡后清理其 HARBOR-WG-* 规则, 策略路由并移除内核接口
+    /// 校验目标为 WireGuard 虚拟网卡后清理其 MISTYBERRY-WG-* 规则, 策略路由并移除内核接口
     /// </summary>
     /// <param name="interfaceName">待下线的 WireGuard 接口名</param>
     /// <param name="currentSnapshot">当前宿主机网络快照</param>
@@ -582,7 +582,7 @@ public sealed class HostWireGuardManager
     }
 
     /// <summary>
-    /// 受控开启内核转发并在独立自定义链 HARBOR-WG-FWD 与 HARBOR-WG-NAT 中幂等维护本接口规则而不触碰既有链或 DOCKER-USER
+    /// 受控开启内核转发并在独立自定义链 MISTYBERRY-WG-FWD 与 MISTYBERRY-WG-NAT 中幂等维护本接口规则而不触碰既有链或 DOCKER-USER
     /// </summary>
     /// <param name="spec">规范化 WireGuard 规格</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -611,9 +611,9 @@ public sealed class HostWireGuardManager
             return;
         }
 
-        var commentTag = $"harbor-wg:{spec.InterfaceName}";
+        var commentTag = $"mistyberry-wg:{spec.InterfaceName}";
 
-        // 1. 维护 filter 表 HARBOR-WG-FWD 链及 FORWARD 跳转
+        // 1. 维护 filter 表 MISTYBERRY-WG-FWD 链及 FORWARD 跳转
         await EnsureIptablesChainAndJumpAsync("filter", "FORWARD", ForwardChainName, cancellationToken).ConfigureAwait(false);
         var fwdInRes = await _env.RunCommandAsync(
                 "iptables",
@@ -628,7 +628,7 @@ public sealed class HostWireGuardManager
         var fwdOutRes = await _env.RunCommandAsync("iptables", fwdOutArgs, cancellationToken: cancellationToken).ConfigureAwait(false);
         EnsureCommandSucceeded(fwdOutRes, "wireguard_iptables_fwd_failed", $"写入 {ForwardChainName} 回包转发规则失败");
 
-        // 2. 维护 nat 表 HARBOR-WG-NAT 链及 POSTROUTING 源地址伪装
+        // 2. 维护 nat 表 MISTYBERRY-WG-NAT 链及 POSTROUTING 源地址伪装
         if (spec.EnableNatMasquerade)
         {
             await EnsureIptablesChainAndJumpAsync("nat", "POSTROUTING", NatChainName, cancellationToken).ConfigureAwait(false);
@@ -683,7 +683,7 @@ public sealed class HostWireGuardManager
     }
 
     /// <summary>
-    /// 从 HARBOR-WG-FWD 与 HARBOR-WG-NAT 链中精确移除带有 harbor-wg:iface 注释标签的本接口规则
+    /// 从 MISTYBERRY-WG-FWD 与 MISTYBERRY-WG-NAT 链中精确移除带有 mistyberry-wg:iface 注释标签的本接口规则
     /// </summary>
     /// <param name="interfaceName">WireGuard 接口名称</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -695,7 +695,7 @@ public sealed class HostWireGuardManager
             return;
         }
 
-        var commentTag = $"harbor-wg:{interfaceName}";
+        var commentTag = $"mistyberry-wg:{interfaceName}";
         await DeleteTaggedChainRulesAsync("filter", ForwardChainName, commentTag, cancellationToken).ConfigureAwait(false);
         await DeleteTaggedChainRulesAsync("nat", NatChainName, commentTag, cancellationToken).ConfigureAwait(false);
     }

@@ -271,7 +271,7 @@ test("module details group and enrich required and optional backend resources", 
         {
           resource: "audit.event",
           name: "审计事件",
-          targetService: "harbor-audit",
+          targetService: "mistyberry-audit",
           type: "resource",
           parentResource: "module.audit",
           sort: 10,
@@ -300,7 +300,7 @@ test("module details group and enrich required and optional backend resources", 
         {
           resource: "identity.person",
           name: "人员管理",
-          targetService: "harbor-identity",
+          targetService: "mistyberry-identity",
           type: "resource",
           parentResource: "module.identity",
           sort: 20,
@@ -328,7 +328,7 @@ test("module details group and enrich required and optional backend resources", 
 
   const auditDependency = window.locator('[data-resource="audit.event"]');
   await expect(auditDependency.getByText("审计事件", { exact: true })).toBeVisible();
-  await expect(auditDependency.getByText("来源服务：harbor-audit")).toBeVisible();
+  await expect(auditDependency.getByText("来源服务：mistyberry-audit")).toBeVisible();
   await expect(auditDependency.getByText("已注册", { exact: true })).toBeVisible();
   await expect(auditDependency.getByText("必需", { exact: true })).toBeVisible();
   await expect(auditDependency.getByText("查询", { exact: false })).toBeVisible();

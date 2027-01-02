@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 使用独立的临时用户服务模拟内核被强杀, 不操作已部署的服务或真实应用
 set -euo pipefail
-unit_file="$(dirname "$0")/../../deploy/systemd/harbor-kernel.service"
+unit_file="$(dirname "$0")/../../deploy/systemd/mistyberry-kernel.service"
 post="$(grep '^ExecStopPost=' "$unit_file")"
 nonce="$(tr -d - </proc/sys/kernel/random/uuid)"
-service="harbor-scope-test-$nonce.service"
-control="harbor-app-$nonce-$nonce.scope"
+service="mistyberry-scope-test-$nonce.service"
+control="mistyberry-app-$nonce-$nonce.scope"
 scope=""
 cleanup() {
   systemctl --user stop "$service" "$control" ${scope:+"$scope"} 2>/dev/null || true
@@ -17,7 +17,7 @@ systemd-run --user --quiet --unit="$service" -p "$post" \
   -p 'UnsetEnvironment=XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS' /usr/bin/sleep 60
 invocation="$(systemctl --user show "$service" -p InvocationID --value)"
 [[ "$invocation" =~ ^[0-9a-f]{32}$ && "$invocation" != "$nonce" ]]
-scope="harbor-app-$invocation-$nonce.scope"
+scope="mistyberry-app-$invocation-$nonce.scope"
 systemd-run --user --quiet --collect --scope --unit="$control" /usr/bin/sleep 60 &
 control_pid=$!
 systemd-run --user --quiet --collect --scope --unit="$scope" --property=TimeoutStopSec=3s \

@@ -9,8 +9,8 @@ fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stage="$root/stage"
-if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
-  stage="$HARBOR_STAGE_PARENT/$(basename "$root")"
+if [[ -n "${MISTYBERRY_STAGE_PARENT:-}" ]]; then
+  stage="$MISTYBERRY_STAGE_PARENT/$(basename "$root")"
   mkdir "$stage"
 fi
 dotnet restore "$root/server/MistyBerry.Backup.Server.csproj" --locked-mode -r linux-x64
@@ -25,7 +25,7 @@ if [[ "$stage" == "$root/stage" ]]; then
   rm -rf -- "$stage"
 fi
 mkdir -p "$stage/server/linux-x64"
-install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/harbor-backup-server" "$stage/server/linux-x64/"
+install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/mistyberry-backup-server" "$stage/server/linux-x64/"
 if [[ -f "$root/server/bin/Release/net11.0/linux-x64/publish/libe_sqlite3.so" ]]; then
   install -m 755 "$root/server/bin/Release/net11.0/linux-x64/publish/libe_sqlite3.so" "$stage/server/linux-x64/"
 fi

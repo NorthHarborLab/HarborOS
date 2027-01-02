@@ -42,7 +42,7 @@ for (const themeMode of ["light", "dark"]) {
     const ap = {
       device: "wlan0",
       bssid: "00:11:22:33:44:55",
-      ssid: "Harbor:Guest",
+      ssid: "MistyBerry:Guest",
       security: "WPA2",
       signal: 78,
       connected: false,

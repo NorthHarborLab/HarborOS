@@ -138,11 +138,11 @@ it("blocks calls after disposal", async () => {
 
 it("wires Telegram binding start, verify, and unbind endpoints", async () => {
   const challenge = {
-    botUsername: "harbor_bot",
+    botUsername: "mistyberry_bot",
     botDisplayName: "MistyBerry Bot",
     bindingCode: "HB-ABCDEFGH23",
     startCommand: "/start HB-ABCDEFGH23",
-    deepLinkUrl: "https://t.me/harbor_bot?start=HB-ABCDEFGH23",
+    deepLinkUrl: "https://t.me/mistyberry_bot?start=HB-ABCDEFGH23",
     expiresAt: "2026-12-26T10:00:00.000Z",
   };
   const verified = {

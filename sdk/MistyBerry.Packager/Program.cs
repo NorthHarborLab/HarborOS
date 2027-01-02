@@ -77,7 +77,7 @@ public static class Program
                         Console.Error.WriteLine($"[error] {error}");
                     }
 
-                    Console.Error.WriteLine($"harbor-packager check failed with {report.Errors.Count} error(s)");
+                    Console.Error.WriteLine($"mistyberry-packager check failed with {report.Errors.Count} error(s)");
                     return 1;
                 }
 
@@ -170,7 +170,7 @@ public static class Program
                 }
 
                 var pubPem = File.ReadAllText(args[2]);
-                var tempRoot = Path.Combine(Path.GetTempPath(), "harbor-mbpkg-verify-" + Guid.NewGuid().ToString("N"));
+                var tempRoot = Path.Combine(Path.GetTempPath(), "mistyberry-mbpkg-verify-" + Guid.NewGuid().ToString("N"));
                 try
                 {
                     using (var fs = File.OpenRead(mbpkgFile))
@@ -198,7 +198,7 @@ public static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"harbor-packager error: {ex.Message}");
+            Console.Error.WriteLine($"mistyberry-packager error: {ex.Message}");
             return 1;
         }
     }
@@ -243,14 +243,14 @@ public static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  harbor-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon] [--headless] [--frontend-only] [--with-sqlite]");
-        Console.Error.WriteLine("  harbor-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/harbor-dev.sock] [--cookie <cookie>]");
-        Console.Error.WriteLine("  harbor-packager schema <output-file>");
-        Console.Error.WriteLine("  harbor-packager check <project-dir> [--system-id <expected-id>]");
-        Console.Error.WriteLine("  harbor-packager verify-index <index.json> <public.pem>");
-        Console.Error.WriteLine("  harbor-packager sign-index <index.json> <private.pem>");
-        Console.Error.WriteLine("  harbor-packager keygen <private.pem> <public.pem>");
-        Console.Error.WriteLine("  harbor-packager pack <source-dir> <output.mbpkg> <private.pem> <public.pem>");
-        Console.Error.WriteLine("  harbor-packager verify <package.mbpkg> <public.pem>");
+        Console.Error.WriteLine("  mistyberry-cli new <app-id> [--dir <output-dir>] [--name <display-name>] [--daemon] [--headless] [--frontend-only] [--with-sqlite]");
+        Console.Error.WriteLine("  mistyberry-cli dev <project-dir> [--kernel http://127.0.0.1:81] [--frontend-port 5173] [--backend-socket /tmp/mistyberry-dev.sock] [--cookie <cookie>]");
+        Console.Error.WriteLine("  mistyberry-packager schema <output-file>");
+        Console.Error.WriteLine("  mistyberry-packager check <project-dir> [--system-id <expected-id>]");
+        Console.Error.WriteLine("  mistyberry-packager verify-index <index.json> <public.pem>");
+        Console.Error.WriteLine("  mistyberry-packager sign-index <index.json> <private.pem>");
+        Console.Error.WriteLine("  mistyberry-packager keygen <private.pem> <public.pem>");
+        Console.Error.WriteLine("  mistyberry-packager pack <source-dir> <output.mbpkg> <private.pem> <public.pem>");
+        Console.Error.WriteLine("  mistyberry-packager verify <package.mbpkg> <public.pem>");
     }
 }

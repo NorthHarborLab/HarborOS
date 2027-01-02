@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MistyBerry Browser Connect",
+  "description": "__MSG_summary__",
+  "default_locale": "zh_CN",
+  "version": "1.0.2",
+  "minimum_chrome_version": "110",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "externally_connectable": {"matches": ["https://*/*", "http://*/*"]},
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_popup": "popup.html", "default_title": "MistyBerry Connect"}
+}

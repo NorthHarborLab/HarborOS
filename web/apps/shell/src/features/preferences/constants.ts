@@ -17,9 +17,9 @@ export const wallpapers = [
       "radial-gradient(ellipse at 20% 20%, #78a69666, transparent 60%),linear-gradient(145deg,#112f2b,#2c4e3f 60%,#1d302a)",
   },
   {
-    id: "deep-harbor",
+    id: "deep-mistyberry",
     name: "深港灯塔",
-    background: "url('/login-assets/deep-harbor.png') center / cover no-repeat, #06172a",
+    background: "url('/login-assets/deep-mistyberry.png') center / cover no-repeat, #06172a",
   },
   {
     id: "graphite-gateway",

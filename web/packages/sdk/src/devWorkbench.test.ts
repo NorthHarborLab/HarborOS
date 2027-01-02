@@ -932,7 +932,7 @@ describe("devWorkbench iframe protocol", () => {
       defaultEffort: "high",
       defaultMode: "accept-edits",
       gitAuthMode: "local-ssh-key",
-      gitSshKeyName: "id_ed25519_harbor",
+      gitSshKeyName: "id_ed25519_mistyberry",
       gitSecretReference: null,
     });
     expect(capability.createProject).toHaveBeenCalledOnce();
@@ -1042,10 +1042,10 @@ describe("devWorkbench iframe protocol", () => {
     await client.gitCommit(workspaceId, { message: "feat: initial commit" });
 
     await client.listSshKeys();
-    await client.generateSshKey({ name: "harbor_deploy", comment: "hope@harbor" });
+    await client.generateSshKey({ name: "mistyberry_deploy", comment: "hope@mistyberry" });
     expect(capability.generateSshKey).toHaveBeenCalledExactlyOnceWith({
-      name: "harbor_deploy",
-      comment: "hope@harbor",
+      name: "mistyberry_deploy",
+      comment: "hope@mistyberry",
     });
 
     await client.gitLog(workspaceId, 50);
@@ -1056,7 +1056,7 @@ describe("devWorkbench iframe protocol", () => {
     await client.gitRemotes(projectId);
     await client.gitSaveRemote(projectId, {
       name: "origin",
-      url: "git@github.com:hope/harbor.git",
+      url: "git@github.com:hope/mistyberry.git",
     });
     await client.gitRemoveRemote(projectId, "upstream");
     await client.testGitConnection(projectId, { remoteName: "origin" });

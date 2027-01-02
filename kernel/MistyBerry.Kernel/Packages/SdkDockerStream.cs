@@ -102,9 +102,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 请求上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>流式响应结果</returns>
-    private async Task<IResult> DockerStreamAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DockerStreamAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkDockerStreamRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkDockerStreamRequest).ConfigureAwait(false);
         var ct = ctx.RequestAborted;
         if (!IsSafeDockerPath(input.Method, input.Path))
         {
@@ -174,7 +174,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP WebSocket 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>连接结束结果</returns>
-    private async Task<IResult> DockerAttachWsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DockerAttachWsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
         {

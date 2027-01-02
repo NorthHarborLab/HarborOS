@@ -134,8 +134,8 @@ const SUBSYSTEM_DEFINITIONS: ReadonlyArray<{
     enName: "Host Privilege Agent",
     zhSummary: "Unix Socket 特权守护与 Linux 资源/PTY 桥接",
     enSummary: "Unix socket privileged daemon for Linux resources and PTY",
-    zhHint: "请确认 harbor-host-agent 进程正在运行且套接字可达",
-    enHint: "Ensure harbor-host-agent is running and socket is reachable",
+    zhHint: "请确认 mistyberry-host-agent 进程正在运行且套接字可达",
+    enHint: "Ensure mistyberry-host-agent is running and socket is reachable",
   },
   {
     id: "packageSupervisor",

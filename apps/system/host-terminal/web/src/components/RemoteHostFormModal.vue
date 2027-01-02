@@ -303,7 +303,7 @@ function handleConfirm(): void {
           class="ht-mono"
           maxlength="256"
           autocomplete="off"
-          placeholder="例如：/home/ubuntu 或 /srv/harbor"
+          placeholder="例如：/home/ubuntu 或 /srv/mistyberry"
           :disabled="busy"
           data-testid="remote-host-cwd-input"
           @input="clearFieldError('defaultCwd')"

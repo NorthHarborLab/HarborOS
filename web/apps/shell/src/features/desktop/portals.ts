@@ -27,10 +27,10 @@ export async function createStreamTicket(
   if (queryIndex >= 0) {
     const merged: Record<string, string | number | boolean | null | undefined> = {};
     for (const [key, value] of new URLSearchParams(rawPath.slice(queryIndex + 1))) {
-      if (key.toLowerCase() !== "__harbor_ticket") merged[key] = value;
+      if (key.toLowerCase() !== "__mistyberry_ticket") merged[key] = value;
     }
     for (const [key, value] of Object.entries(input.query ?? {})) {
-      if (key.toLowerCase() !== "__harbor_ticket") merged[key] = value;
+      if (key.toLowerCase() !== "__mistyberry_ticket") merged[key] = value;
     }
     query = Object.keys(merged).length > 0 ? merged : undefined;
   }
@@ -54,11 +54,11 @@ export async function createStreamTicket(
   });
   // The kernel may return only the opaque ticket, leaving URL construction to the host.
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value != null && key.toLowerCase() !== "__harbor_ticket") {
+    if (value != null && key.toLowerCase() !== "__mistyberry_ticket") {
       target.searchParams.set(key, String(value));
     }
   }
-  target.searchParams.set("__harbor_ticket", ticket.ticket);
+  target.searchParams.set("__mistyberry_ticket", ticket.ticket);
   const direct = new URL(ticket.directUrl ?? target.href, origin);
   const ws = new URL(ticket.wsUrl || direct.href, origin);
   if (

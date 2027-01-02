@@ -60,7 +60,7 @@ function handleChange(event: Event) {
 
 <template>
   <label
-    class="harbor-square-switch square-switch-row"
+    class="mistyberry-square-switch square-switch-row"
     :class="{ 'is-disabled': disabled, 'is-checked': modelValue }"
     :for="inputId"
   >
@@ -69,25 +69,25 @@ function handleChange(event: Event) {
       :name="name"
       type="checkbox"
       role="switch"
-      class="harbor-square-switch__input square-switch-input"
+      class="mistyberry-square-switch__input square-switch-input"
       :checked="modelValue"
       :aria-checked="modelValue"
       :aria-label="ariaLabel || label || statusText"
       :disabled="disabled"
       @change="handleChange"
     />
-    <span v-if="$slots.default" class="harbor-square-switch__label">
+    <span v-if="$slots.default" class="mistyberry-square-switch__label">
       <slot />
     </span>
-    <span v-else-if="label" class="harbor-square-switch__label">{{ label }}</span>
-    <strong v-if="shouldShowStatus" class="harbor-square-switch__status">
+    <span v-else-if="label" class="mistyberry-square-switch__label">{{ label }}</span>
+    <strong v-if="shouldShowStatus" class="mistyberry-square-switch__status">
       {{ statusText }}
     </strong>
   </label>
 </template>
 
 <style scoped>
-.harbor-square-switch {
+.mistyberry-square-switch {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -98,12 +98,12 @@ function handleChange(event: Event) {
   user-select: none;
 }
 
-.harbor-square-switch.is-disabled {
+.mistyberry-square-switch.is-disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.harbor-square-switch__input {
+.mistyberry-square-switch__input {
   appearance: none;
   display: inline-grid;
   place-content: center;
@@ -123,7 +123,7 @@ function handleChange(event: Event) {
     border-color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-square-switch__input::before {
+.mistyberry-square-switch__input::before {
   content: "";
   width: 10px;
   height: 6px;
@@ -134,31 +134,31 @@ function handleChange(event: Event) {
   transition: transform var(--motion-instant, 80ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-square-switch__input:hover:not(:disabled) {
+.mistyberry-square-switch__input:hover:not(:disabled) {
   background-color: var(--control-hover);
 }
 
-.harbor-square-switch__input:checked {
+.mistyberry-square-switch__input:checked {
   background-color: var(--accent);
   border-color: var(--accent);
 }
 
-.harbor-square-switch__input:checked:hover:not(:disabled) {
+.mistyberry-square-switch__input:checked:hover:not(:disabled) {
   background-color: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 
-.harbor-square-switch__input:checked::before {
+.mistyberry-square-switch__input:checked::before {
   transform: rotate(-45deg) scale(1) translate(1px, -1px);
 }
 
-.harbor-square-switch__input:focus-visible {
+.mistyberry-square-switch__input:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-.harbor-square-switch__label {
+.mistyberry-square-switch__label {
   font-size: 13px;
   line-height: 18px;
   color: var(--text);
@@ -166,7 +166,7 @@ function handleChange(event: Event) {
   flex: none;
 }
 
-.harbor-square-switch__status {
+.mistyberry-square-switch__status {
   white-space: nowrap;
   flex: none;
   font-size: 13px;
@@ -176,24 +176,24 @@ function handleChange(event: Event) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .harbor-square-switch__input,
-  .harbor-square-switch__input::before {
+  .mistyberry-square-switch__input,
+  .mistyberry-square-switch__input::before {
     transition: none;
   }
 }
 
 @media (forced-colors: active) {
-  .harbor-square-switch__input {
+  .mistyberry-square-switch__input {
     border-color: ButtonText;
     background-color: Canvas;
   }
 
-  .harbor-square-switch__input:checked {
+  .mistyberry-square-switch__input:checked {
     background-color: Highlight;
     border-color: Highlight;
   }
 
-  .harbor-square-switch__input::before {
+  .mistyberry-square-switch__input::before {
     border-color: HighlightText;
   }
 }

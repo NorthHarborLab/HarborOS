@@ -24,7 +24,7 @@ internal sealed partial class CoreApi
         SqliteDatabase db,
         MasterKeyProvider keys,
         KernelOptions options,
-        IHarborHostBridge hostBridge)
+        IMistyBerryHostBridge hostBridge)
     {
         app.MapGet("/api/desktop/companion/snapshot", Invoke(api =>
             api.WithAccess(null, api.GetDesktopCompanionSnapshotAsync)));

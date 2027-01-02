@@ -142,7 +142,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 2
 fi
 
-work_dir="$(mktemp -d "${TMPDIR:-/tmp}/harbor-forge-verify.XXXXXX")"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/mistyberry-forge-verify.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 
 target_dir="$candidate_abs"
@@ -249,7 +249,7 @@ if [[ -n "$build_source" ]]; then
 <configuration>
   <packageSources>
     <clear />
-    <add key="harbor-sdk" value="$sdk_dir_abs/nuget" />
+    <add key="mistyberry-sdk" value="$sdk_dir_abs/nuget" />
     <add key="local-cache" value="$nuget_cache_abs" />
   </packageSources>
 </configuration>
@@ -399,7 +399,7 @@ else:
 if system_id:
     expected = json.loads(sys.argv[6]).get(system_id)
     approved = isinstance(manifest, dict) and manifest.get("id") == system_id and bool(expected)
-    # 打包器会显式序列化 HarborAppBackendSpec 的默认值, 仅补齐省略字段
+    # 打包器会显式序列化 MistyBerryAppBackendSpec 的默认值, 仅补齐省略字段
     def policy_fields(document):
         values = {k: document.get(k) for k in expected}
         values["headless"] = document.get("headless", False)

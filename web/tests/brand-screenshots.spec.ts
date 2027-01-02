@@ -5,7 +5,7 @@ import { installSession, json, primary } from "./helpers/session";
 import { sampleSnapshot } from "./helpers/monitorSample";
 import { openStagedPackage } from "./helpers/stagedPackage";
 
-const stage = process.env.HARBOR_STAGE_PARENT;
+const stage = process.env.MISTYBERRY_STAGE_PARENT;
 test.skip(!process.env.MISTYBERRY_BRAND_SCREENSHOTS || !stage, "Explicit screenshot fixture run");
 
 const demo = { ...primary, displayName: "雾莓演示用户", username: "demo" };
@@ -26,11 +26,11 @@ async function desktopFixture(page: Page, dark: boolean) {
     .map((app) => ({
       ...app,
       name: app.locales?.["zh-CN"]?.name ?? app.name,
-      kind: app.id.startsWith("harbor-") && app.id !== "harbor-store" ? "package" : "system",
+      kind: app.id.startsWith("mistyberry-") && app.id !== "mistyberry-store" ? "package" : "system",
       packageName: "@mistyberry/" + app.id,
       menuId: "demo." + app.id,
       protocolVersion: 1,
-      hpkgBackend: !!app.backend,
+      mbpkgBackend: !!app.backend,
       entryUrl: origin + "/packages/" + app.id + "/" + app.version + "/index.html",
       permissions: [],
       optionalPermissions: [],
@@ -54,21 +54,21 @@ async function desktopFixture(page: Page, dark: boolean) {
   await page.route("**/api/identity/auth/desktop-preferences", (route) =>
     json(route, {
       themeMode: dark ? "dark" : "light",
-      accentColor: "#704388",
+      accentColor: "#414B70",
       wallpaperId: "aurora",
       backgroundColor: "#12243b",
-      shortcutAppIds: ["harbor-agent", "harbor-code", "harbor-browser", "harbor-photos"],
+      shortcutAppIds: ["mistyberry-agent", "mistyberry-code", "mistyberry-browser", "mistyberry-photos"],
       version: 1,
       timeZoneId: "Asia/Shanghai",
     }),
   );
   const valueJson = JSON.stringify({
     themeMode: dark ? "dark" : "light",
-    accentColor: "#704388",
+    accentColor: "#414B70",
     timeZoneId: "Asia/Shanghai",
     wallpaperId: "aurora",
     backgroundColor: "#12243b",
-    shortcutAppIds: ["harbor-agent", "harbor-code", "harbor-browser", "harbor-photos"],
+    shortcutAppIds: ["mistyberry-agent", "mistyberry-code", "mistyberry-browser", "mistyberry-photos"],
     version: 1,
   });
   await page.route(/\/api\/desktop\/storage(?:\?|$)/, (route) =>
@@ -87,7 +87,13 @@ test("deployed public login screen", async ({ page }, info) => {
   await expect(page).toHaveTitle("MistyBerry Desktop");
   await expect(page.locator(".login-screen")).toBeVisible();
   await expect(page.getByText("MistyBerry", { exact: true })).toBeVisible();
+  const brand = page.locator(".brand");
+  await expect(brand).toHaveCSS("color", "rgb(65, 75, 112)");
   await page.screenshot({ animations: "disabled", path: info.outputPath("login-screen.png") });
+  await brand.getByRole("button", { name: "切换到深色模式" }).click();
+  await expect(brand).toHaveCSS("color", "rgb(164, 180, 202)");
+  await expect(brand.locator("img")).toHaveCSS("content", /mistyberry-mark-dark\.png/);
+  await page.screenshot({ animations: "disabled", path: info.outputPath("login-dark.png") });
 });
 
 test("dark desktop with current application catalog", async ({ page }, info) => {
@@ -116,7 +122,7 @@ test("software center using staged demo package metadata", async ({ page }, info
     icon: app.icon,
     version: app.version,
     activeVersion: app.version,
-    isSystemPackage: !app.id.startsWith("harbor-") || app.id === "harbor-store",
+    isSystemPackage: !app.id.startsWith("mistyberry-") || app.id === "mistyberry-store",
     publisherName: "MistyBerry Local Publisher",
     publisherKeyId: "demo-publisher",
     requestedCapabilities: app.capabilities,
@@ -125,7 +131,7 @@ test("software center using staged demo package metadata", async ({ page }, info
     fileHandlers: [],
     widgets: [],
     enabled: true,
-    canUninstall: app.id.startsWith("harbor-") && app.id !== "harbor-store",
+    canUninstall: app.id.startsWith("mistyberry-") && app.id !== "mistyberry-store",
     state: app.backend ? "stopped" : "system",
     updatedAtMs: 1798761600000,
   }));

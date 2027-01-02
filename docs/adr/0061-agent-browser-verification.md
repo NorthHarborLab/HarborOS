@@ -1,6 +1,6 @@
 # 0061 在独立浏览器沙箱验证工作区页面
 
-状态为采纳。关联[第五阶段](../ai-roadmap.md)、[浏览器隔离](0038-harbor-browser-sandbox-and-mind-governance.md)和[显式上下文](0059-ai-input-and-turns.md)。
+状态为采纳。关联[第五阶段](../ai-roadmap.md)、[浏览器隔离](0038-mistyberry-browser-sandbox-and-mind-governance.md)和[显式上下文](0059-ai-input-and-turns.md)。
 
 ## 背景和约束
 

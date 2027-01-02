@@ -8,8 +8,8 @@ fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stage="$root/stage"
-if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
-  stage="$HARBOR_STAGE_PARENT/__APP_ID__"
+if [[ -n "${MISTYBERRY_STAGE_PARENT:-}" ]]; then
+  stage="$MISTYBERRY_STAGE_PARENT/__APP_ID__"
   mkdir "$stage"
 fi
 

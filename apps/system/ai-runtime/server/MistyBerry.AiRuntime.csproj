@@ -2,13 +2,13 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
-    <AssemblyName>harbor-ai-runtime</AssemblyName>
+    <AssemblyName>mistyberry-ai-runtime</AssemblyName>
     <RootNamespace>MistyBerry.AiRuntime</RootNamespace>
     <PublishAot>true</PublishAot>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MistyBerry.AppSdk" Version="0.6.1" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
     <ProjectReference Include="../management/MistyBerry.AiRuntime.Management.csproj" />
     <InternalsVisibleTo Include="MistyBerry.AiRuntime.Tests" />
   </ItemGroup>

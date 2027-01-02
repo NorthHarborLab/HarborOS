@@ -44,14 +44,14 @@ public sealed partial class KernelBusMcpAndSdkTests
         await using var opsLifetime = db;
         await using var aiLifetime = ai;
         using var auditLifetime = audit;
-        const string app = "harbor-agent";
-        const string probe = "harbor-agent:workspace-check-0123456789abcdef0123456789abcdef";
+        const string app = "mistyberry-agent";
+        const string probe = "mistyberry-agent:workspace-check-0123456789abcdef0123456789abcdef";
         await db.ExecuteWriteAsync("""
             INSERT INTO sdk_app_tasks(account_id,app_id,task_id,title,message,status,cancellable,created_at_ms,updated_at_ms)
-            VALUES (1,'harbor-agent','run','secret','secret','running',1,1,100),
-                   (2,'harbor-agent','run','secret','secret','running',1,1,100),
-                   (1,'harbor-agent','unsafe','secret','secret','failed',0,1,100),
-                   (1,'harbor-agent',$probe,'secret','secret','failed',0,1,100)
+            VALUES (1,'mistyberry-agent','run','secret','secret','running',1,1,100),
+                   (2,'mistyberry-agent','run','secret','secret','running',1,1,100),
+                   (1,'mistyberry-agent','unsafe','secret','secret','failed',0,1,100),
+                   (1,'mistyberry-agent',$probe,'secret','secret','failed',0,1,100)
             """, p => p.AddWithValue("$probe", probe));
         var before = await McpTaskOperations.GetAsync(db, app, 1, "run", default);
         Assert.DoesNotContain("secret", before.ToJsonString());

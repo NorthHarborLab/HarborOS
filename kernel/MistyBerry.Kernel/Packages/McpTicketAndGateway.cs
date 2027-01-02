@@ -113,10 +113,10 @@ internal sealed class McpTicketManager
     /// <param name="ct">取消令牌</param>
     /// <param name="binding">由 SDK 确认的调用方上下文摘要</param>
     /// <returns>包含签名令牌的票据签发响应</returns>
-    internal async Task<HarborSdkMcpTicketIssueResponse> IssueTicketAsync(
+    internal async Task<MistyBerrySdkMcpTicketIssueResponse> IssueTicketAsync(
         string appId,
         long accountId,
-        HarborSdkMcpTicketIssueRequest request,
+        MistyBerrySdkMcpTicketIssueRequest request,
         CancellationToken ct = default, string binding = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appId);
@@ -179,7 +179,7 @@ internal sealed class McpTicketManager
         var signature = ComputeSignature(new StoredTicketRow(ticketId, batchId, accountId, appId, allowedToolsJson,
             scopeText, maxCalls, 0, expiresAtMs, false, now, binding));
         var signedToken = $"hmt2.{ticketId}.{Base64UrlCodec.Encode(signature)}";
-        return new HarborSdkMcpTicketIssueResponse(
+        return new MistyBerrySdkMcpTicketIssueResponse(
             ticketId,
             batchId,
             signedToken,
@@ -215,12 +215,12 @@ internal sealed class McpTicketManager
     /// <param name="request">子委托请求参数</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>子票据签发响应与错误码元组</returns>
-    internal async Task<(HarborSdkMcpTicketIssueResponse? Response, string? ErrorCode)> SubdelegateTicketAsync(
+    internal async Task<(MistyBerrySdkMcpTicketIssueResponse? Response, string? ErrorCode)> SubdelegateTicketAsync(
         string issuerAppId,
         long callerAccountId,
         string parentBinding,
         string targetVersion,
-        HarborSdkMcpSubdelegateRequest request,
+        MistyBerrySdkMcpSubdelegateRequest request,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuerAppId);
@@ -329,7 +329,7 @@ internal sealed class McpTicketManager
             parentRow.TicketId,
             issuerAppId));
         var signedToken = $"hmt2.{childTicketId}.{Base64UrlCodec.Encode(signature)}";
-        return (new HarborSdkMcpTicketIssueResponse(
+        return (new MistyBerrySdkMcpTicketIssueResponse(
             childTicketId,
             parentRow.BatchId,
             signedToken,
@@ -606,7 +606,7 @@ internal sealed class McpTicketManager
     /// <param name="ct">取消令牌</param>
     /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>票据状态或空值</returns>
-    internal async Task<HarborSdkMcpTicketStatusResponse?> GetStatusAsync(string ticketId, string appId, CancellationToken ct = default, long? callerAccount = null)
+    internal async Task<MistyBerrySdkMcpTicketStatusResponse?> GetStatusAsync(string ticketId, string appId, CancellationToken ct = default, long? callerAccount = null)
     {
         var row = await LoadRowAsync(ticketId, ct).ConfigureAwait(false);
         if (row is null || !string.Equals(row.AppId, appId, StringComparison.Ordinal) ||
@@ -616,7 +616,7 @@ internal sealed class McpTicketManager
         }
 
         var tools = JsonSerializer.Deserialize(row.AllowedToolsJson, KernelJsonContext.Default.StringArray) ?? [];
-        return new HarborSdkMcpTicketStatusResponse(
+        return new MistyBerrySdkMcpTicketStatusResponse(
             row.TicketId,
             row.BatchId,
             row.AppId,
@@ -965,9 +965,9 @@ internal sealed partial class SentinelSecretProxy(
     /// <param name="ct">取消令牌</param>
     /// <param name="beforeSend">解析目标和密钥后, 发出请求前复核调用权限</param>
     /// <returns>脱敏后的代理响应</returns>
-    internal async Task<HarborSdkSecretProxyResponse> ExecuteAsync(
+    internal async Task<MistyBerrySdkSecretProxyResponse> ExecuteAsync(
         string callerAppId,
-        HarborSdkSecretProxyRequest request,
+        MistyBerrySdkSecretProxyRequest request,
         McpTicketScopeConfig? scope = null,
         CancellationToken ct = default, Func<CancellationToken, Task>? beforeSend = null)
     {
@@ -1169,7 +1169,7 @@ internal sealed partial class SentinelSecretProxy(
                 redactedHeaders[RedactText(h.Key, resolvedSecrets)] = RedactText(joined, resolvedSecrets);
             }
 
-            return new HarborSdkSecretProxyResponse(
+            return new MistyBerrySdkSecretProxyResponse(
                 (int)response.StatusCode,
                 redactedHeaders,
                 redactedBody,
@@ -1382,11 +1382,11 @@ internal sealed class McpStaticGateway(
     /// <param name="dispatch">SDK 入口提供的实时授权与受限分发委托</param>
     /// <param name="callerAccount">由 SDK 入口核实的账号, 仅内核内部调用可省略</param>
     /// <returns>JSON-RPC 2.0 响应对象</returns>
-    internal async Task<HarborSdkMcpRpcResponse> HandleRpcAsync(
-        HarborSdkMcpRpcRequest request,
+    internal async Task<MistyBerrySdkMcpRpcResponse> HandleRpcAsync(
+        MistyBerrySdkMcpRpcRequest request,
         string? headerTicket,
         string callerAppId,
-        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider,
+        Func<CancellationToken, Task<MistyBerrySdkHostPulseResponse>> pulseProvider,
         string workspaceDirectory,
         CancellationToken ct = default,
         McpDispatch? dispatch = null, long? callerAccount = null)
@@ -1394,13 +1394,13 @@ internal sealed class McpStaticGateway(
         var id = string.IsNullOrEmpty(request.Id) ? "0" : request.Id;
         if (!string.Equals(request.Jsonrpc, "2.0", StringComparison.Ordinal))
         {
-            return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32600, "Invalid JSON-RPC version", "invalid_request"));
+            return new MistyBerrySdkMcpRpcResponse("2.0", id, Error: new MistyBerrySdkMcpRpcError(-32600, "Invalid JSON-RPC version", "invalid_request"));
         }
 
         var parameterTicket = request.Params?["ticket"];
         if (parameterTicket != null && (!string.IsNullOrWhiteSpace(headerTicket) || parameterTicket.GetValueKind() != JsonValueKind.String))
         {
-            return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32600, "Invalid ticket source", "invalid_request"));
+            return new MistyBerrySdkMcpRpcResponse("2.0", id, Error: new MistyBerrySdkMcpRpcError(-32600, "Invalid ticket source", "invalid_request"));
         }
         var ticketToken = !string.IsNullOrWhiteSpace(headerTicket) ? headerTicket.Trim() : parameterTicket?.GetValue<string>()?.Trim();
 
@@ -1413,7 +1413,7 @@ internal sealed class McpStaticGateway(
                     ["protocolVersion"] = "2024-11-05",
                     ["serverInfo"] = new JsonObject
                     {
-                        ["name"] = "harbor-kernel-mcp",
+                        ["name"] = "mistyberry-kernel-mcp",
                         ["version"] = KernelApplication.KernelVersion,
                     },
                     ["capabilities"] = new JsonObject
@@ -1421,7 +1421,7 @@ internal sealed class McpStaticGateway(
                         ["tools"] = new JsonObject(),
                     },
                 };
-                return new HarborSdkMcpRpcResponse("2.0", id, Result: initNode);
+                return new MistyBerrySdkMcpRpcResponse("2.0", id, Result: initNode);
             }
             case "tools/list":
             {
@@ -1438,13 +1438,13 @@ internal sealed class McpStaticGateway(
                         inspection.ErrorCode ?? "ticket_invalid",
                         "unix",
                         ct: ct).ConfigureAwait(false);
-                    return new HarborSdkMcpRpcResponse(
+                    return new MistyBerrySdkMcpRpcResponse(
                         "2.0",
                         id,
-                        Error: new HarborSdkMcpRpcError(-32001, "MCP ticket rejected", inspection.ErrorCode ?? "ticket_invalid"));
+                        Error: new MistyBerrySdkMcpRpcError(-32001, "MCP ticket rejected", inspection.ErrorCode ?? "ticket_invalid"));
                 }
 
-                var visible = new List<HarborSdkMcpToolDescriptor>();
+                var visible = new List<MistyBerrySdkMcpToolDescriptor>();
                 foreach (var tool in McpToolCatalog.Entries)
                 {
                     if (inspection.AllowedTools.Contains(tool.Name, StringComparer.Ordinal) &&
@@ -1453,9 +1453,9 @@ internal sealed class McpStaticGateway(
                         visible.Add(tool.Describe());
                     }
                 }
-                var listResult = new HarborSdkMcpToolsListResult(visible);
-                var node = JsonSerializer.SerializeToNode(listResult, KernelJsonContext.Default.HarborSdkMcpToolsListResult);
-                return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+                var listResult = new MistyBerrySdkMcpToolsListResult(visible);
+                var node = JsonSerializer.SerializeToNode(listResult, KernelJsonContext.Default.MistyBerrySdkMcpToolsListResult);
+                return new MistyBerrySdkMcpRpcResponse("2.0", id, Result: node);
             }
             case "tools/call":
             {
@@ -1477,8 +1477,8 @@ internal sealed class McpStaticGateway(
                 {
                     await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
                         ticket, "denied", validation.ErrorCode ?? "ticket_denied", "unix");
-                    return new HarborSdkMcpRpcResponse("2.0", id,
-                        Error: new HarborSdkMcpRpcError(-32001, "MCP tool call denied", validation.ErrorCode ?? "ticket_denied"));
+                    return new MistyBerrySdkMcpRpcResponse("2.0", id,
+                        Error: new MistyBerrySdkMcpRpcError(-32001, "MCP tool call denied", validation.ErrorCode ?? "ticket_denied"));
                 }
 
                 var call = new McpToolCall(toolName, account, ticket, validation.BatchId!, arguments, validation.Scope);
@@ -1504,9 +1504,9 @@ internal sealed class McpStaticGateway(
                     await ConfirmAsync(dispatch, tool, call.Scope, ticketToken, callerAppId, token);
                     await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
                         ticket, "success", correlation, "unix");
-                    var callResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", textResult)], IsError: false);
-                    var node = JsonSerializer.SerializeToNode(callResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
-                    return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+                    var callResult = new MistyBerrySdkMcpToolCallResult([new MistyBerrySdkMcpToolContent("text", textResult)], IsError: false);
+                    var node = JsonSerializer.SerializeToNode(callResult, KernelJsonContext.Default.MistyBerrySdkMcpToolCallResult);
+                    return new MistyBerrySdkMcpRpcResponse("2.0", id, Result: node);
                 }
                 catch (Exception ex)
                 {
@@ -1525,13 +1525,13 @@ internal sealed class McpStaticGateway(
                     await auditStore.RecordAsync("mcp", action, $"app:{callerAppId}", account > 0 ? account : null,
                         ticket, errCode == "access_denied" ? "denied" : "failed", $"{correlation};reason={errCode}", "unix");
                     ct.ThrowIfCancellationRequested();
-                    var errResult = new HarborSdkMcpToolCallResult([new HarborSdkMcpToolContent("text", errCode)], IsError: true);
-                    var node = JsonSerializer.SerializeToNode(errResult, KernelJsonContext.Default.HarborSdkMcpToolCallResult);
-                    return new HarborSdkMcpRpcResponse("2.0", id, Result: node);
+                    var errResult = new MistyBerrySdkMcpToolCallResult([new MistyBerrySdkMcpToolContent("text", errCode)], IsError: true);
+                    var node = JsonSerializer.SerializeToNode(errResult, KernelJsonContext.Default.MistyBerrySdkMcpToolCallResult);
+                    return new MistyBerrySdkMcpRpcResponse("2.0", id, Result: node);
                 }
             }
             default:
-                return new HarborSdkMcpRpcResponse("2.0", id, Error: new HarborSdkMcpRpcError(-32601, "Method not found", "method_not_found"));
+                return new MistyBerrySdkMcpRpcResponse("2.0", id, Error: new MistyBerrySdkMcpRpcError(-32601, "Method not found", "method_not_found"));
         }
     }
 
@@ -1567,7 +1567,7 @@ internal sealed class McpStaticGateway(
     /// <param name="ct">本次调用截止信号</param>
     /// <returns>受限工具的 JSON 结果</returns>
     private async Task<string> ExecuteStaticToolAsync(McpToolCall call, string callerAppId, McpDispatch? dispatch,
-        Func<CancellationToken, Task<HarborSdkHostPulseResponse>> pulseProvider, string workspaceDirectory,
+        Func<CancellationToken, Task<MistyBerrySdkHostPulseResponse>> pulseProvider, string workspaceDirectory,
         Func<CancellationToken, Task> beforeSend, CancellationToken ct)
     {
         var toolName = call.Name;
@@ -1578,7 +1578,7 @@ internal sealed class McpStaticGateway(
             case "host.pulse":
             {
                 var pulse = await pulseProvider(ct).ConfigureAwait(false);
-                return JsonSerializer.Serialize(pulse, KernelJsonContext.Default.HarborSdkHostPulseResponse);
+                return JsonSerializer.Serialize(pulse, KernelJsonContext.Default.MistyBerrySdkHostPulseResponse);
             }
             case "events.publish":
             {
@@ -1587,11 +1587,11 @@ internal sealed class McpStaticGateway(
                 using var doc = JsonDocument.Parse(payloadJson);
                 var eventId = await eventBus.PublishAsync(
                     callerAppId,
-                    new HarborSdkEventPublishRequest(topic, payloadJson),
+                    new MistyBerrySdkEventPublishRequest(topic, payloadJson),
                     accountId,
                     isKernelInternal: false,
                     ct, call.Arguments["operationId"]!.GetValue<string>(), call.Scope.ArgumentDigest).ConfigureAwait(false);
-                return JsonSerializer.Serialize(new HarborSdkEventPublishResponse(eventId), HarborAppSdkJsonContext.Default.HarborSdkEventPublishResponse);
+                return JsonSerializer.Serialize(new MistyBerrySdkEventPublishResponse(eventId), MistyBerryAppSdkJsonContext.Default.MistyBerrySdkEventPublishResponse);
             }
             case "events.poll":
             {
@@ -1599,14 +1599,14 @@ internal sealed class McpStaticGateway(
                 var afterId = arguments?["afterId"]?.GetValue<long>() ?? 0L;
                 var limit = arguments?["limit"]?.GetValue<int>() ?? 50;
                 var polled = await eventBus.PollAsync(topic, afterId, limit, ct, accountId > 0 ? accountId : 0L).ConfigureAwait(false);
-                return JsonSerializer.Serialize(polled, HarborAppSdkJsonContext.Default.HarborSdkEventPollResponse);
+                return JsonSerializer.Serialize(polled, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkEventPollResponse);
             }
             case "tasks.list":
             {
                 var items = await opsDb.QueryListAsync("""
                     SELECT task_id, app_id, title, status, progress, message, cancellable, cancel_requested, updated_at_ms
                     FROM sdk_app_tasks WHERE app_id = $app AND account_id=$owner ORDER BY updated_at_ms DESC LIMIT 100;
-                    """, r => new HarborSdkTaskItem(
+                    """, r => new MistyBerrySdkTaskItem(
                         r.GetString(0),
                         r.GetString(1),
                         r.GetString(2),
@@ -1622,7 +1622,7 @@ internal sealed class McpStaticGateway(
                         p.AddWithValue("$owner", accountId);
                     },
                     ct).ConfigureAwait(false);
-                return JsonSerializer.Serialize(new HarborSdkTaskListResponse(items), HarborAppSdkJsonContext.Default.HarborSdkTaskListResponse);
+                return JsonSerializer.Serialize(new MistyBerrySdkTaskListResponse(items), MistyBerryAppSdkJsonContext.Default.MistyBerrySdkTaskListResponse);
             }
             case "workspace.list":
             case "workspace.read":
@@ -1642,12 +1642,12 @@ internal sealed class McpStaticGateway(
                 if (list)
                 {
                     var entries = KernelSdkSocketHost.ListWorkspaceDirectory(current, relative);
-                    return JsonSerializer.Serialize(entries, HarborAppSdkJsonContext.Default.HarborSdkWorkspaceListResponse);
+                    return JsonSerializer.Serialize(entries, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkWorkspaceListResponse);
                 }
 
                 var text = await KernelSdkSocketHost.ReadWorkspaceTextAsync(Path.Combine(current, parts[^1]), ct)
                     ?? throw new InvalidDataException();
-                return JsonSerializer.Serialize(new HarborSdkWorkspaceTextPayload(relative, text), HarborAppSdkJsonContext.Default.HarborSdkWorkspaceTextPayload);
+                return JsonSerializer.Serialize(new MistyBerrySdkWorkspaceTextPayload(relative, text), MistyBerryAppSdkJsonContext.Default.MistyBerrySdkWorkspaceTextPayload);
             }
             case "secrets.proxy":
             {
@@ -1668,11 +1668,11 @@ internal sealed class McpStaticGateway(
 
                 var body = arguments?["body"]?.GetValue<string>();
                 var contentType = arguments?["contentType"]?.GetValue<string>();
-                var proxyReq = new HarborSdkSecretProxyRequest(method, url, headers, body, contentType);
+                var proxyReq = new MistyBerrySdkSecretProxyRequest(method, url, headers, body, contentType);
                 async Task<string> SendAsync(CancellationToken token)
                 {
                     var response = await secretProxy.ExecuteAsync(callerAppId, proxyReq, call.Scope, token, beforeSend);
-                    return JsonSerializer.Serialize(response, KernelJsonContext.Default.HarborSdkSecretProxyResponse);
+                    return JsonSerializer.Serialize(response, KernelJsonContext.Default.MistyBerrySdkSecretProxyResponse);
                 }
                 return method is "GET" or "HEAD"
                     ? await SendAsync(ct)

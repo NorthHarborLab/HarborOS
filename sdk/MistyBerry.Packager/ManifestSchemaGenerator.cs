@@ -17,10 +17,10 @@ public static class ManifestSchemaGenerator
     /// <summary>
     /// MistyBerry 软件包清单 Schema 规范标识地址
     /// </summary>
-    public const string ManifestSchemaId = "https://harboros.local/schemas/manifest.schema.json";
+    public const string ManifestSchemaId = "https://mistyberry.local/schemas/manifest.schema.json";
 
     /// <summary>
-    /// 生成覆盖 HarborPackageManifest 全部字段与无界面条件约束的 Draft 2020-12 JSON Schema 文本
+    /// 生成覆盖 MistyBerryPackageManifest 全部字段与无界面条件约束的 Draft 2020-12 JSON Schema 文本
     /// </summary>
     /// <returns>带两空格缩进与末尾换行的 UTF-8 JSON Schema 字符串</returns>
     public static string GenerateSchemaJson()
@@ -97,7 +97,7 @@ public static class ManifestSchemaGenerator
             {
                 ["type"] = "string",
                 ["minLength"] = 1,
-                ["description"] = "Icon identifier (lucide:<name>, harbor:<id>, or relative path under web/)",
+                ["description"] = "Icon identifier (lucide:<name>, mistyberry:<id>, or relative path under web/)",
             },
             ["webEntry"] = NullableRefOrType(new JsonObject
             {

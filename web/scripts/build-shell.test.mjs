@@ -17,7 +17,7 @@ test("fresh builds work without a prior asset archive", async () => {
       },
     });
     assert.equal(
-      await readFile(resolve(root, ".artifacts/shell-assets/index-1234ABcd.js"), "utf8"),
+      await readFile(resolve(root, ".artifacts/mistyberry-shell-assets/index-1234ABcd.js"), "utf8"),
       "new entry",
     );
   } finally {
@@ -32,17 +32,21 @@ test("successive clean builds retain old lazy imports while publishing only the 
     const assets = resolve(distribution, "assets");
     await mkdir(assets, { recursive: true });
     await writeFile(resolve(distribution, "index.html"), "old HTML");
-    await writeFile(resolve(assets, "index-old12345.js"), 'import("./dialog-old12345.js")');
-    await writeFile(resolve(assets, "dialog-old12345.js"), "old lazy dialog");
+    await writeFile(resolve(assets, "foreign-12345678.js"), "incompatible");
     await writeFile(resolve(assets, "settings.json"), "unversioned settings");
-    for (const version of ["next1234", "last1234"]) {
+    for (const version of ["old12345", "next1234", "last1234"]) {
       await buildShell({
         root,
         runBuild: async () => {
           await rm(distribution, { recursive: true });
           await mkdir(assets, { recursive: true });
           await writeFile(resolve(distribution, "index.html"), version);
-          await writeFile(resolve(assets, `index-${version}.js`), version);
+          if (version === "old12345") {
+            await writeFile(resolve(assets, "index-old12345.js"), 'import("./dialog-old12345.js")');
+            await writeFile(resolve(assets, "dialog-old12345.js"), "old lazy dialog");
+          } else {
+            await writeFile(resolve(assets, `index-${version}.js`), version);
+          }
         },
       });
       assert.equal(await readFile(resolve(distribution, "index.html"), "utf8"), version);
@@ -55,6 +59,7 @@ test("successive clean builds retain old lazy imports while publishing only the 
         'import("./dialog-old12345.js")',
       );
       assert.ok(!(await readdir(assets)).includes("settings.json"));
+      assert.ok(!(await readdir(assets)).includes("foreign-12345678.js"));
     }
     assert.equal(await readFile(resolve(assets, "index-next1234.js"), "utf8"), "next1234");
   } finally {

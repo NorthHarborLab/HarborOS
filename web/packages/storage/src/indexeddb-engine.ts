@@ -47,7 +47,7 @@ export function supportsIndexedDb(): boolean {
 }
 
 function idbName(databaseName: string): string {
-  return `harbor:${databaseName}`;
+  return `mistyberry:${databaseName}`;
 }
 
 function listenerKey(databaseName: string, namespace: string): string {

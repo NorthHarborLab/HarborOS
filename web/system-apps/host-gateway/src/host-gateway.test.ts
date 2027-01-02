@@ -47,7 +47,7 @@ const site: Site = {
     allowHeaders: ["Authorization", "Content-Type"],
     allowCredentials: true,
   },
-  requestHeaders: [{ name: "X-Gateway", value: "harbor" }],
+  requestHeaders: [{ name: "X-Gateway", value: "mistyberry" }],
   responseHeaders: [{ name: "X-Frame-Options", value: "SAMEORIGIN" }],
   routes: [
     {

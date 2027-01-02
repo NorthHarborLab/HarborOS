@@ -31,21 +31,21 @@ const resolvedMinHeight = computed(() => {
 
 <template>
   <div
-    class="harbor-loading-state"
+    class="mistyberry-loading-state"
     :class="[`is-${size}`, { 'is-inline': inline }]"
     :style="resolvedMinHeight ? { minHeight: resolvedMinHeight } : undefined"
     role="status"
     aria-busy="true"
     aria-live="polite"
   >
-    <span class="harbor-loading-state__spinner" aria-hidden="true" />
-    <span class="harbor-loading-state__text">{{ displayText }}</span>
+    <span class="mistyberry-loading-state__spinner" aria-hidden="true" />
+    <span class="mistyberry-loading-state__text">{{ displayText }}</span>
     <slot />
   </div>
 </template>
 
 <style scoped>
-.harbor-loading-state {
+.mistyberry-loading-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -55,14 +55,14 @@ const resolvedMinHeight = computed(() => {
   color: var(--text-muted);
 }
 
-.harbor-loading-state.is-inline {
+.mistyberry-loading-state.is-inline {
   display: inline-flex;
   flex-direction: row;
   gap: 8px;
   padding: 4px 0;
 }
 
-.harbor-loading-state__spinner {
+.mistyberry-loading-state__spinner {
   display: block;
   flex: none;
   width: 20px;
@@ -70,33 +70,33 @@ const resolvedMinHeight = computed(() => {
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: harbor-inline-spin 800ms linear infinite;
+  animation: mistyberry-inline-spin 800ms linear infinite;
 }
 
-.harbor-loading-state.is-sm .harbor-loading-state__spinner {
+.mistyberry-loading-state.is-sm .mistyberry-loading-state__spinner {
   width: 16px;
   height: 16px;
 }
 
-.harbor-loading-state.is-lg .harbor-loading-state__spinner {
+.mistyberry-loading-state.is-lg .mistyberry-loading-state__spinner {
   width: 28px;
   height: 28px;
 }
 
-.harbor-loading-state__text {
+.mistyberry-loading-state__text {
   font-size: 13px;
   line-height: 18px;
   color: var(--text-muted);
 }
 
-@keyframes harbor-inline-spin {
+@keyframes mistyberry-inline-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
 @media (forced-colors: active) {
-  .harbor-loading-state__spinner {
+  .mistyberry-loading-state__spinner {
     border-color: GrayText;
     border-top-color: Highlight;
   }

@@ -37,14 +37,14 @@ function profileInput(): DesktopSaveHostLuksProfileInput {
     concurrencyVersion: p?.concurrencyVersion,
     name: p?.name ?? "",
     luksUuid: p?.luksUuid ?? "",
-    mapperName: p?.mapperName ?? "harbor_crypt_",
+    mapperName: p?.mapperName ?? "mistyberry_crypt_",
     secretReference: p?.secretReference ?? "",
     secretFieldKey: p?.secretFieldKey ?? "",
     expectedInnerFsUuid: p?.expectedInnerFsUuid,
     expectedFsType: p?.expectedFsType,
     autoUnlockOnStartup: p?.autoUnlockOnStartup ?? false,
     autoMountAfterUnlock: p?.autoMountAfterUnlock ?? false,
-    mountPoint: p?.mountPoint ?? "/mnt/harbor/",
+    mountPoint: p?.mountPoint ?? "/mnt/mistyberry/",
   };
 }
 function dictionaryInput(): DesktopSaveHostSmartDictionaryInput {
@@ -98,7 +98,7 @@ const problem = computed(() => {
     if (!fields.value.includes(p.value.secretFieldKey))
       return "请选择 MistyBerry.Secrets 引用和可用字段";
     if (p.value.autoMountAfterUnlock && !validMount(p.value.mountPoint ?? ""))
-      return "挂载点必须为 /mnt/harbor/ 下的单个合法名称";
+      return "挂载点必须为 /mnt/mistyberry/ 下的单个合法名称";
   }
   return "";
 });

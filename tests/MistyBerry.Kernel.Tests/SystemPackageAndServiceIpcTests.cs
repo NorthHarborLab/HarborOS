@@ -23,7 +23,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     /// <summary>
     /// 隔离测试临时根目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-arch-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-arch-").FullName;
 
     /// <summary>
     /// 测试微内核宿主实例
@@ -87,8 +87,8 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             Path.Combine(sysPkgDir, "notification-center-1.0.28.mbpkg"),
             BuildFrontendMbpkg("notification-center", "通知中心", "1.0.28", """["notification.inbox/read"]""", trustedPriv, trustedPub, "FactoryNotif"));
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "harbor-store-1.0.0.mbpkg"),
-            BuildFrontendMbpkg("harbor-store", "软件中心", "1.0.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore"));
+            Path.Combine(sysPkgDir, "mistyberry-store-1.0.0.mbpkg"),
+            BuildFrontendMbpkg("mistyberry-store", "软件中心", "1.0.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore"));
         await File.WriteAllBytesAsync(
             Path.Combine(sysPkgDir, "local-files-1.2.0.mbpkg"),
             BuildFullStackSystemMbpkg("local-files", "1.2.0", "FactoryFiles", trustedPriv, trustedPub));
@@ -101,7 +101,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
 
         Assert.Equal(24, SystemPackageWhitelist.AllowedIds.Count);
         Assert.True(SystemPackageWhitelist.IsSystemPackage("ai-runtime"));
-        Assert.True(SystemPackageWhitelist.IsSystemPackage("harbor-store"));
+        Assert.True(SystemPackageWhitelist.IsSystemPackage("mistyberry-store"));
         Assert.True(SystemPackageWhitelist.IsSystemPackage("host-network"));
         Assert.False(SystemPackageWhitelist.IsSystemPackage("evil-app"));
 
@@ -150,7 +150,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
 
         var uninstallFiles = await SendJsonAsync("system/apps/local-files", null, 409, "DELETE");
         Assert.Equal("system_package_uninstall_forbidden", uninstallFiles.GetProperty("code").GetString());
-        var uninstallStore = await SendJsonAsync("system/apps/harbor-store", null, 409, "DELETE");
+        var uninstallStore = await SendJsonAsync("system/apps/mistyberry-store", null, 409, "DELETE");
         Assert.Equal("system_package_uninstall_forbidden", uninstallStore.GetProperty("code").GetString());
 
         var upgradeBytes = BuildFullStackSystemMbpkg("local-files", "1.3.0", "UpgradedFiles", trustedPriv, trustedPub);
@@ -173,11 +173,11 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         Assert.Contains("FactoryFiles", restoredHtml, StringComparison.Ordinal);
 
         await File.WriteAllBytesAsync(
-            Path.Combine(sysPkgDir, "harbor-store-1.1.0.mbpkg"),
-            BuildFrontendMbpkg("harbor-store", "软件中心", "1.1.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore110"));
+            Path.Combine(sysPkgDir, "mistyberry-store-1.1.0.mbpkg"),
+            BuildFrontendMbpkg("mistyberry-store", "软件中心", "1.1.0", """["system.apps.manage"]""", trustedPriv, trustedPub, "FactoryStore110"));
         var upgradeSeed = await seeder.SeedAsync();
         Assert.Equal(1, upgradeSeed.UpgradedCount);
-        var storeHtml = await rawClient.GetStringAsync("http://192.168.1.232:82/packages/harbor-store/1.1.0/index.html");
+        var storeHtml = await rawClient.GetStringAsync("http://192.168.1.232:82/packages/mistyberry-store/1.1.0/index.html");
         Assert.Contains("FactoryStore110", storeHtml, StringComparison.Ordinal);
     }
 
@@ -220,7 +220,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         foreach (var dir in manifestDirs)
         {
             var rawManifest = await File.ReadAllTextAsync(Path.Combine(dir, "manifest.json"));
-            var parsed = JsonSerializer.Deserialize(rawManifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var parsed = JsonSerializer.Deserialize(rawManifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             Assert.NotNull(parsed);
 
             var stage = Path.Combine(_tempDir, "stage-real-" + parsed.Id);
@@ -257,7 +257,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             var perms = item.GetProperty("permissions").EnumerateArray().Select(static p => p.GetString()!).ToArray();
             if (id == "ai-settings")
             {
-                Assert.True(item.GetProperty("hpkgBackend").GetBoolean());
+                Assert.True(item.GetProperty("mbpkgBackend").GetBoolean());
                 Assert.Equal("settings", item.GetProperty("aiManagement").GetString());
                 Assert.Equal(["ai.settings/read"], perms);
                 Assert.Equal(["ai.settings/edit", "ai.model/read"],
@@ -265,7 +265,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             }
             else if (fullStackIds.Contains(id))
             {
-                Assert.True(item.GetProperty("hpkgBackend").GetBoolean());
+                Assert.True(item.GetProperty("mbpkgBackend").GetBoolean());
                 Assert.Empty(perms);
                 Assert.False(item.TryGetProperty("hostBackup", out _));
                 Assert.False(item.TryGetProperty("hostGateway", out _));
@@ -275,7 +275,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
                 Assert.False(item.TryGetProperty("bucketStorage", out _));
                 Assert.False(item.TryGetProperty("permissionMode", out _));
             }
-            else if (id == "harbor-store")
+            else if (id == "mistyberry-store")
             {
                 Assert.Empty(perms);
                 Assert.False(item.GetProperty("showOnDesktopByDefault").GetBoolean());
@@ -353,7 +353,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         Assert.Equal(2, sdkItems.Length);
         Assert.Contains(sdkItems, i => i.GetProperty("appId").GetString() == "provider-app" && i.GetProperty("serviceId").GetString() == "search-index");
 
-        var deniedCall = await SendJsonAsync("apps/consumer-app/call-search?q=harbor");
+        var deniedCall = await SendJsonAsync("apps/consumer-app/call-search?q=mistyberry");
         Assert.Equal(403, deniedCall.GetProperty("status").GetInt32());
         Assert.Equal("capability_denied", deniedCall.GetProperty("body").GetProperty("code").GetString());
 
@@ -366,10 +366,10 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             200,
             "PUT");
 
-        var allowedCall = await SendJsonAsync("apps/consumer-app/call-search?q=harbor");
+        var allowedCall = await SendJsonAsync("apps/consumer-app/call-search?q=mistyberry");
         Assert.Equal(200, allowedCall.GetProperty("status").GetInt32());
-        Assert.Equal("harbor", allowedCall.GetProperty("body").GetProperty("matched").GetString());
-        Assert.Equal("/api/index/query?q=harbor", allowedCall.GetProperty("body").GetProperty("path").GetString());
+        Assert.Equal("mistyberry", allowedCall.GetProperty("body").GetProperty("matched").GetString());
+        Assert.Equal("/api/index/query?q=mistyberry", allowedCall.GetProperty("body").GetProperty("path").GetString());
         Assert.NotNull(supervisor.GetSessionSnapshot("provider-app"));
 
         var echoCall = await SendJsonAsync("apps/consumer-app/call-echo", """{"hello":"world"}""");
@@ -391,7 +391,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
 
         var directToken = (await SendJsonAsync("apps/consumer-app/token")).GetProperty("token").GetString()!;
         var kernelOpts = _app.Services.GetRequiredService<KernelOptions>();
-        using (var sdkClient = new HarborKernelSdkClient(kernelOpts.KernelSdkSocketPath, directToken))
+        using (var sdkClient = new MistyBerryKernelSdkClient(kernelOpts.KernelSdkSocketPath, directToken))
         {
             var listed = await sdkClient.ListAppServicesAsync();
             Assert.Equal(2, listed.Items.Count);
@@ -468,7 +468,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
               "name": "{{name}}",
               "description": "{{name}} package",
               "version": "{{version}}",
-              "icon": "harbor:{{appId}}",
+              "icon": "mistyberry:{{appId}}",
               "webEntry": "index.html",
               "defaultSize": { "width": 960, "height": 640 },
               "minSize": { "width": 640, "height": 440 },
@@ -515,7 +515,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
               "name": "文件管理",
               "description": "全栈系统文件管理器",
               "version": "{{version}}",
-              "icon": "harbor:local-files",
+              "icon": "mistyberry:local-files",
               "webEntry": "index.html",
               "defaultSize": { "width": 1200, "height": 760 },
               "minSize": { "width": 840, "height": 540 },
@@ -592,13 +592,13 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             #!/usr/bin/env python3
             import http.server, json, os, socketserver, urllib.parse
 
-            APP_SOCK = os.environ["HARBOR_APP_SOCKET"]
+            APP_SOCK = os.environ["MISTYBERRY_APP_SOCKET"]
 
             class Handler(http.server.BaseHTTPRequestHandler):
                 def log_message(self, fmt, *args):
                     pass
                 def do_GET(self):
-                    caller = self.headers.get("X-Harbor-Username", "")
+                    caller = self.headers.get("X-MistyBerry-Username", "")
                     parsed = urllib.parse.urlparse(self.path)
                     qs = urllib.parse.parse_qs(parsed.query)
                     if parsed.path == "/api/index/query":
@@ -695,9 +695,9 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             #!/usr/bin/env python3
             import http.client, http.server, json, os, socket, socketserver, urllib.parse
 
-            APP_SOCK = os.environ["HARBOR_APP_SOCKET"]
-            SDK_SOCK = os.environ["HARBOR_KERNEL_SDK_SOCKET"]
-            TOKEN = os.environ["HARBOR_APP_INSTANCE_TOKEN"]
+            APP_SOCK = os.environ["MISTYBERRY_APP_SOCKET"]
+            SDK_SOCK = os.environ["MISTYBERRY_KERNEL_SDK_SOCKET"]
+            TOKEN = os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"]
 
             class UdsConn(http.client.HTTPConnection):
                 def __init__(self, sock_path):
@@ -711,7 +711,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
                 conn = UdsConn(SDK_SOCK)
                 headers = {"Authorization": f"Bearer {TOKEN}"}
                 if trace_id:
-                    headers["X-Harbor-Trace-Id"] = trace_id
+                    headers["X-MistyBerry-Trace-Id"] = trace_id
                 if body is not None:
                     headers["Content-Type"] = "application/json"
                 conn.request(method, path, body=body, headers=headers)
@@ -732,7 +732,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
                     self.wfile.write(out)
                 def do_GET(self):
                     parsed = urllib.parse.urlparse(self.path)
-                    trace = self.headers.get("X-Harbor-Trace-Id")
+                    trace = self.headers.get("X-MistyBerry-Trace-Id")
                     if parsed.path == "/discover":
                         st, data = call_sdk_raw("GET", "/sdk/v1/services", trace_id=trace)
                         self.write_json(st, json.loads(data))
@@ -821,7 +821,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     private async Task<JsonElement> SendJsonAsync(string path, string? body = null, int status = 200, string? method = null)
     {
         var req = new HttpRequestMessage(new HttpMethod(method ?? (body is null ? "GET" : "POST")), path);
-        req.Headers.Add("X-Harbor-Shell", "1");
+        req.Headers.Add("X-MistyBerry-Shell", "1");
         if (body is not null)
         {
             req.Content = new StringContent(body, Encoding.UTF8, "application/json");
@@ -830,7 +830,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         using var resp = await _client!.SendAsync(req);
         if (resp.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
-            var token = cookies.Select(c => c.Split(';', 2)[0]).FirstOrDefault(c => c.StartsWith("harbor_session=", StringComparison.Ordinal));
+            var token = cookies.Select(c => c.Split(';', 2)[0]).FirstOrDefault(c => c.StartsWith("mistyberry_session=", StringComparison.Ordinal));
             if (token is not null)
             {
                 _client.DefaultRequestHeaders.Remove("Cookie");

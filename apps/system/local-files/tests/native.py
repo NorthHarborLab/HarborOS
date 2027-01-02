@@ -14,12 +14,12 @@ import urllib.parse
 import zipfile
 
 server = Path(__file__).resolve().parents[1] / "server"
-binary = server / "bin/Release/net11.0/linux-x64/publish/harbor-files-server"
+binary = server / "bin/Release/net11.0/linux-x64/publish/mistyberry-files-server"
 
 
 def call(method, route, body=None, *, status=200, account=1, elevated=False, byte_range=None, **query):
-    headers = {"X-Harbor-Account-Id": str(account), "X-Harbor-Username": "test-not-in-passwd",
-               "X-Harbor-Sudo-Active": "1" if elevated else "0"}
+    headers = {"X-MistyBerry-Account-Id": str(account), "X-MistyBerry-Username": "test-not-in-passwd",
+               "X-MistyBerry-Sudo-Active": "1" if elevated else "0"}
     if byte_range:
         headers["Range"] = byte_range
     if isinstance(body, bytes):
@@ -112,7 +112,7 @@ def exercise():
     assert get("entries", sortBy="size", sortOrder="asc", pageSize=1)["items"][0]["path"] == b
     assert get("index/status", account=2)["totalEntries"] == 0
     db = get("index/status")["databasePath"]
-    old = home / ".harbor/local-file-index.db"
+    old = home / ".mistyberry/local-file-index.db"
     with sqlite3.connect(db) as source, sqlite3.connect(old) as dest:
         source.backup(dest)
     before = old.read_bytes(), old.stat().st_mtime_ns
@@ -204,8 +204,8 @@ with tempfile.TemporaryDirectory(dir=server / "obj") as work:
     tmp = Path(work)
     home, data, uds = tmp / "home", tmp / "data", tmp / "app.sock"
     home.mkdir()
-    env = dict(os.environ, HOME=str(home), HARBOR_APP_SOCKET=str(uds), HARBOR_APP_DATA_DIR=str(data),
-               HARBOR_KERNEL_SDK_SOCKET=str(tmp / "sdk.sock"), HARBOR_APP_INSTANCE_TOKEN="test",
+    env = dict(os.environ, HOME=str(home), MISTYBERRY_APP_SOCKET=str(uds), MISTYBERRY_APP_DATA_DIR=str(data),
+               MISTYBERRY_KERNEL_SDK_SOCKET=str(tmp / "sdk.sock"), MISTYBERRY_APP_INSTANCE_TOKEN="test",
                Logging__LogLevel__Default="Warning")
     with subprocess.Popen([binary], env=env, cwd=work) as proc:
         try:

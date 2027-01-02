@@ -190,7 +190,7 @@ it("pages recent invocations locally without losing decimal costs or IDs", async
 it("normalizes kernel success status when filtering invocations by succeeded", async () => {
   const succeededRow = {
     id: "101",
-    callerSource: "harbor-agent",
+    callerSource: "mistyberry-agent",
     modelLogicalName: "demo",
     upstreamModel: "actual",
     promptTokens: 10,
@@ -378,7 +378,7 @@ it("excludes zero-cost subscription CLI invocations from API billing currency br
   const items = [
     {
       id: "1",
-      callerSource: "harbor-agent",
+      callerSource: "mistyberry-agent",
       modelLogicalName: "agy:gemini-4-neon",
       upstreamModel: "gemini-4-neon",
       promptTokens: 100,
@@ -391,7 +391,7 @@ it("excludes zero-cost subscription CLI invocations from API billing currency br
     },
     {
       id: "2",
-      callerSource: "harbor-agent",
+      callerSource: "mistyberry-agent",
       modelLogicalName: "codex:gpt-5.4-mini",
       upstreamModel: "gpt-5.4-mini",
       promptTokens: 80,

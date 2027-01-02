@@ -24,8 +24,8 @@ const valid = {
 test("accepts a catalog-compatible package manifest", () => {
   assert.equal(validateManifest(valid), valid);
   assert.equal(
-    validateManifest({ ...valid, icon: "harbor:code-studio" }).icon,
-    "harbor:code-studio",
+    validateManifest({ ...valid, icon: "mistyberry:code-studio" }).icon,
+    "mistyberry:code-studio",
   );
   assert.equal(validateManifest({ ...valid, icon: "assets/icon.svg" }).icon, "assets/icon.svg");
   assert.throws(() => validateManifest({ ...valid, icon: "../icon.svg" }), /图标/);
@@ -362,11 +362,11 @@ test("storage capabilities require their isolated read permissions", () => {
 
 test("MistyBerry Info combines status with optional security access and replaces both old packages", () => {
   const app = validateManifest({
-    id: "harbor-info",
+    id: "mistyberry-info",
     packageName: "@mistyberry/mistyberry-info",
     name: "MistyBerry Info",
     description: "System status and security",
-    icon: "harbor:harbor-info",
+    icon: "mistyberry:mistyberry-info",
     version: "1.0.0",
     entry: "index.html",
     protocolVersion: 1,
@@ -378,7 +378,7 @@ test("MistyBerry Info combines status with optional security access and replaces
     defaultSize: { width: 1060, height: 680 },
     minSize: { width: 720, height: 500 },
   });
-  assert.equal(app.id, "harbor-info");
+  assert.equal(app.id, "mistyberry-info");
   assert.equal(app.menuId, "identity.security");
   assert.equal(app.systemStatus, true);
   assert.equal(app.identityAdministration, "security");

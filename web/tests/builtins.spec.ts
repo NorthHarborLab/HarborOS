@@ -193,7 +193,7 @@ test("lock unmounts desktop and iframes, validates password and survives removin
   await expect(page.locator("main.desktop, .lock-screen")).toHaveCount(0);
   expect(
     await page.evaluate(() =>
-      Object.keys(sessionStorage).filter((key) => key.startsWith("harbor:screen-lock:")),
+      Object.keys(sessionStorage).filter((key) => key.startsWith("mistyberry:screen-lock:")),
     ),
   ).toEqual([]);
   expect(errors).toEqual([]);

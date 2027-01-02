@@ -112,7 +112,7 @@ part.identity.existingSignatures = ["ext4"];
 part.mounts = [
   {
     mountId: 1,
-    mountPoint: "/mnt/harbor/data",
+    mountPoint: "/mnt/mistyberry/data",
     mountSource: part.devicePath,
     fileSystemType: "ext4",
     isReadOnly: false,
@@ -286,7 +286,7 @@ let profiles: DesktopHostLuksProfile[] = [
   {
     id: "1",
     name: "归档卷",
-    mapperName: "harbor_crypt_archive",
+    mapperName: "mistyberry_crypt_archive",
     luksUuid: vault.luksUuid,
     secretReference: reference,
     secretFieldKey: "passphrase",

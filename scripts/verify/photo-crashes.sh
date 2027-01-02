@@ -3,13 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work="$(mktemp -d)"
 trap 'rm -r -- "$work"' EXIT
-HARBOR_CRASH_PROBE=1 dotnet build apps/harbor-photos/tests -c Release --no-restore -o "$work"
+MISTYBERRY_CRASH_PROBE=1 dotnet build apps/mistyberry-photos/tests -c Release --no-restore -o "$work"
 runtime="$(dirname "$(readlink -f "$(command -v dotnet)")")"
 for phase in upgrading before queued running committed rebuilding switched full; do
   bwrap --unshare-all --die-with-parent --new-session --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --ro-bind "$work" /probe --ro-bind "$runtime" /dotnet --dev /dev --proc /proc --tmpfs /tmp \
-    --size 4194304 --tmpfs /fault --setenv HARBOR_CRASH_DIR /fault --setenv HOME /tmp \
+    --size 4194304 --tmpfs /fault --setenv MISTYBERRY_CRASH_DIR /fault --setenv HOME /tmp \
     --setenv PATH /dotnet:/usr/bin --chdir /tmp bash -euc '
       result=0
       dll=/probe/MistyBerry.Photos.Server.Tests.dll

@@ -32,7 +32,7 @@ export interface UsbKeyDiskDetection {
   label?: string;
 }
 
-export interface HarborKeyDiskExtensionBridge {
+export interface MistyBerryKeyDiskExtensionBridge {
   isAvailable(): boolean | Promise<boolean>;
   detect(): Promise<{ keyDiskId: string; label: string; pinProtected: boolean } | null>;
   initDisk(label: string, pin?: string): Promise<UnlockedUsbKey>;
@@ -41,14 +41,14 @@ export interface HarborKeyDiskExtensionBridge {
 
 declare global {
   interface Window {
-    __HARBOR_KEYDISK_BRIDGE__?: HarborKeyDiskExtensionBridge;
+    __MISTYBERRY_KEYDISK_BRIDGE__?: MistyBerryKeyDiskExtensionBridge;
     showDirectoryPicker?: (options?: {
       mode?: "read" | "readwrite";
     }) => Promise<FileSystemDirectoryHandle>;
   }
 }
 
-const KEYDISK_DIR = ".harbor-keydisk";
+const KEYDISK_DIR = ".mistyberry-keydisk";
 const KEYDISK_FILE = "keydisk.json";
 const PBKDF2_ITERATIONS = 600_000;
 
@@ -95,7 +95,7 @@ function requireSubtle(): SubtleCrypto {
 }
 
 export async function computeUsbKeyFingerprint(deviceKeyBytes: Uint8Array): Promise<string> {
-  const prefix = new TextEncoder().encode("harbor-usbkey-fp-v1:");
+  const prefix = new TextEncoder().encode("mistyberry-usbkey-fp-v1:");
   const input = new Uint8Array(prefix.length + deviceKeyBytes.length);
   try {
     input.set(prefix, 0);
@@ -235,7 +235,7 @@ function pickKeyFileFallback(): Promise<UsbKeyDiskPayload> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".harborkey,.json,application/json";
+    input.accept = ".mistyberrykey,.json,application/json";
     input.addEventListener(
       "change",
       async () => {
@@ -265,14 +265,14 @@ function downloadKeyFileFallback(payload: UsbKeyDiskPayload): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${payload.keyDiskId}.harborkey`;
+  link.download = `${payload.keyDiskId}.mistyberrykey`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Detect available portable USB key disk drivers in the trusted Shell origin. */
 export async function detectUsbKeyDriver(): Promise<UsbKeyDiskDetection> {
-  const bridge = window.__HARBOR_KEYDISK_BRIDGE__;
+  const bridge = window.__MISTYBERRY_KEYDISK_BRIDGE__;
   const extensionInstalled = Boolean(bridge && (await bridge.isAvailable()));
   const fileSystemAccessSupported = typeof window.showDirectoryPicker === "function";
   const provider = extensionInstalled
@@ -296,7 +296,7 @@ export async function initPortableUsbKeyDisk(
   pin?: string,
 ): Promise<{ keyDiskId: string; label: string; keyFingerprintSha256: string; source: string }> {
   const trimmedLabel = label.trim() || "我的随身加密U盘";
-  const bridge = window.__HARBOR_KEYDISK_BRIDGE__;
+  const bridge = window.__MISTYBERRY_KEYDISK_BRIDGE__;
   if (bridge && (await bridge.isAvailable())) {
     const unlocked = await bridge.initDisk(trimmedLabel, pin);
     storeActiveKey(fromBase64(unlocked.deviceKeyBase64), {
@@ -355,7 +355,7 @@ export async function unlockPortableUsbKeyDisk(
   expectedKeyDiskId?: string,
   pin?: string,
 ): Promise<{ keyDiskId: string; label: string; keyFingerprintSha256: string; source: string }> {
-  const bridge = window.__HARBOR_KEYDISK_BRIDGE__;
+  const bridge = window.__MISTYBERRY_KEYDISK_BRIDGE__;
   if (bridge && (await bridge.isAvailable())) {
     const unlocked = await bridge.readKey(expectedKeyDiskId, pin);
     storeActiveKey(fromBase64(unlocked.deviceKeyBase64), {

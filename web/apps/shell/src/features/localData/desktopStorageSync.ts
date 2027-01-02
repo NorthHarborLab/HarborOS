@@ -16,7 +16,7 @@ import {
 import { createDesktopStorageApi } from "./api";
 import type { DesktopStorageMutation, DesktopStorageSyncState } from "./types";
 
-const FORBIDDEN_KEYS = new Set(["harbor-desktop-session"]);
+const FORBIDDEN_KEYS = new Set(["mistyberry-desktop-session"]);
 const MAX_BATCH_SIZE = 200;
 const BASE_RETRY_MS = 1_500;
 const MAX_RETRY_MS = 30_000;

@@ -5,7 +5,7 @@ import { loadAllMemos, MEMO_PREFIX, type StoredMemo } from "./memoStore";
 import { reconcileMemoReminders, upsertMemoReminder } from "./memoReminderApi";
 import { dismissMemoReminder, reminderDue } from "./reminders";
 
-const MEMO_REMINDERS_CHANGED_EVENT = "harbor:memo-reminders-changed";
+const MEMO_REMINDERS_CHANGED_EVENT = "mistyberry:memo-reminders-changed";
 
 export function useMemoReminders(options: {
   identity: () => { accountId: string; environmentId: string } | undefined;

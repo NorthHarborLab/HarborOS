@@ -5,7 +5,7 @@ const definitions = [
   {
     id: "builtin-calculator",
     name: "计算器",
-    icon: "harbor:builtin-calculator",
+    icon: "mistyberry:builtin-calculator",
     description: "日常四则运算与百分比",
     width: 400,
     height: 560,
@@ -16,7 +16,7 @@ const definitions = [
   {
     id: "builtin-calendar",
     name: "日历",
-    icon: "harbor:builtin-calendar",
+    icon: "mistyberry:builtin-calendar",
     description: "查看日期、月份与今天",
     width: 660,
     height: 560,
@@ -27,7 +27,7 @@ const definitions = [
   {
     id: "builtin-memos",
     name: "备忘列表",
-    icon: "harbor:builtin-memos",
+    icon: "mistyberry:builtin-memos",
     description: "保存在此浏览器的个人备忘",
     width: 720,
     height: 560,
@@ -38,7 +38,7 @@ const definitions = [
   {
     id: "builtin-package-manager",
     name: "软件中心",
-    icon: "harbor:builtin-package-manager",
+    icon: "mistyberry:builtin-package-manager",
     description: "安装、升级、审批能力与管理 .mbpkg 软件包与包源",
     width: 1160,
     height: 720,
@@ -49,7 +49,7 @@ const definitions = [
   {
     id: "builtin-lock",
     name: "锁屏",
-    icon: "harbor:builtin-lock",
+    icon: "mistyberry:builtin-lock",
     description: "锁定桌面并退出当前登录会话",
     width: 400,
     height: 480,
@@ -85,7 +85,7 @@ export function parseDesktopApps(
   permissions: readonly string[],
 ): AppManifest[] {
   const catalog = parseCatalog(payload, config, shellOrigin);
-  const index = catalog.findIndex((app) => app.id === "harbor-store");
+  const index = catalog.findIndex((app) => app.id === "mistyberry-store");
   const store = catalog[index];
   if (!store || !payload || typeof payload !== "object") return withBuiltins(catalog);
 
@@ -103,11 +103,11 @@ export function parseDesktopApps(
     row.kind === "system" &&
     (!("enabled" in row) || row.enabled === true) &&
     new URL(config.catalogUrl, shellOrigin).origin === shellOrigin &&
-    store.hpkgBackend !== true &&
+    store.mbpkgBackend !== true &&
     store.navigation?.visible === false &&
     /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(store.version) &&
     store.entryUrl ===
-      `${config.allowedAppOrigins[0]}/packages/harbor-store/${store.version}/index.html` &&
+      `${config.allowedAppOrigins[0]}/packages/mistyberry-store/${store.version}/index.html` &&
     permissions.includes("desktop.package/read") &&
     canOpenApp(store, permissions);
   return withBuiltins(catalog, trusted ? store.version : undefined);

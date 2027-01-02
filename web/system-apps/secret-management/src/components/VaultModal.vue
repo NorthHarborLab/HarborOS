@@ -65,7 +65,7 @@ function download(value: string) {
   const url = URL.createObjectURL(new Blob([value], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "Harbor-" + new Date().toISOString().slice(0, 10) + ".harborvault";
+  link.download = "MistyBerry-" + new Date().toISOString().slice(0, 10) + ".mistyberryvault";
   document.body.append(link);
   link.click();
   link.remove();
@@ -120,7 +120,7 @@ async function submit() {
         throw new Error("请选择不超过 1.5 MiB 的恢复包");
       const archive = (await file.value.text()).trim();
       if (disposed) return;
-      if (!archive.startsWith("harbor")) throw new Error("无法识别此恢复包");
+      if (!archive.startsWith("mistyberry")) throw new Error("无法识别此恢复包");
       const count = await secrets.restoreRecovery({
         ...auth,
         password: password.value,
@@ -180,7 +180,7 @@ async function submit() {
         >加密恢复包<input
           :key="generation"
           type="file"
-          accept=".harborvault"
+          accept=".mistyberryvault"
           :disabled="busy"
           @change="file = ($event.target as HTMLInputElement).files?.[0]"
       /></label>

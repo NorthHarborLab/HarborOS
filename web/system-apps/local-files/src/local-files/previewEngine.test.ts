@@ -121,7 +121,7 @@ describe("fileIcons 30+ fine-grained categories & semantic colors", () => {
         expectedPreview: "code",
       },
       {
-        name: "harbor-host-agent.service",
+        name: "mistyberry-host-agent.service",
         expectedCategory: "systemd-unit",
         expectedLang: "ini",
         expectedPreview: "code",
@@ -278,7 +278,7 @@ describe("syntaxHighlight multi-language tokenizer", () => {
     expect(python[2]!.tokens.some((t) => t.kind === "string")).toBe(true);
 
     const shell = highlightCode(
-      `#!/usr/bin/env bash\nexport SOCKET_PATH="/run/harbor.sock"\nif [ -S "$SOCKET_PATH" ]; then echo $UID --ok; fi`,
+      `#!/usr/bin/env bash\nexport SOCKET_PATH="/run/mistyberry.sock"\nif [ -S "$SOCKET_PATH" ]; then echo $UID --ok; fi`,
       "shell",
     );
     expect(shell[0]!.tokens[0]!.kind).toBe("decorator");
@@ -412,7 +412,7 @@ describe("structuredTree JSON/JSONC and XML formatter, validator & tree builder"
   });
 
   it("reports accurate line and column numbers for malformed JSON", () => {
-    const brokenJson = `{\n  "name": "harbor",\n  "broken": [1, 2\n}`;
+    const brokenJson = `{\n  "name": "mistyberry",\n  "broken": [1, 2\n}`;
     const res = formatAndValidateJson(brokenJson, false);
     expect(res.ok).toBe(false);
     if (!res.ok) {
@@ -552,9 +552,9 @@ describe("markdownAst zero-XSS block & inline parser", () => {
   });
 
   it("blocks javascript:, data:, vbscript:, and obfuscated XSS URLs while allowing safe links", () => {
-    expect(isSafeMarkdownUrl("https://harbor.local/docs")).toBe(true);
+    expect(isSafeMarkdownUrl("https://mistyberry.local/docs")).toBe(true);
     expect(isSafeMarkdownUrl("http://192.168.1.232:8080/health")).toBe(true);
-    expect(isSafeMarkdownUrl("mailto:ops@harbor.local")).toBe(true);
+    expect(isSafeMarkdownUrl("mailto:ops@mistyberry.local")).toBe(true);
     expect(isSafeMarkdownUrl("#section-1")).toBe(true);
     expect(isSafeMarkdownUrl("./docs/ui-design-system.md")).toBe(true);
 

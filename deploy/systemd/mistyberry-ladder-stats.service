@@ -1,0 +1,32 @@
+[Unit]
+Description=MistyBerry Ladder host traffic accounting
+After=mistyberry-ladder.service
+
+[Service]
+Type=exec
+# The installer specifies the same unprivileged identity as the Ladder app.
+User=mistyberry-os
+ExecStart=/usr/local/libexec/mistyberry-ladder-stats
+Restart=on-failure
+RestartSec=3
+StateDirectory=mistyberry-ladder-stats
+StateDirectoryMode=0700
+RuntimeDirectory=mistyberry-ladder-stats
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

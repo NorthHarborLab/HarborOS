@@ -327,7 +327,7 @@ describe("host-packages streaming job logs, status & Sudo auto-elevation retry",
 });
 
 describe("host-packages SDK 1.2.0 layout, loading & host feedback compliance", () => {
-  it("uses AppSidebarLayout & useHarborDesktop with zero FeedbackToast, window.alert, .banner/.notice-strip, <h1>, or hardcoded colors", async () => {
+  it("uses AppSidebarLayout & useMistyBerryDesktop with zero FeedbackToast, window.alert, .banner/.notice-strip, <h1>, or hardcoded colors", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const srcRoot = path.resolve(import.meta.dirname);
@@ -348,7 +348,7 @@ describe("host-packages SDK 1.2.0 layout, loading & host feedback compliance", (
       "utf8",
     );
     expect(appSource).toContain("AppSidebarLayout");
-    expect(appSource).toContain("useHarborDesktop");
+    expect(appSource).toContain("useMistyBerryDesktop");
 
     for (const filePath of files) {
       const content = fs.readFileSync(filePath, "utf8");

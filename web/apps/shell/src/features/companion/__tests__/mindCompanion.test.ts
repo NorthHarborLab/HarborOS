@@ -3,7 +3,7 @@ import type { AppManifest } from "@desktop/core";
 import { parse } from "vue/compiler-sfc";
 import { describe, expect, it } from "vitest";
 import { getGovernanceLabels } from "../../governance/i18n";
-import { harborMindMediaPolicy } from "../api";
+import { mistyberryMindMediaPolicy } from "../api";
 
 const hudSource = readFileSync(
   new URL("../../../components/CompanionVoiceHud.vue", import.meta.url),
@@ -15,41 +15,41 @@ const overlaySource = readFileSync(
 );
 
 const mindManifest: AppManifest = {
-  id: "harbor-mind",
+  id: "mistyberry-mind",
   name: "MistyBerry Mind",
   description: "Silicon Symbiosis Mastermind",
-  icon: "harbor:harbor-mind",
+  icon: "mistyberry:mistyberry-mind",
   version: "0.1.0",
-  entryUrl: "http://10.99.0.5:82/packages/harbor-mind/0.1.0/index.html",
+  entryUrl: "http://10.99.0.5:82/packages/mistyberry-mind/0.1.0/index.html",
   protocolVersion: 1,
-  permissions: ["pkg.harbor-mind/use"],
-  hpkgBackend: true,
+  permissions: ["pkg.mistyberry-mind/use"],
+  mbpkgBackend: true,
   defaultSize: { width: 1340, height: 840 },
   minSize: { width: 760, height: 520 },
 };
 
 describe("MistyBerry Mind Scheme C Shell Spatial Companion & Media Policy", () => {
-  it("grants microphone, autoplay and speech recognition exclusively to authorized installed harbor-mind origin", () => {
-    const granted = ["pkg.harbor-mind/use"];
+  it("grants microphone, autoplay and speech recognition exclusively to authorized installed mistyberry-mind origin", () => {
+    const granted = ["pkg.mistyberry-mind/use"];
     const deniedPolicy = "microphone 'none'; autoplay 'none'; on-device-speech-recognition 'none'";
 
-    expect(harborMindMediaPolicy(mindManifest, mindManifest, granted)).toBe(
+    expect(mistyberryMindMediaPolicy(mindManifest, mindManifest, granted)).toBe(
       "microphone 'src'; autoplay 'src'; on-device-speech-recognition 'src'",
     );
-    expect(harborMindMediaPolicy(mindManifest, mindManifest, [])).toBe(deniedPolicy);
-    expect(harborMindMediaPolicy(mindManifest, undefined, granted)).toBe(deniedPolicy);
+    expect(mistyberryMindMediaPolicy(mindManifest, mindManifest, [])).toBe(deniedPolicy);
+    expect(mistyberryMindMediaPolicy(mindManifest, undefined, granted)).toBe(deniedPolicy);
     expect(
-      harborMindMediaPolicy(
+      mistyberryMindMediaPolicy(
         mindManifest,
         { ...mindManifest, entryUrl: "https://evil.example/index.html" },
         granted,
       ),
     ).toBe(deniedPolicy);
     expect(
-      harborMindMediaPolicy(mindManifest, { ...mindManifest, hpkgBackend: false }, granted),
+      mistyberryMindMediaPolicy(mindManifest, { ...mindManifest, mbpkgBackend: false }, granted),
     ).toBe(deniedPolicy);
     expect(
-      harborMindMediaPolicy({ ...mindManifest, id: "harbor-board" }, mindManifest, granted),
+      mistyberryMindMediaPolicy({ ...mindManifest, id: "mistyberry-board" }, mindManifest, granted),
     ).toBeUndefined();
   });
 

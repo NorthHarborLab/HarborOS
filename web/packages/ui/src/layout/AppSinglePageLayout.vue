@@ -24,7 +24,7 @@ const innerStyle = computed(() => {
 </script>
 
 <template>
-  <div class="harbor-single-page-layout">
+  <div class="mistyberry-single-page-layout">
     <AppContextBar v-if="hasToolbar">
       <template v-if="$slots.left || $slots.toolbar" #left>
         <slot name="left">
@@ -40,15 +40,15 @@ const innerStyle = computed(() => {
     </AppContextBar>
 
     <div
-      class="harbor-single-page-layout__body"
+      class="mistyberry-single-page-layout__body"
       :class="{ 'is-padded': padded, 'is-scrollable': scrollable }"
     >
-      <div class="harbor-single-page-layout__inner" :style="innerStyle">
+      <div class="mistyberry-single-page-layout__inner" :style="innerStyle">
         <slot />
       </div>
     </div>
 
-    <footer v-if="$slots.footer" class="harbor-single-page-layout__footer">
+    <footer v-if="$slots.footer" class="mistyberry-single-page-layout__footer">
       <slot name="footer" />
     </footer>
 
@@ -57,7 +57,7 @@ const innerStyle = computed(() => {
 </template>
 
 <style scoped>
-.harbor-single-page-layout {
+.mistyberry-single-page-layout {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -69,7 +69,7 @@ const innerStyle = computed(() => {
   color: var(--text);
 }
 
-.harbor-single-page-layout__body {
+.mistyberry-single-page-layout__body {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -78,15 +78,15 @@ const innerStyle = computed(() => {
   overflow: hidden;
 }
 
-.harbor-single-page-layout__body.is-scrollable {
+.mistyberry-single-page-layout__body.is-scrollable {
   overflow: auto;
 }
 
-.harbor-single-page-layout__body.is-padded {
+.mistyberry-single-page-layout__body.is-padded {
   padding: 16px;
 }
 
-.harbor-single-page-layout__inner {
+.mistyberry-single-page-layout__inner {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -94,7 +94,7 @@ const innerStyle = computed(() => {
   min-height: 0;
 }
 
-.harbor-single-page-layout__footer {
+.mistyberry-single-page-layout__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;

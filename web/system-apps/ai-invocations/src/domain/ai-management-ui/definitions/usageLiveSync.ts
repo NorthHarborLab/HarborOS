@@ -1,7 +1,7 @@
 import type { DesktopAiCliQuotasResponse, DesktopAiUsageOverview } from "@mistyberry/desktop-sdk";
 import { plainDto } from "./plainDto";
 
-const CHANNEL_NAME = "harbor:ai-invocations:live-sync:v1";
+const CHANNEL_NAME = "mistyberry:ai-invocations:live-sync:v1";
 
 export type UsageLiveSyncMessage =
   | {

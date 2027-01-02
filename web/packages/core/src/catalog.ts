@@ -194,7 +194,7 @@ export function parseConfig(value: unknown, base: string): DesktopConfig {
       environment:
         typeof value.environment === "string" && value.environment
           ? value.environment
-          : "harbor-os",
+          : "mistyberry-os",
       catalogUrl: new URL(
         typeof value.catalogUrl === "string" && value.catalogUrl
           ? value.catalogUrl
@@ -242,9 +242,9 @@ export function parseCatalog(
       (entry.fileHandlers !== undefined && !fileHandlers(entry.fileHandlers)) ||
       (entry.intents !== undefined && !intents(entry.intents)) ||
       (entry.commands !== undefined && !commands(entry.commands)) ||
-      (entry.hpkgBackend !== undefined &&
-        entry.hpkgBackend !== null &&
-        typeof entry.hpkgBackend !== "boolean") ||
+      (entry.mbpkgBackend !== undefined &&
+        entry.mbpkgBackend !== null &&
+        typeof entry.mbpkgBackend !== "boolean") ||
       typeof entry.id !== "string" ||
       !/^[a-z][a-z0-9-]{0,63}$/.test(entry.id) ||
       ids.has(entry.id) ||
@@ -379,7 +379,7 @@ export function parseCatalog(
     if (entry.identityAdministration !== undefined) {
       const readPermission = "identity.security/read";
       const optionalCombinedSecurity =
-        entry.id === "harbor-info" &&
+        entry.id === "mistyberry-info" &&
         entry.systemStatus === true &&
         entry.identityAdministration === "security" &&
         entry.optionalPermissions?.includes(readPermission);
@@ -470,7 +470,7 @@ export function parseCatalog(
     const navIcon = nav?.icon;
     const keepIconUrl =
       iconUrl !== undefined &&
-      (!navIcon || navIcon === entry.icon || navIcon === `harbor:${entry.id}`);
+      (!navIcon || navIcon === entry.icon || navIcon === `mistyberry:${entry.id}`);
     ids.add(entry.id);
     return {
       id: entry.id,
@@ -508,7 +508,7 @@ export function parseCatalog(
       ...(entry.commands === undefined
         ? {}
         : { commands: entry.commands as AppManifest["commands"] }),
-      ...(typeof entry.hpkgBackend === "boolean" ? { hpkgBackend: entry.hpkgBackend } : {}),
+      ...(typeof entry.mbpkgBackend === "boolean" ? { mbpkgBackend: entry.mbpkgBackend } : {}),
       hostMonitor: entry.hostMonitor as boolean | undefined,
       hostPorts: entry.hostPorts as boolean | undefined,
       hostGateway: entry.hostGateway as boolean | undefined,

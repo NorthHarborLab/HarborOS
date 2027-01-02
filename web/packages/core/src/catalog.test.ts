@@ -91,12 +91,12 @@ it("allows optional security read only for the combined MistyBerry Info status e
     allowedAppOrigins: ["https://modules.example"],
   };
   const entry = {
-    id: "harbor-info",
+    id: "mistyberry-info",
     name: "MistyBerry Info",
     description: "服务状态与安全策略",
-    icon: "harbor:harbor-info",
+    icon: "mistyberry:mistyberry-info",
     version: "1.0.0",
-    entryUrl: "https://modules.example/harbor-info/",
+    entryUrl: "https://modules.example/mistyberry-info/",
     protocolVersion: 1,
     defaultSize: { width: 1060, height: 680 },
     minSize: { width: 720, height: 500 },
@@ -271,7 +271,7 @@ it("allows host-terminal to declare hostSftp with optional host.sftp/read permis
     id: "host-terminal",
     name: "MistyBerry Terminal",
     description: "终端与底部 SFTP",
-    icon: "harbor:host-terminal",
+    icon: "mistyberry:host-terminal",
     version: "1.2.0",
     entryUrl: "https://modules.example/host-terminal/",
     protocolVersion: 1,
@@ -421,7 +421,7 @@ it("enforces required read permissions for hostPackages, hostFirewall, hostTermi
 
 it("accepts null optional fields emitted by backend catalog JSON", () => {
   const config = {
-    environment: "harbor-os",
+    environment: "mistyberry-os",
     catalogUrl: "http://192.168.1.232:81/api/desktop/catalog",
     allowedAppOrigins: ["http://192.168.1.232:82"],
   };
@@ -432,7 +432,7 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
           id: "ai-playground",
           name: "AI 测试",
           description: "在线演练模型",
-          icon: "harbor:ai-playground",
+          icon: "mistyberry:ai-playground",
           version: "1.0.45",
           entryUrl: "http://192.168.1.232:82/system-packages/ai-playground/1.0.45/index.html",
           protocolVersion: 1,
@@ -445,7 +445,7 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
           selfService: null,
           personalProfile: null,
           aiManagement: "playground",
-          hpkgBackend: null,
+          mbpkgBackend: null,
           navigation: {
             visible: true,
             menuKey: null,
@@ -504,5 +504,5 @@ it("accepts null optional fields emitted by backend catalog JSON", () => {
     commands: [{ id: "open-new-tab", title: "新建调试标签", keywords: ["new", "tab"] }],
   });
   expect(parsed?.permissionMode).toBeUndefined();
-  expect(parsed?.hpkgBackend).toBeUndefined();
+  expect(parsed?.mbpkgBackend).toBeUndefined();
 });

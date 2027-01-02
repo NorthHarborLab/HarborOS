@@ -15,7 +15,7 @@ public sealed class HostDiskSmartAndFavoritesTests : IDisposable
     /// <summary>
     /// 隔离测试临时目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-smart-tests-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-smart-tests-").FullName;
 
     /// <summary>
     /// 清理临时目录

@@ -234,7 +234,7 @@ export function classifyProtocolMeta(protocol: DesktopHostPortProtocol): {
 }
 
 export function describePreviewDisabledReason(
-  row: Pick<DesktopHostPortItem, "protocol" | "isHarborPort" | "canPreviewPort">,
+  row: Pick<DesktopHostPortItem, "protocol" | "isMistyBerryPort" | "canPreviewPort">,
   canPreviewPermission: boolean,
 ): string {
   if (row.canPreviewPort) {
@@ -243,7 +243,7 @@ export function describePreviewDisabledReason(
   if (!canPreviewPermission) {
     return "当前账号缺少本地端口预览权限 (host.ports/preview)";
   }
-  if (row.isHarborPort) {
+  if (row.isMistyBerryPort) {
     return "MistyBerry 自身核心服务端口受隔离保护，禁止通过 :8082 预览代理";
   }
   if (row.protocol !== "tcp") {
@@ -253,7 +253,7 @@ export function describePreviewDisabledReason(
 }
 
 export function describeTerminateDisabledReason(
-  row: Pick<DesktopHostPortItem, "pid" | "isProtected" | "isHarborPort" | "canTerminate">,
+  row: Pick<DesktopHostPortItem, "pid" | "isProtected" | "isMistyBerryPort" | "canTerminate">,
   canManagePermission: boolean,
 ): string {
   if (row.canTerminate) {
@@ -262,14 +262,14 @@ export function describeTerminateDisabledReason(
   if (!canManagePermission) {
     return "当前账号缺少终止端口进程权限 (host.ports/manage)";
   }
-  if (row.isHarborPort) {
+  if (row.isMistyBerryPort) {
     return "承载 MistyBerry 自身核心服务的进程受防自杀保护，禁止终止";
   }
   if (row.isProtected) {
     return "核心系统守护进程受保护黑名单限制，禁止终止";
   }
   if (row.pid === null) {
-    return "未识别到归属进程 PID（需连接 harbor-host-agent 获取跨用户进程归属）";
+    return "未识别到归属进程 PID（需连接 mistyberry-host-agent 获取跨用户进程归属）";
   }
   return "当前端口归属进程不可终止";
 }

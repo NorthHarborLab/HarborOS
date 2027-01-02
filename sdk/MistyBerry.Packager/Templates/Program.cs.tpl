@@ -38,17 +38,17 @@ internal static class Program
     /// <returns>异步宿主运行任务</returns>
     public static async Task Main(string[] args)
     {
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(SampleJsonContext.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(SampleJsonContext.Default);
 
         var app = builder.Build();
-        app.UseHarborGateway();
+        app.UseMistyBerryGateway();
 
         app.MapGet("/status", (RequestDelegate)(async context =>
         {
-            var caller = context.GetHarborCaller();
-            var sdk = context.RequestServices.GetRequiredService<IHarborKernelSdkClient>();
-            var runtime = context.RequestServices.GetRequiredService<HarborAppRuntime>();
+            var caller = context.GetMistyBerryCaller();
+            var sdk = context.RequestServices.GetRequiredService<IMistyBerryKernelSdkClient>();
+            var runtime = context.RequestServices.GetRequiredService<MistyBerryAppRuntime>();
             var sdkContext = await sdk.GetContextAsync(context.RequestAborted);
             var status = new SampleStatusDto(
                 sdkContext.AppId,

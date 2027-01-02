@@ -50,7 +50,7 @@ internal sealed partial class CoreApi
     /// <param name="item">选定的归档版本</param>
     /// <returns>调用方应在文件关闭后释放的预留</returns>
     private async Task<DownloadReservation> ReserveDownload(
-        DownloadTarget target, PackageSourceDto source, HarborRepositoryPackageItemDto item)
+        DownloadTarget target, PackageSourceDto source, MistyBerryRepositoryPackageItemDto item)
     {
         while (true)
         {
@@ -85,7 +85,7 @@ internal sealed partial class CoreApi
     /// <param name="source">本机配置</param>
     /// <param name="item">已选择的版本与摘要</param>
     /// <returns>由内核分配的私有路径</returns>
-    private static string DownloadPath(DownloadTarget target, PackageSourceDto source, HarborRepositoryPackageItemDto item)
+    private static string DownloadPath(DownloadTarget target, PackageSourceDto source, MistyBerryRepositoryPackageItemDto item)
     {
         var root = Directory.CreateDirectory(target.Root);
         var identity = $"{target.Account}\n{source.Id}\n{target.App}";
@@ -202,7 +202,7 @@ internal sealed partial class CoreApi
     /// <param name="single">是否只处理一次请求</param>
     /// <returns>进度以及安装时使用的归档, 摘要不符时进度为空</returns>
     private async Task<(SourceDownloadDto? Progress, byte[]? Bytes)> DownloadArchive(
-        PackageSourceDto source, HarborRepositoryPackageItemDto item, bool single)
+        PackageSourceDto source, MistyBerryRepositoryPackageItemDto item, bool single)
     {
         var url = SourceUri(source, item.DownloadUrl ?? Uri.EscapeDataString(item.FileName));
         var root = Path.GetFullPath(Path.Combine(options.DataDirectory, "package-downloads"));

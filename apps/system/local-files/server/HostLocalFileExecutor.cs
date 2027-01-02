@@ -568,7 +568,7 @@ internal sealed partial class HostLocalFileExecutor
                 throw new FileFault(409, "file_changed", "文件内容已变更");
             }
         }
-        var temp = Path.Combine(directory.Reference, ".harbor-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(directory.Reference, ".mistyberry-" + Guid.NewGuid().ToString("N"));
         using var output = Create(temp, previous ?? directory);
         try
         {
@@ -878,7 +878,7 @@ internal sealed partial class HostLocalFileExecutor
                 }
                 else
                 {
-                    var temp = Child(directory, ".harbor-" + Guid.NewGuid().ToString("N"));
+                    var temp = Child(directory, ".mistyberry-" + Guid.NewGuid().ToString("N"));
                     CopyEntry(path, temp, ct);
                     MoveEntry(temp, target, true);
                 }

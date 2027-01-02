@@ -4,7 +4,7 @@
   "menuId": "host.gateway",
   "name": "MistyBerry Gateway",
   "description": "统一管理内置 .NET、Caddy 与 Nginx 三引擎反向代理、ACME 自动证书续期及高级路由安全策略",
-  "icon": "harbor:host-gateway",
+  "icon": "mistyberry:host-gateway",
   "version": "1.1.6",
   "entry": "index.html",
   "protocolVersion": 1,

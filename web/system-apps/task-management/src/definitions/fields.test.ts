@@ -8,7 +8,7 @@ function makeTask(overrides: Partial<ScheduledTaskRecord> = {}): ScheduledTaskRe
   return {
     id: "1001",
     name: "示例任务",
-    targetService: "harbor-host",
+    targetService: "mistyberry-host",
     executorKey: "noop",
     scheduleKind: "interval",
     intervalSeconds: 60,
@@ -68,7 +68,7 @@ it("formats source, owning app labels, and once schedule descriptions", () => {
   );
   expect(ownerAppLabel(makeTask({ ownerAppId: "host-gateway" }))).toBe("MistyBerry Gateway");
   expect(ownerAppLabel(makeTask({ ownerAppId: "builtin-memos" }))).toBe("桌面备忘录");
-  expect(ownerAppLabel(makeTask({ ownerService: "harbor-custom" }))).toBe("harbor-custom");
+  expect(ownerAppLabel(makeTask({ ownerService: "mistyberry-custom" }))).toBe("mistyberry-custom");
   expect(ownerAppLabel(makeTask())).toBe("手动任务");
   expect(schedule(makeTask({ scheduleKind: "once", runAt: "2027-01-01T00:00:00Z" }))).toContain(
     "单次 · ",

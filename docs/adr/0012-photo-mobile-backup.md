@@ -1,6 +1,6 @@
 # 0012 手机照片单向原件备份与隔离审核
 
-状态为采纳。关联[相册媒体授权](0007-photo-library.md)、[整理与受控导入](0008-photo-workflows.md)和[手机操作手册](../../apps/harbor-photos/mobile/README.md)。
+状态为采纳。关联[相册媒体授权](0007-photo-library.md)、[整理与受控导入](0008-photo-workflows.md)和[手机操作手册](../../apps/mistyberry-photos/mobile/README.md)。
 
 ## 背景和约束
 

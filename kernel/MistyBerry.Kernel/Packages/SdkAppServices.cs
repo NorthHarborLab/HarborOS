@@ -27,7 +27,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="appId">提供服务的软件标识</param>
     /// <param name="service">服务清单定义</param>
     /// <returns>能力名称</returns>
-    internal static string ResolveServiceCapability(string appId, HarborAppServiceDefinition service) =>
+    internal static string ResolveServiceCapability(string appId, MistyBerryAppServiceDefinition service) =>
         string.IsNullOrWhiteSpace(service.RequiredCapability)
             ? $"service.{appId}.{service.Id}"
             : service.RequiredCapability.Trim();
@@ -90,7 +90,7 @@ public sealed partial class KernelSdkSocketHost
     private async Task<Dictionary<string, string>> LibraryScopeAsync(HttpContext ctx, string app)
     {
         if (app != "local-files" || supervisor.DevSessions.ContainsKey(app) ||
-            ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+            ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
             supervisor.ResolveCaller(app, ctx.Request.Headers) is not { AccountId: > 0 } user)
         {
             return [];
@@ -120,7 +120,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 请求上下文</param>
     /// <param name="identity">调用软件身份</param>
     /// <returns>服务发现列表响应</returns>
-    private async Task<IResult> ListAppServicesAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListAppServicesAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var scope = await LibraryScopeAsync(ctx, identity.AppId);
         var ct = ctx.RequestAborted;
@@ -135,7 +135,7 @@ public sealed partial class KernelSdkSocketHost
             r => (AppId: r.GetString(0), HasBackend: r.GetBoolean(1), ManifestJson: r.GetString(2)),
             cancellationToken: ct).ConfigureAwait(false);
 
-        var items = new List<HarborSdkAppServiceInfo>();
+        var items = new List<MistyBerrySdkAppServiceInfo>();
         var devIds = supervisor.DevSessions.Keys.ToHashSet(StringComparer.Ordinal);
         foreach (var row in rows)
         {
@@ -154,8 +154,8 @@ public sealed partial class KernelSdkSocketHost
 
         items.RemoveAll(item => item.RequiredCapability == LibraryCapability && !scope.ContainsKey(item.AppId));
         return Results.Json(
-            new HarborSdkAppServiceListResponse(items.ToArray()),
-            Sdk.HarborSdkAppServiceListResponse);
+            new MistyBerrySdkAppServiceListResponse(items.ToArray()),
+            Sdk.MistyBerrySdkAppServiceListResponse);
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 请求上下文</param>
     /// <param name="identity">调用软件身份</param>
     /// <returns>代理完成结果</returns>
-    private async Task<IResult> ProxyAppServiceAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ProxyAppServiceAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var targetAppId = (ctx.Request.RouteValues["targetAppId"] as string ?? string.Empty).Trim();
@@ -176,7 +176,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 400, "invalid_request");
         }
 
-        HarborPackageManifest? targetManifest = null;
+        MistyBerryPackageManifest? targetManifest = null;
         var hasBackend = false;
         if (supervisor.DevSessions.TryGetValue(targetAppId, out var dev))
         {
@@ -202,7 +202,7 @@ public sealed partial class KernelSdkSocketHost
             hasBackend = row.HasBackend;
             try
             {
-                targetManifest = JsonSerializer.Deserialize(row.ManifestJson, Sdk.HarborPackageManifest);
+                targetManifest = JsonSerializer.Deserialize(row.ManifestJson, Sdk.MistyBerryPackageManifest);
             }
             catch (JsonException)
             {
@@ -238,7 +238,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "capability_denied");
         }
 
-        var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var upstreamCaller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         if (targetAppId == "local-files" && serviceId == "discovery")
         {
             if (ctx.Features.Get<SourceScope>() is null || upstreamCaller is null ||
@@ -251,7 +251,7 @@ public sealed partial class KernelSdkSocketHost
         if (serviceId == "media-search")
         {
             if (ctx.Features.Get<MediaRequest>() is not { } binding || upstreamCaller?.AccountId != binding.Account ||
-                requiredCapability != "service.harbor-photos.media-search" || targetAppId != "harbor-photos" ||
+                requiredCapability != "service.mistyberry-photos.media-search" || targetAppId != "mistyberry-photos" ||
                 subPath != binding.Route || subPath is not ("search" or "query") || !HttpMethods.IsPost(ctx.Request.Method) ||
                 ctx.Request.QueryString.HasValue || ctx.WebSockets.IsWebSocketRequest)
             {
@@ -259,12 +259,12 @@ public sealed partial class KernelSdkSocketHost
             }
             upstreamCaller = upstreamCaller with { SudoActive = false, IsAdmin = false };
         }
-        if (targetAppId == "harbor-agent" && serviceId == "tasks")
+        if (targetAppId == "mistyberry-agent" && serviceId == "tasks")
         {
             var dispatchCaller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
             if (ctx.Features.Get<AgentTaskDispatchBinding>() is not { } binding ||
                 dispatchCaller?.AccountId != binding.Account ||
-                requiredCapability != "service.harbor-agent.tasks" ||
+                requiredCapability != "service.mistyberry-agent.tasks" ||
                 !string.Equals(ctx.Request.Method, binding.Method, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(subPath, binding.SubPath, StringComparison.Ordinal) ||
                 ctx.Request.QueryString.HasValue ||
@@ -275,13 +275,13 @@ public sealed partial class KernelSdkSocketHost
 
             upstreamCaller = dispatchCaller with { SudoActive = false, IsAdmin = false };
         }
-        if ((targetAppId == "harbor-board" && serviceId == "board-mcp") ||
-            requiredCapability == "service.harbor-board.board-mcp")
+        if ((targetAppId == "mistyberry-board" && serviceId == "board-mcp") ||
+            requiredCapability == "service.mistyberry-board.board-mcp")
         {
             var dispatchCaller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
-            if (targetAppId != "harbor-board" ||
+            if (targetAppId != "mistyberry-board" ||
                 serviceId != "board-mcp" ||
-                requiredCapability != "service.harbor-board.board-mcp" ||
+                requiredCapability != "service.mistyberry-board.board-mcp" ||
                 ctx.Features.Get<BoardMcpDispatchBinding>() is not { } binding ||
                 dispatchCaller?.AccountId != binding.Account ||
                 !string.Equals(ctx.Request.Method, binding.Method, StringComparison.OrdinalIgnoreCase) ||
@@ -317,7 +317,7 @@ public sealed partial class KernelSdkSocketHost
         }
         var caller = upstreamCaller is not null
             ? upstreamCaller with { TraceId = ctx.TraceIdentifier }
-            : new HarborCallerIdentity(0, $"app:{identity.AppId}", null, false, false, ctx.TraceIdentifier);
+            : new MistyBerryCallerIdentity(0, $"app:{identity.AppId}", null, false, false, ctx.TraceIdentifier);
 
         try
         {
@@ -344,16 +344,16 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="manifestJson">清单 JSON 文本</param>
     /// <param name="locale">目标语言标识</param>
     private static void AppendServicesFromManifestJson(
-        List<HarborSdkAppServiceInfo> target,
+        List<MistyBerrySdkAppServiceInfo> target,
         string appId,
         bool hasBackend,
         string manifestJson,
         string locale)
     {
-        HarborPackageManifest? manifest;
+        MistyBerryPackageManifest? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize(manifestJson, Sdk.HarborPackageManifest);
+            manifest = JsonSerializer.Deserialize(manifestJson, Sdk.MistyBerryPackageManifest);
         }
         catch (JsonException)
         {
@@ -375,10 +375,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="manifest">软件清单</param>
     /// <param name="locale">目标语言标识</param>
     private static void AppendServicesFromManifest(
-        List<HarborSdkAppServiceInfo> target,
+        List<MistyBerrySdkAppServiceInfo> target,
         string appId,
         bool hasBackend,
-        HarborPackageManifest manifest,
+        MistyBerryPackageManifest manifest,
         string locale)
     {
         if (manifest.Services is not { Count: > 0 })
@@ -396,7 +396,7 @@ public sealed partial class KernelSdkSocketHost
             var localized = service.Locales?.GetValueOrDefault(locale);
             var name = localized?.Name ?? (string.IsNullOrWhiteSpace(service.Name) ? service.Id : service.Name);
             var description = localized?.Description ?? service.Description;
-            target.Add(new HarborSdkAppServiceInfo(
+            target.Add(new MistyBerrySdkAppServiceInfo(
                 appId,
                 service.Id,
                 name,

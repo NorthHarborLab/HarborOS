@@ -20,9 +20,9 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>异步验证任务</returns>
     private async Task VerifySemanticAndWritebackAsync(SqliteDatabase photos, string folder, string source, string name, byte[] fixture)
     {
-        const string api = "apps/harbor-photos/";
-        var model = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_CLIP");
-        var download = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_CLIP_DOWNLOAD") == "1";
+        const string api = "apps/mistyberry-photos/";
+        var model = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_CLIP");
+        var download = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_CLIP_DOWNLOAD") == "1";
         if (download || !string.IsNullOrEmpty(model))
         {
             const string route = api + "semantic";
@@ -130,7 +130,7 @@ public sealed partial class M3PackageRuntimeTests
             Assert.Equal(0, await photos.QueryScalarInt64Async("SELECT count(*) FROM semantic_images"));
             using var denied = await SendRawAsync(route, """{"action":"search","query":"测试"}""", 403);
         }
-        if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_WRITEBACK") == "1")
+        if (Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_WRITEBACK") == "1")
         {
             var path = Path.Combine(folder, "writeback.jpg");
             await File.WriteAllBytesAsync(path, fixture);
@@ -141,7 +141,7 @@ public sealed partial class M3PackageRuntimeTests
             {
                 await Task.Delay(500, stop.Token);
             }
-            var grant = await SendJsonAsync("system/file-grants", $$"""{"appId":"harbor-photos","path":"{{path}}","isDirectory":false,"writable":true}""");
+            var grant = await SendJsonAsync("system/file-grants", $$"""{"appId":"mistyberry-photos","path":"{{path}}","isDirectory":false,"writable":true}""");
             var token = grant.GetProperty("grantToken").GetString();
             using var changes = await SendRawAsync(api + "details",
                 $$"""{"items":[{"source":"{{source}}","key":"{{key}}"}],"rating":5,"caption":"海边"}""", 204);

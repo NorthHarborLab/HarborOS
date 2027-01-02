@@ -22,7 +22,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// <summary>
     /// 隔离测试数据根目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-m3-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-m3-").FullName;
 
     /// <summary>
     /// 测试微内核宿主实例
@@ -66,18 +66,15 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 本机发布者旧品牌默认名随启动迁移, 已自定义的名称保持不变
+    /// 本机发布者首次使用默认名, 重复注册时保留自定义名称
     /// </summary>
     /// <returns>版本化品牌迁移回归任务</returns>
     [Fact]
-    public async Task BuiltinPublisherLegacyBrandMigratesWithoutOverwritingCustomName()
+    public async Task BuiltinPublisherUsesDefaultAndPreservesCustomName()
     {
         await StartKernelAsync();
         var publisher = _app!.Services.GetRequiredService<LocalPublisherKeyStore>();
         var db = _app.Services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
-        await db.ExecuteWriteAsync("UPDATE trusted_publishers SET name = 'HarborOS Local Publisher' WHERE key_id = $id",
-            p => p.AddWithValue("$id", publisher.KeyId));
-        await publisher.EnsureSeededAsync(db);
         var displayName = await db.QuerySingleOrDefaultAsync("SELECT name FROM trusted_publishers WHERE key_id = $id",
             r => r.GetString(0), p => p.AddWithValue("$id", publisher.KeyId));
         Assert.Equal(LocalPublisherKeyStore.BuiltinPublisherName, displayName);
@@ -227,7 +224,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
         {
             await SendRawAsync(path, policy.Replace("global", scope, StringComparison.Ordinal), 400, "PUT");
         }
-        foreach (var scope in new[] { "global", "app:harbor-mind", "account:123", "task:writer:export-1" })
+        foreach (var scope in new[] { "global", "app:mistyberry-mind", "account:123", "task:writer:export-1" })
         {
             await SendRawAsync(path, policy.Replace("global", scope, StringComparison.Ordinal), 204, "PUT");
         }
@@ -482,7 +479,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
               "name": "MistyBerry Terminal Test",
               "description": "Verifies host-terminal secret SDK listing and resolution",
               "version": "1.3.0",
-              "icon": "harbor:host-terminal",
+              "icon": "mistyberry:host-terminal",
               "webEntry": "index.html",
               "defaultSize": { "width": 800, "height": 600 },
               "minSize": { "width": 480, "height": 360 },
@@ -496,13 +493,13 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             #!/usr/bin/env python3
             import http.client, http.server, json, os, socket, socketserver, urllib.parse
 
-            APP_SOCK = os.environ["HARBOR_APP_SOCKET"]
-            SDK_SOCK = os.environ["HARBOR_KERNEL_SDK_SOCKET"]
-            TOKEN = os.environ["HARBOR_APP_INSTANCE_TOKEN"]
+            APP_SOCK = os.environ["MISTYBERRY_APP_SOCKET"]
+            SDK_SOCK = os.environ["MISTYBERRY_KERNEL_SDK_SOCKET"]
+            TOKEN = os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"]
 
             class UdsConn(http.client.HTTPConnection):
                 def __init__(self, path):
-                    super().__init__("harbor-kernel-sdk.local")
+                    super().__init__("mistyberry-kernel-sdk.local")
                     self._path = path
                 def connect(self):
                     self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -510,7 +507,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
 
             def call_sdk(path, trace):
                 conn = UdsConn(SDK_SOCK)
-                conn.request("GET", path, headers={"Authorization": f"Bearer {TOKEN}", "X-Harbor-Trace-Id": trace})
+                conn.request("GET", path, headers={"Authorization": f"Bearer {TOKEN}", "X-MistyBerry-Trace-Id": trace})
                 resp = conn.getresponse()
                 data = resp.read().decode("utf-8")
                 conn.close()
@@ -521,10 +518,10 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
                     pass
                 def do_GET(self):
                     if self.path == "/list":
-                        st, body = call_sdk("/sdk/v1/secrets", self.headers["X-Harbor-Trace-Id"])
+                        st, body = call_sdk("/sdk/v1/secrets", self.headers["X-MistyBerry-Trace-Id"])
                     elif self.path.startswith("/get?key="):
                         key = urllib.parse.unquote(self.path.split("key=", 1)[1])
-                        st, body = call_sdk("/sdk/v1/secrets/" + urllib.parse.quote(key, safe=""), self.headers["X-Harbor-Trace-Id"])
+                        st, body = call_sdk("/sdk/v1/secrets/" + urllib.parse.quote(key, safe=""), self.headers["X-MistyBerry-Trace-Id"])
                     else:
                         st, body = 404, {}
                     out = json.dumps(body).encode("utf-8")
@@ -613,9 +610,9 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             #!/usr/bin/env python3
             import http.client, json, os, socket, socketserver, http.server
 
-            APP_SOCK = os.environ["HARBOR_APP_SOCKET"]
-            SDK_SOCK = os.environ["HARBOR_KERNEL_SDK_SOCKET"]
-            TOKEN = os.environ["HARBOR_APP_INSTANCE_TOKEN"]
+            APP_SOCK = os.environ["MISTYBERRY_APP_SOCKET"]
+            SDK_SOCK = os.environ["MISTYBERRY_KERNEL_SDK_SOCKET"]
+            TOKEN = os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"]
 
             class UdsConn(http.client.HTTPConnection):
                 def __init__(self, sock_path):
@@ -642,7 +639,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
                 def log_message(self, fmt, *args):
                     pass
                 def do_GET(self):
-                    caller = self.headers.get("X-Harbor-Username", "")
+                    caller = self.headers.get("X-MistyBerry-Username", "")
                     if self.path.startswith("/echo"):
                         _, ctx = call_sdk("GET", "/sdk/v1/context")
                         st, _ = call_sdk("POST", "/sdk/v1/notifications/send", {
@@ -730,7 +727,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// <param name="candidateAdapters">仅用于隔离用例的候选渠道替身</param>
     /// <param name="upstream">仅信任本轮回环测试服务的客户端</param>
     /// <returns>异步启动任务</returns>
-    private async Task StartKernelAsync(IHarborHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null, IAiCandidateAdapter[]? candidateAdapters = null,
+    private async Task StartKernelAsync(IMistyBerryHostBridge? customHostBridge = null, bool restart = false, ITidalExecutionGate? tidalGate = null, IAiCandidateAdapter[]? candidateAdapters = null,
         HttpClient? upstream = null)
     {
         if (restart)
@@ -781,7 +778,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     /// <summary>
     /// 模拟宿主机特权守护进程以验证 .mbpkg 安装前 APT 版本比对与缺失包自动安装事务
     /// </summary>
-    private sealed class FakeAptHostBridge : IHarborHostBridge
+    private sealed class FakeAptHostBridge : IMistyBerryHostBridge
     {
         /// <summary>
         /// 模拟宿主机当前已安装包及版本表
@@ -909,7 +906,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     private async Task<HttpResponseMessage> SendRawAsync(string path, string? body = null, int status = 200, string? method = null)
     {
         var req = new HttpRequestMessage(new HttpMethod(method ?? (body is null ? "GET" : "POST")), path);
-        req.Headers.Add("X-Harbor-Shell", "1");
+        req.Headers.Add("X-MistyBerry-Shell", "1");
         if (body is not null)
         {
             req.Content = new StringContent(body, Encoding.UTF8, "application/json");

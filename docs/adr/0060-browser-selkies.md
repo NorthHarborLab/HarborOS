@@ -1,6 +1,6 @@
 # 0060 MistyBerry Browser 双运行引擎
 
-状态为采纳，补充 [0038](0038-harbor-browser-sandbox-and-mind-governance.md) 与 [0041](0041-browser-video.md)。
+状态为采纳，补充 [0038](0038-mistyberry-browser-sandbox-and-mind-governance.md) 与 [0041](0041-browser-video.md)。
 
 ## 背景和约束
 
@@ -16,4 +16,4 @@
 
 ## 影响与验证
 
-见[安装、验证与回退](../../apps/harbor-browser/README.md#selkies)。验证旧库默认值、账号隔离、两种引擎的 MCP、接管、断线、失败清理和真实桌面输入。回退时先关闭容器会话，再切回系统沙箱，最后撤销 Docker 能力。旧包忽略新增的偏好表。
+见[安装、验证与回退](../../apps/mistyberry-browser/README.md#selkies)。验证旧库默认值、账号隔离、两种引擎的 MCP、接管、断线、失败清理和真实桌面输入。回退时先关闭容器会话，再切回系统沙箱，最后撤销 Docker 能力。旧包忽略新增的偏好表。

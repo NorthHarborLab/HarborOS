@@ -21,34 +21,34 @@ internal sealed partial class CoreApi
     internal static void MapHostFirewall(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/firewall", invoke(api =>
-            api.WithAccess("harbor-fw", () => api.HostResult(() => api.FirewallState("host.firewall.status")))));
+            api.WithAccess("mistyberry-fw", () => api.HostResult(() => api.FirewallState("host.firewall.status")))));
         routes.MapPost("/system/host/firewall/rules", invoke(api =>
-            api.WithSudoAccess("harbor-fw", api.SaveFirewallRule, "firewall.rule.created")));
+            api.WithSudoAccess("mistyberry-fw", api.SaveFirewallRule, "firewall.rule.created")));
         routes.MapPut("/system/host/firewall/rules/{id}", invoke(api =>
-            api.WithSudoAccess("harbor-fw", api.SaveFirewallRule, "firewall.rule.updated")));
+            api.WithSudoAccess("mistyberry-fw", api.SaveFirewallRule, "firewall.rule.updated")));
         routes.MapDelete("/system/host/firewall/rules/{id}", invoke(api =>
-            api.WithSudoAccess("harbor-fw", api.DeleteFirewallRule, "firewall.rule.deleted")));
+            api.WithSudoAccess("mistyberry-fw", api.DeleteFirewallRule, "firewall.rule.deleted")));
         routes.MapPost("/system/host/firewall/apply", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.HostResult(() => api.FirewallState("host.firewall.apply")),
+            api.WithSudoAccess("mistyberry-fw", () => api.HostResult(() => api.FirewallState("host.firewall.apply")),
                 "firewall.apply")));
         routes.MapPost("/system/host/firewall/confirm", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.HostResult(() => api.FirewallState("host.firewall.confirm")),
+            api.WithSudoAccess("mistyberry-fw", () => api.HostResult(() => api.FirewallState("host.firewall.confirm")),
                 "firewall.confirm")));
         routes.MapPost("/system/host/firewall/rollback", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.HostResult(() => api.FirewallState("host.firewall.rollback")),
+            api.WithSudoAccess("mistyberry-fw", () => api.HostResult(() => api.FirewallState("host.firewall.rollback")),
                 "firewall.rollback")));
         routes.MapGet("/host/firewall/state", invoke(api =>
-            api.WithAccess("harbor-fw", () => api.LiveFirewallResult(api.GetLiveFirewallState))));
+            api.WithAccess("mistyberry-fw", () => api.LiveFirewallResult(api.GetLiveFirewallState))));
         routes.MapPost("/host/firewall/preview", invoke(api =>
-            api.WithAccess("harbor-fw", () => api.LiveFirewallResult(api.PreviewLiveFirewall))));
+            api.WithAccess("mistyberry-fw", () => api.LiveFirewallResult(api.PreviewLiveFirewall))));
         routes.MapPost("/host/firewall/apply", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.LiveFirewallResult(api.ApplyLiveFirewall),
+            api.WithSudoAccess("mistyberry-fw", () => api.LiveFirewallResult(api.ApplyLiveFirewall),
                 "host.firewall.apply")));
         routes.MapPost("/host/firewall/confirm", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.LiveFirewallResult(api.ConfirmLiveFirewall),
+            api.WithSudoAccess("mistyberry-fw", () => api.LiveFirewallResult(api.ConfirmLiveFirewall),
                 "host.firewall.confirm")));
         routes.MapPost("/host/firewall/rollback", invoke(api =>
-            api.WithSudoAccess("harbor-fw", () => api.LiveFirewallResult(api.RollbackLiveFirewall),
+            api.WithSudoAccess("mistyberry-fw", () => api.LiveFirewallResult(api.RollbackLiveFirewall),
                 "host.firewall.rollback")));
     }
 

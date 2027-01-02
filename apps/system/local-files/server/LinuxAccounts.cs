@@ -54,7 +54,7 @@ internal static class LinuxAccounts
     /// </summary>
     /// <param name="caller">网关注入的调用身份</param>
     /// <returns>规范主目录</returns>
-    internal static string Home(HarborCallerIdentity caller)
+    internal static string Home(MistyBerryCallerIdentity caller)
     {
         var users = Rows("/etc/passwd").Where(r => r.Length >= 7 && Path.IsPathFullyQualified(r[5])).ToArray();
         var row = users.FirstOrDefault(r => uint.TryParse(r[2], out var uid) && uid == caller.LinuxUid)
@@ -192,7 +192,7 @@ internal sealed partial class HostLocalFileExecutor
         {
             throw new FileFault(409, "file_exists", "目标已存在");
         }
-        var temp = Path.Combine(parent.Reference, ".harbor-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(parent.Reference, ".mistyberry-" + Guid.NewGuid().ToString("N"));
         await using var output = Create(temp, existing ?? parent);
         try
         {

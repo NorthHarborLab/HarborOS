@@ -4,7 +4,7 @@
   "menuId": "host.terminal",
   "name": "MistyBerry Terminal",
   "description": "分组管理 SSH 主机，使用多标签本机与远程终端，内置底部 SFTP 文件传输、主机指纹核验与本机会话提权",
-  "icon": "harbor:host-terminal",
+  "icon": "mistyberry:host-terminal",
   "version": "1.2.1",
   "entry": "index.html",
   "protocolVersion": 1,

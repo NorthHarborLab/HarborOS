@@ -47,7 +47,7 @@ for (const kind of ["person", "system"] as const) {
     state.records = [
       auditRecord(auditEventId, 1, {
         ...(kind === "system"
-          ? { actorId: undefined, actorName: undefined, sourceService: "harbor-packages" }
+          ? { actorId: undefined, actorName: undefined, sourceService: "mistyberry-packages" }
           : { sourceService: undefined }),
         reason: undefined,
       }),
@@ -533,7 +533,7 @@ for (const theme of ["light", "dark"] as const) {
       .poll(() => state.listRequests.at(-1))
       .toMatchObject({
         kind: "person",
-        sourceService: "harbor-identity",
+        sourceService: "mistyberry-identity",
         from: "2026-09-29T16:00:00.000Z",
         to: "2026-10-06T16:00:00.000Z",
         offset: 0,
@@ -576,7 +576,7 @@ test("system-only charts honor custom Beijing dates, presets and filter clearing
   await calendar.getByLabel("结束时间").fill("00:00");
   await calendar.getByRole("button", { name: "确定", exact: true }).click();
   await expect(calendar).toHaveCount(0);
-  await dialog.getByLabel("来源服务", { exact: true }).fill("harbor-identity");
+  await dialog.getByLabel("来源服务", { exact: true }).fill("mistyberry-identity");
   await dialog.getByRole("button", { name: "查询", exact: true }).click();
   await expect(frame.getByTestId("audit-stats-window-30")).toHaveAttribute("aria-pressed", "false");
   await expect(frame.getByTestId("audit-chart-trend")).toContainText("暂无可见数据");
@@ -588,7 +588,7 @@ test("system-only charts honor custom Beijing dates, presets and filter clearing
   await frame.getByTestId("audit-stats-window-90").click();
   await expect
     .poll(() => state.statsRequests.at(-1))
-    .toEqual({ kind: "system", windowDays: 90, sourceService: "harbor-identity" });
+    .toEqual({ kind: "system", windowDays: 90, sourceService: "mistyberry-identity" });
   await frame.getByRole("button", { name: "清空筛选", exact: true }).click();
   await expect.poll(() => state.statsRequests.at(-1)).toEqual({ kind: "system", windowDays: 90 });
   await expect(frame.getByTestId("audit-kpi-total")).toContainText("1");

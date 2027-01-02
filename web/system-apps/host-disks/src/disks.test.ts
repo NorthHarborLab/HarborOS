@@ -61,8 +61,8 @@ describe("容量与路径", () => {
     ]);
   });
   it("只接受受控单级路径", () => {
-    expect(validMount("/mnt/harbor/media_1-2")).toBe(true);
-    expect(validMount("/mnt/harbor/" + "a".repeat(48))).toBe(true);
+    expect(validMount("/mnt/mistyberry/media_1-2")).toBe(true);
+    expect(validMount("/mnt/mistyberry/" + "a".repeat(48))).toBe(true);
     for (const slug of [
       "a",
       "../root",
@@ -75,7 +75,7 @@ describe("容量与路径", () => {
       "a b",
       "ab\n",
     ])
-      expect(validMount("/mnt/harbor/" + slug)).toBe(false);
+      expect(validMount("/mnt/mistyberry/" + slug)).toBe(false);
     expect(validMount("/mnt/other/data")).toBe(false);
   });
 });

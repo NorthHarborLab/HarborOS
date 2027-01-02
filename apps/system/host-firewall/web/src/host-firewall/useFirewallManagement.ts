@@ -1,7 +1,7 @@
 import { operationMessage } from "../operationMessages";
 import {
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type DesktopHostFirewallPolicy,
   type DesktopHostFirewallPreviewResult,
   type DesktopHostFirewallState,
@@ -59,7 +59,7 @@ import type {
 } from "./definitions/types";
 
 export function useFirewallManagement() {
-  const { client, feedback, readyPromise } = useHarborDesktop({
+  const { client, feedback, readyPromise } = useMistyBerryDesktop({
     onWindowOpened: (params) => handleIncomingWindowParams(params),
   });
   const appLoading = useAppLoading({ delayMs: 100 });

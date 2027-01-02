@@ -2,7 +2,7 @@
 # 由 offline-install.sh 在独立的网络、进程和临时文件系统中执行
 set -euo pipefail
 test "$PWD" = /tmp
-test "$HARBOR_OFFLINE_STAGE" = /factory
+test "$MISTYBERRY_OFFLINE_STAGE" = /factory
 test "$(ip -o link | wc -l)" = 1
 umask 077
 mkdir -p native/system packages
@@ -12,16 +12,16 @@ while read -r id version dependencies; do
   /packager pack "/factory/$id" "packages/$id.mbpkg" "$publisher-private.pem" "$publisher-public.pem"
 done </records/dependencies.log
 sha256sum packages/*.mbpkg > /records/native-packages.sha256
-export Harbor__DataDirectory=/tmp/native Harbor__SystemPackagesDirectory=/tmp/packages
-export Harbor__WebRootDirectory=/kernel/wwwroot Harbor__BindAddress=127.0.0.1
-export Harbor__ShellPort=18081 Harbor__PackagePort=18082 Harbor__DevPreviewPort=18083
+export MistyBerry__DataDirectory=/tmp/native MistyBerry__SystemPackagesDirectory=/tmp/packages
+export MistyBerry__WebRootDirectory=/kernel/wwwroot MistyBerry__BindAddress=127.0.0.1
+export MistyBerry__ShellPort=18081 MistyBerry__PackagePort=18082 MistyBerry__DevPreviewPort=18083
 core=/tmp/native/system/os_core.db
 origin=http://127.0.0.1:18081
 kernel_request() {
   local route=$1
   shift
   curl --fail-with-body -sS -c /tmp/session -b /tmp/session -H "Origin: $origin" \
-    -H "X-Harbor-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@"
+    -H "X-MistyBerry-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@"
 }
 install_probe() {
   local version=$1 allow_downgrade=${2:-false}
@@ -53,7 +53,7 @@ if [[ -d /probe ]]; then
 fi
 for boot in 1 2; do
   log="/records/native-$boot.log"
-  /kernel/harbor-kernel >"$log" 2>&1 &
+  /kernel/mistyberry-kernel >"$log" 2>&1 &
   pid=$!
   ready=false
   for attempt in {1..180}; do

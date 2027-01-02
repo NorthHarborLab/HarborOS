@@ -137,11 +137,11 @@ describe("application catalog boundary", () => {
   });
   it("retains optional package and menu metadata", () => {
     const [parsed] = parseCatalog(
-      { apps: [{ ...app, packageName: "com.harbor.test", menuId: "operations" }] },
+      { apps: [{ ...app, packageName: "com.mistyberry.test", menuId: "operations" }] },
       config,
       "http://localhost:5680",
     );
-    expect(parsed).toMatchObject({ packageName: "com.harbor.test", menuId: "operations" });
+    expect(parsed).toMatchObject({ packageName: "com.mistyberry.test", menuId: "operations" });
   });
 });
 

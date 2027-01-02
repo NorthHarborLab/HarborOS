@@ -14,7 +14,7 @@ namespace MistyBerry.Backup.Server;
 internal sealed class Plans(
     BackupStore store,
     Archives archives,
-    IHarborKernelSdkClient sdk,
+    IMistyBerryKernelSdkClient sdk,
     SemaphoreSlim gate,
     ILogger<Plans> logger) : BackgroundService
 {

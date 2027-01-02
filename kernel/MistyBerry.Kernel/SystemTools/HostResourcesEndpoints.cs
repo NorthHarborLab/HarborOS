@@ -19,17 +19,17 @@ internal sealed partial class CoreApi
     internal static void MapHostResources(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/monitor/snapshot", invoke(api =>
-            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorSnapshot))));
+            api.WithAccess("mistyberry-resources", () => api.HostResult(api.MonitorSnapshot))));
         routes.MapGet("/system/host/monitor/history", invoke(api =>
-            api.WithAccess("harbor-resources", () => Task.FromResult(api.MonitorHistory()))));
+            api.WithAccess("mistyberry-resources", () => Task.FromResult(api.MonitorHistory()))));
         routes.MapGet("/system/host/monitor/processes/{pid:int}", invoke(api =>
-            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorDetail))));
+            api.WithAccess("mistyberry-resources", () => api.HostResult(api.MonitorDetail))));
         routes.MapPost("/system/host/monitor/processes/{pid:int}/priority", invoke(api =>
-            api.WithAccess("harbor-resources", () => api.HostResult(api.MonitorPriority), "host.process.priority")));
+            api.WithAccess("mistyberry-resources", () => api.HostResult(api.MonitorPriority), "host.process.priority")));
         routes.MapGet("/system/host/resources", invoke(api =>
-            api.WithAccess("harbor-resources", () => api.GetHostResources())));
+            api.WithAccess("mistyberry-resources", () => api.GetHostResources())));
         routes.MapPost("/system/host/processes/{pid:int}/signal", invoke(api =>
-            api.WithSudoAccess("harbor-resources", async () => await api.SignalHostProcess(api.HostPid,
+            api.WithSudoAccess("mistyberry-resources", async () => await api.SignalHostProcess(api.HostPid,
                 await api.Read(KernelJsonContext.Default.ProcessSignalInput)), "host.process.signal")));
     }
 

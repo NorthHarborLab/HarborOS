@@ -198,7 +198,7 @@ watch(
       </article>
       <AuditScheduleCard
         title="自动保留清理调度"
-        task="harbor-audit.retention"
+        task="mistyberry-audit.retention"
         :readable="retentionVisible"
         :enabled="settings.autoCleanupEnabled"
         :kind="settings.cleanupScheduleKind"
@@ -210,7 +210,7 @@ watch(
       />
       <AuditScheduleCard
         title="日分区与投递归档维护"
-        task="harbor-audit.partitions"
+        task="mistyberry-audit.partitions"
         :readable="retentionVisible"
         :enabled="settings.partitionsEnabled"
         :kind="settings.partitionScheduleKind"

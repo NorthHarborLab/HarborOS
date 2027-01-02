@@ -1,4 +1,4 @@
--- HarborOS 系统密钥库 (os_secrets.db) 初始基线结构
+-- MistyBerry 系统密钥库 (os_secrets.db) 初始基线结构
 -- 承载 AES-256-GCM 加密凭据记录与允许借用该密钥的已安装应用 ID 列表
 
 CREATE TABLE secret_records (

@@ -63,7 +63,7 @@ public sealed partial class AppProcessSupervisor
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     deadline.CancelAfter(TimeSpan.FromSeconds(8));
-                    await socket.ConnectAsync(new Uri("ws://harbor-internal/runtime/v1"), invoker, deadline.Token);
+                    await socket.ConnectAsync(new Uri("ws://mistyberry-internal/runtime/v1"), invoker, deadline.Token);
                     var challenge = RandomNumberGenerator.GetBytes(32);
                     await socket.SendAsync(challenge.AsMemory(), WebSocketMessageType.Binary, true, deadline.Token);
                     var proof = new byte[64];
@@ -115,7 +115,7 @@ internal sealed class AiRuntimeChannel(WebSocket socket)
     /// <returns>写入任务</returns>
     internal async Task SendAsync(JsonObject value, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, HarborAppSdkJsonContext.Default.JsonObject);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, MistyBerryAppSdkJsonContext.Default.JsonObject);
         if (bytes.Length > 32 * 1024 * 1024)
         {
             throw new InvalidDataException();

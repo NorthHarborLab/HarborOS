@@ -1,4 +1,4 @@
--- HarborOS 系统密钥库分区隔离与目录表扩展
+-- MistyBerry 系统密钥库分区隔离与目录表扩展
 -- 分离服务密钥 (service) 与账号个人密钥 (account:<id>) 并持久化文件夹层级
 
 CREATE TABLE secret_records_v2 (

@@ -28,7 +28,7 @@ describe("useDesktopStorageCoordinator", () => {
         },
         {
           appId: "__desktop__",
-          key: "harbor-desktop-session",
+          key: "mistyberry-desktop-session",
           value: { token: "should-skip" },
           revision: 1,
           expiresAt: null,
@@ -61,7 +61,7 @@ describe("useDesktopStorageCoordinator", () => {
       value: { active: "w1" },
     });
     await expect(desktop.get("permissions")).resolves.toBeNull();
-    await expect(desktop.get("harbor-desktop-session")).resolves.toBeNull();
+    await expect(desktop.get("mistyberry-desktop-session")).resolves.toBeNull();
     await expect(lock.get("lock-verifier:v1")).resolves.toMatchObject({
       value: { hash: "abc" },
     });

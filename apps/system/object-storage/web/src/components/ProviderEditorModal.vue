@@ -30,7 +30,7 @@ const form = reactive({
   endpoint: "",
   region: "auto",
   bucket: "",
-  rootPath: "$HARBOR_APP_DATA_DIR/local-buckets",
+  rootPath: "$MISTYBERRY_APP_DATA_DIR/local-buckets",
   forcePathStyle: true,
   accessMode: "private" as DesktopStorageProviderAccessMode,
   secretReference: "",
@@ -64,7 +64,7 @@ function resetFromProps() {
     form.endpoint = props.editing.endpoint ?? "";
     form.region = props.editing.region ?? "";
     form.bucket = props.editing.bucket ?? "";
-    form.rootPath = props.editing.rootPath ?? "$HARBOR_APP_DATA_DIR/local-buckets";
+    form.rootPath = props.editing.rootPath ?? "$MISTYBERRY_APP_DATA_DIR/local-buckets";
     form.forcePathStyle = props.editing.forcePathStyle;
     form.accessMode = props.editing.accessMode;
     form.secretReference = props.editing.secretReference ?? "";
@@ -76,7 +76,7 @@ function resetFromProps() {
     form.endpoint = "";
     form.region = "auto";
     form.bucket = "";
-    form.rootPath = "$HARBOR_APP_DATA_DIR/local-buckets";
+    form.rootPath = "$MISTYBERRY_APP_DATA_DIR/local-buckets";
     form.forcePathStyle = true;
     form.accessMode = "private";
     form.secretReference = "";
@@ -206,7 +206,7 @@ function submit() {
             <input
               v-model="form.bucket"
               type="text"
-              placeholder="例如：harbor-archive"
+              placeholder="例如：mistyberry-archive"
               maxlength="100"
               :disabled="busy"
               required

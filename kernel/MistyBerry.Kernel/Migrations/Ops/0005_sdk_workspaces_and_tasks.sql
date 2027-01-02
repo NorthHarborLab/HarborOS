@@ -1,4 +1,4 @@
--- HarborOS SDK v2 共享工作区注册表与后端任务中心持久化表
+-- MistyBerry SDK v2 共享工作区注册表与后端任务中心持久化表
 
 CREATE TABLE sdk_workspaces (
     id TEXT PRIMARY KEY,

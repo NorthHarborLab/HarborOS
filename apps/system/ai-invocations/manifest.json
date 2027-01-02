@@ -3,8 +3,8 @@
   "id": "ai-invocations",
   "name": "调用与用量",
   "description": "查询 AI 调用账本与桌面余量监控小组件",
-  "version": "1.1.9",
-  "icon": "harbor:ai-invocations",
+  "version": "1.1.10",
+  "icon": "mistyberry:ai-invocations",
   "webEntry": "index.html",
   "defaultSize": {
     "width": 1280,

@@ -112,7 +112,7 @@ describe("host-services runtime & unit-file state helpers", () => {
 
     expect(isCriticalSystemService("ssh.service")).toBe(true);
     expect(isCriticalSystemService("sshd.service")).toBe(true);
-    expect(isCriticalSystemService("harbor-host-agent.service")).toBe(true);
+    expect(isCriticalSystemService("mistyberry-host-agent.service")).toBe(true);
     expect(isCriticalSystemService("redis-server.service")).toBe(false);
   });
 });

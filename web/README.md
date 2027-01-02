@@ -2,7 +2,7 @@
 
 Shell 管理会话、多窗口、桌面交互与受控跨源应用桥接。新开发从[前端规范](../docs/frontend.md)、[UI 设计](../docs/ui-design-system.md)和[应用包边界](PACKAGES.md)开始。桌面 SDK 的历史版本说明仅供前端 API 参考，安装与授权以[根规范](../AGENT.md)和实际应用清单为准。
 
-登录页展示当前访问的主机地址，默认跟随系统明暗模式。面板右上角的切换按钮只影响本次登录界面。可用的登录方式由身份服务提供，按提示完成改密、验证器绑定或动态码验证。背景沿用 [desktop-config.json](apps/shell/public/desktop-config.json) 的 `loginPage` 配置，支持 `graphite-gateway`、`deep-harbor` 和 `quiet-console`。
+登录页展示当前访问的主机地址，默认跟随系统明暗模式。面板右上角的切换按钮只影响本次登录界面。可用的登录方式由身份服务提供，按提示完成改密、验证器绑定或动态码验证。背景沿用 [desktop-config.json](apps/shell/public/desktop-config.json) 的 `loginPage` 配置，支持 `graphite-gateway`、`deep-mistyberry` 和 `quiet-console`。
 
 右键桌面选择“添加小组件”，用方向键选择并确认。缩略图用于预览，不启动应用。系统监控来自 [host-monitor](../apps/system/host-monitor/manifest.json)。
 
@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` 仅启动 Shell。`pnpm dev:module`、`modules:check` 和 `scripts/application-catalog.mjs` 面向前端示例与旧目录。开发正式应用时进入对应 `apps/system/<id>/web/` 或 `apps/harbor-*/web/` 目录，按应用自有脚本运行。预览模拟宿主无法证明真实身份和数据库行为。
+`pnpm dev` 仅启动 Shell。`pnpm dev:module`、`modules:check` 和 `scripts/application-catalog.mjs` 面向前端示例与旧目录。开发正式应用时进入对应 `apps/system/<id>/web/` 或 `apps/mistyberry-*/web/` 目录，按应用自有脚本运行。预览模拟宿主无法证明真实身份和数据库行为。
 
 ## 权限与通信
 

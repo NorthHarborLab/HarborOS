@@ -103,7 +103,7 @@ export function useWorkspace(options: Options) {
     const identity = options.identity();
     if (!identity) return;
     const expected = epoch;
-    const key = "harbor-tab-windows:v1:" + storageDatabaseName(identity);
+    const key = "mistyberry-tab-windows:v1:" + storageDatabaseName(identity);
     let saved: unknown;
     try {
       const raw = fromBackup ? null : sessionStorage.getItem(key);

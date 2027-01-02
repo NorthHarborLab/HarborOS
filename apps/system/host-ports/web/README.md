@@ -9,9 +9,9 @@
    - **快速端口预览入口**：输入任意本机端口号（如 `3000`、`5173` 或 `5173/docs`）即可直接签发 `:8082` 短期引导票据并在右侧抽屉弹出 Web 预览，无需等待列表刷新。
    - **采样与提权控制**：支持 `手动` / `5s` / `15s` 自动采样刷新，以及短时 Sudo 提权状态倒计时展示与一键退出。
 2. **顶部紧凑指标摘要条**：
-   - 实时统计总监听数、TCP 监听数、UDP 绑定数、全网卡暴露数、仅本机回环数，并展示 `harbor-host-agent` 连接状态与 `:8082` 独立跨源预览源地址徽标。
+   - 实时统计总监听数、TCP 监听数、UDP 绑定数、全网卡暴露数、仅本机回环数，并展示 `mistyberry-host-agent` 连接状态与 `:8082` 独立跨源预览源地址徽标。
 3. **监听端口主表（`useVbenVxeGrid`）**：
-   - 严格遵循组件挂载后（`onMounted`）触发首次查询，展示端口（等宽 `tabular-nums` + `isHarborPort` 核心保护徽标）、协议与状态、监听地址与暴露分级标签、所属进程与可点击筛选 `PID`（未知跨用户进程时提示连接 `harbor-host-agent`）、所属用户、命令行与工作目录双行摘要。
+   - 严格遵循组件挂载后（`onMounted`）触发首次查询，展示端口（等宽 `tabular-nums` + `isMistyBerryPort` 核心保护徽标）、协议与状态、监听地址与暴露分级标签、所属进程与可点击筛选 `PID`（未知跨用户进程时提示连接 `mistyberry-host-agent`）、所属用户、命令行与工作目录双行摘要。
    - 紧凑行操作（复用 SDK `.table-row-actions` / `.table-row-action`，直显高频动作，其余收纳至原生 `popover="auto"`「更多」按钮组）：
      - `打开目录`（行内直显）：进程 `workingDirectory` 非空时通过跨应用 Intent 唤起 `local-files`（`reveal-path`）。
      - `结束进程`（行内直显）：弹出紧凑 `FormModal`（`:maximizable="false"`）选择优雅终止 `SIGTERM` 或强制终止 `SIGKILL`；若跨用户进程返回 `403 sudo_elevation_required`，自动调用 `client.sudo.requestElevation` 提权并无缝重试。
@@ -31,7 +31,7 @@
 
 ## 清单与权限声明
 
-- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-ports"`，`menuId: "host.ports"`，`icon: "harbor:host-ports"`，`hostPorts: true`，默认窗口 `1260 x 800`，最小窗口 `820 x 520`）
+- 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-ports"`，`menuId: "host.ports"`，`icon: "mistyberry:host-ports"`，`hostPorts: true`，默认窗口 `1260 x 800`，最小窗口 `820 x 520`）
 - 格式化配置：[.oxfmtrc.json](.oxfmtrc.json)
 - 必选权限：`host.ports/read`
 - 可选权限：`host.ports/preview`（签发 `:8082` 本地端口跨源预览票据）、`host.ports/manage`（终止非保护端口归属进程）

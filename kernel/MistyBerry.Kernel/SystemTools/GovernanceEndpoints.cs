@@ -26,7 +26,7 @@ internal sealed partial class CoreApi
         SqliteDatabase db,
         MasterKeyProvider keys,
         KernelOptions options,
-        IHarborHostBridge hostBridge)
+        IMistyBerryHostBridge hostBridge)
     {
         var routes = app.MapGroup("/api/governance");
         routes.MapPost("/timelocks", Invoke(api =>
@@ -39,7 +39,7 @@ internal sealed partial class CoreApi
             api.WithAccess(null, () => api.CancelTimeLock())));
 
         routes.MapPost("/services/{operation}/{step}", Invoke(api =>
-            api.WithSudoAccess("harbor-services", () => api.HostResult(api.ApprovedServiceAsync), "governance.service")));
+            api.WithSudoAccess("mistyberry-services", () => api.HostResult(api.ApprovedServiceAsync), "governance.service")));
         routes.MapPost("/exports", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(false))));
         routes.MapPost("/consents/{id}/export/rollback", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true, true))));
         routes.MapPost("/consents/{id}/export", Invoke(api => api.WithAccess(null, () => api.ApprovedExportAsync(true))));

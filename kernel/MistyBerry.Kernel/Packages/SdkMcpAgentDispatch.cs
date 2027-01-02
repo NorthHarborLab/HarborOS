@@ -18,7 +18,7 @@ internal sealed record AgentTaskDispatchBinding(long Account, string Method, str
 public sealed partial class KernelSdkSocketHost
 {
     /// <summary>
-    /// 通过静态白名单路由调用 harbor-agent 的 /dispatch 服务并清洗返回字段
+    /// 通过静态白名单路由调用 mistyberry-agent 的 /dispatch 服务并清洗返回字段
     /// </summary>
     /// <param name="ctx">当前 SDK 请求上下文</param>
     /// <param name="identity">调用应用身份</param>
@@ -27,11 +27,11 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>白名单重建后的 JSON 响应文本</returns>
     private async Task<string> McpAgentDispatchAsync(
         HttpContext ctx,
-        HarborSdkContextResponse identity,
+        MistyBerrySdkContextResponse identity,
         McpToolCall call,
         CancellationToken ct)
     {
-        const string provider = "harbor-agent";
+        const string provider = "mistyberry-agent";
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
         if (call.Account <= 0 || caller?.AccountId != call.Account ||
             supervisor.DevSessions.ContainsKey(provider) || supervisor.DevSessions.ContainsKey(identity.AppId) ||
@@ -48,8 +48,8 @@ public sealed partial class KernelSdkSocketHost
             case "agent.tasks.create":
             {
                 var mode = call.Arguments["mode"]?.GetValue<string>()?.Trim() ?? string.Empty;
-                if (identity.AppId == provider || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
-                    identity.AppId == "harbor-mind" && mode != "read-only-analysis")
+                if (identity.AppId == provider || ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
+                    identity.AppId == "mistyberry-mind" && mode != "read-only-analysis")
                 {
                     throw new UnauthorizedAccessException();
                 }
@@ -115,14 +115,14 @@ public sealed partial class KernelSdkSocketHost
             proxy.Request.ContentLength = payloadBytes.Length;
         }
 
-        if (ctx.Request.Headers.TryGetValue(HarborAppHost.HeaderTraceId, out var trace))
+        if (ctx.Request.Headers.TryGetValue(MistyBerryAppHost.HeaderTraceId, out var trace))
         {
-            proxy.Request.Headers[HarborAppHost.HeaderTraceId] = trace;
+            proxy.Request.Headers[MistyBerryAppHost.HeaderTraceId] = trace;
         }
 
-        if (ctx.Request.Headers.TryGetValue(HarborAppHost.HeaderDelegatedTaskToken, out var delegated))
+        if (ctx.Request.Headers.TryGetValue(MistyBerryAppHost.HeaderDelegatedTaskToken, out var delegated))
         {
-            proxy.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken] = delegated;
+            proxy.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken] = delegated;
         }
 
         proxy.Request.RouteValues["targetAppId"] = provider;
@@ -175,7 +175,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 复核账号有效性, 调用方与提供方安装状态及 service.harbor-agent.tasks 授权
+    /// 复核账号有效性, 调用方与提供方安装状态及 service.mistyberry-agent.tasks 授权
     /// </summary>
     /// <param name="account">账号编号</param>
     /// <param name="app">调用应用标识</param>
@@ -185,7 +185,7 @@ public sealed partial class KernelSdkSocketHost
     private async Task<bool> CanDispatchAgentAsync(long account, string app, string provider, CancellationToken ct) =>
         await coreDb.QueryScalarInt64Async("""
             SELECT count(*) FROM installed_apps i JOIN accounts a ON a.id=$account AND a.status='active'
-            JOIN app_capability_grants g ON g.app_id=$app AND g.capability='service.harbor-agent.tasks'
+            JOIN app_capability_grants g ON g.app_id=$app AND g.capability='service.mistyberry-agent.tasks'
             WHERE i.app_id IN ($app,$provider) AND i.enabled=1
               AND EXISTS(SELECT 1 FROM app_capability_grants WHERE app_id=$app AND capability='mcp.invoke')
               AND EXISTS(SELECT 1 FROM app_capability_grants WHERE app_id=$app AND capability='mcp.tickets')

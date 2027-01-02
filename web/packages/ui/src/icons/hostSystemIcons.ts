@@ -1,10 +1,10 @@
 import { h } from "vue";
-import type { HarborIconDefinition } from "./harborIconFactory";
+import type { MistyBerryIconDefinition } from "./mistyberryIconFactory";
 
-export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
+export const hostSystemIconDefinitions: readonly MistyBerryIconDefinition[] = [
   {
-    id: "harbor:harbor-info",
-    appId: "harbor-info",
+    id: "mistyberry:mistyberry-info",
+    appId: "mistyberry-info",
     label: "MistyBerry Info",
     menuKey: "identity.security",
     palette: ["#4F46E5", "#4F46E5"],
@@ -18,7 +18,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 8. MistyBerry Apt (host-packages)
   {
-    id: "harbor:host-packages",
+    id: "mistyberry:host-packages",
     appId: "host-packages",
     label: "MistyBerry Apt",
     menuKey: "host.package",
@@ -37,7 +37,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 9. MistyBerry Resources (host-monitor)
   {
-    id: "harbor:host-monitor",
+    id: "mistyberry:host-monitor",
     appId: "host-monitor",
     label: "MistyBerry Resources",
     menuKey: "host.monitor",
@@ -53,7 +53,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 10. MistyBerry Services (host-services)
   {
-    id: "harbor:host-services",
+    id: "mistyberry:host-services",
     appId: "host-services",
     label: "MistyBerry Services",
     menuKey: "host.service",
@@ -70,7 +70,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 11. MistyBerry Container (host-docker)
   {
-    id: "harbor:host-docker",
+    id: "mistyberry:host-docker",
     appId: "host-docker",
     label: "MistyBerry Container",
     menuKey: "host.docker",
@@ -91,7 +91,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 12. MistyBerry Backup (host-backup)
   {
-    id: "harbor:host-backup",
+    id: "mistyberry:host-backup",
     appId: "host-backup",
     label: "MistyBerry Backup",
     menuKey: "host.backup",
@@ -112,7 +112,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 13. 系统日志 (host-logs)
   {
-    id: "harbor:host-logs",
+    id: "mistyberry:host-logs",
     appId: "host-logs",
     label: "系统日志",
     menuKey: "host.logs",
@@ -134,7 +134,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 14. MistyBerry Terminal (host-terminal)
   {
-    id: "harbor:host-terminal",
+    id: "mistyberry:host-terminal",
     appId: "host-terminal",
     label: "MistyBerry Terminal",
     menuKey: "host.terminal",
@@ -154,7 +154,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 15. MistyBerry FW (host-firewall)
   {
-    id: "harbor:host-firewall",
+    id: "mistyberry:host-firewall",
     appId: "host-firewall",
     label: "MistyBerry FW",
     menuKey: "host.firewall",
@@ -175,7 +175,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 16. MistyBerry Net (host-ports)
   {
-    id: "harbor:host-ports",
+    id: "mistyberry:host-ports",
     appId: "host-ports",
     label: "MistyBerry Net",
     menuKey: "host.ports",
@@ -205,7 +205,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 17. MistyBerry Gateway (host-gateway)
   {
-    id: "harbor:host-gateway",
+    id: "mistyberry:host-gateway",
     appId: "host-gateway",
     label: "MistyBerry Gateway",
     menuKey: "host.gateway",
@@ -222,7 +222,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 18. MistyBerry Ladder (host-ladder)
   {
-    id: "harbor:host-ladder",
+    id: "mistyberry:host-ladder",
     appId: "host-ladder",
     label: "MistyBerry Ladder",
     menuKey: "host.ladder",
@@ -241,7 +241,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 19. MistyBerry Disks (host-disks)
   {
-    id: "harbor:host-disks",
+    id: "mistyberry:host-disks",
     appId: "host-disks",
     label: "MistyBerry Disks",
     menuKey: "host.disk",

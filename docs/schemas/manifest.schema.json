@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://harboros.local/schemas/manifest.schema.json",
+  "$id": "https://mistyberry.local/schemas/manifest.schema.json",
   "title": "MistyBerry Package Manifest",
   "description": "Authoritative installation manifest contract (manifest.json) for MistyBerry .mbpkg packages",
   "type": "object",
@@ -43,7 +43,7 @@
     "icon": {
       "type": "string",
       "minLength": 1,
-      "description": "Icon identifier (lucide:\u003Cname\u003E, harbor:\u003Cid\u003E, or relative path under web/)"
+      "description": "Icon identifier (lucide:\u003Cname\u003E, mistyberry:\u003Cid\u003E, or relative path under web/)"
     },
     "webEntry": {
       "description": "Frontend HTML entry relative to web/ (typically index.html)",

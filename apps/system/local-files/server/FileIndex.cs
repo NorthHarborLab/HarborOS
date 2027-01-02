@@ -213,7 +213,7 @@ internal sealed partial class FileIndex : IDisposable
             EnsureEntryColumns();
             _privacyExclusions = ReloadPrivacyExclusions();
             // 搜索总数与分页使用同一实时检查, 监听事件到达前也不能返回已隐藏的行
-            db.CreateFunction<string, bool>("harbor_visible", path => !IsPrivacyExcluded(path));
+            db.CreateFunction<string, bool>("mistyberry_visible", path => !IsPrivacyExcluded(path));
             var attached = Attach(out var hasExtendedOriginalCols);
             var originalExtraCols = hasExtendedOriginalCols
                 ? "o.ContentSha256,o.ModifiedAtMs,o.MetadataJson"
@@ -299,7 +299,7 @@ internal sealed partial class FileIndex : IDisposable
         hasExtendedEntryColumns = false;
         try
         {
-            using var node = Existing(Path.Combine(home, ".harbor", "local-file-index.db"));
+            using var node = Existing(Path.Combine(home, ".mistyberry", "local-file-index.db"));
             if (node is not { Regular: true, Stat.Links: 1 })
             {
                 return false;
@@ -975,7 +975,7 @@ internal sealed partial class FileIndex : IDisposable
     }
 
     /// <summary>
-    /// 后序统计目录并写入路径记录 (自动跳过 .nomedia / 任意内容的 .harborignore 子树与隐私盲区)
+    /// 后序统计目录并写入路径记录 (自动跳过 .nomedia / 任意内容的 .mistyberryignore 子树与隐私盲区)
     /// </summary>
     /// <param name="root">扫描根</param>
     /// <param name="path">当前目录</param>
@@ -1011,7 +1011,7 @@ internal sealed partial class FileIndex : IDisposable
             ct.ThrowIfCancellationRequested();
             var dir = item.EntryKind == "directory";
             if (item.Path is "/proc" or "/sys" or "/dev" ||
-                item.Path == Path.Combine(home, ".harbor", "local-file-index.db") ||
+                item.Path == Path.Combine(home, ".mistyberry", "local-file-index.db") ||
                 IsPrivacyExcluded(item.Path) ||
                 matcher.IsIgnored(Path.GetRelativePath(root, item.Path), dir))
             {
@@ -1108,7 +1108,7 @@ internal sealed partial class FileIndex : IDisposable
              FROM entries WHERE instr(NameLower,$query)>0 AND substr(Path,1,length($root))=$root
              AND ($hidden OR (IsHidden=0 AND instr(substr(Path,length($root)), '/.')=0))
              AND ($kind='' OR EntryKind=$kind) AND ($ext='' OR lower(ltrim(Extension,'.'))=$ext)
-             AND SizeBytes BETWEEN $min AND $max AND harbor_visible(Path)
+             AND SizeBytes BETWEEN $min AND $max AND mistyberry_visible(Path)
              AND NOT EXISTS (SELECT 1 FROM main.local_file_privacy_exclusions x
                 WHERE entries.Path=x.Path OR instr(entries.Path,rtrim(x.Path,'/')||'/')=1)
             """;

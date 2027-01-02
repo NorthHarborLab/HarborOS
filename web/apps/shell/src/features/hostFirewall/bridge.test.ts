@@ -16,7 +16,7 @@ const app: AppManifest = {
   id: "host-firewall",
   name: "MistyBerry FW",
   description: "管理宿主机 iptables 防火墙",
-  icon: "harbor:host-firewall",
+  icon: "mistyberry:host-firewall",
   version: "1.1.0",
   entryUrl: "https://host-firewall.example/",
   protocolVersion: 1,

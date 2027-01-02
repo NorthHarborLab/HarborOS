@@ -1,10 +1,10 @@
 import { h } from "vue";
-import type { HarborIconDefinition } from "./harborIconFactory";
+import type { MistyBerryIconDefinition } from "./mistyberryIconFactory";
 
-export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
+export const builtinUtilityIconDefinitions: readonly MistyBerryIconDefinition[] = [
   // 19. 计算器 (builtin-calculator)
   {
-    id: "harbor:builtin-calculator",
+    id: "mistyberry:builtin-calculator",
     appId: "builtin-calculator",
     label: "计算器",
     palette: ["#334155", "#334155"],
@@ -30,7 +30,7 @@ export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 20. 日历 (builtin-calendar)
   {
-    id: "harbor:builtin-calendar",
+    id: "mistyberry:builtin-calendar",
     appId: "builtin-calendar",
     label: "日历",
     palette: ["#EF4444", "#EF4444"],
@@ -53,7 +53,7 @@ export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 21. 备忘列表 (builtin-memos)
   {
-    id: "harbor:builtin-memos",
+    id: "mistyberry:builtin-memos",
     appId: "builtin-memos",
     label: "备忘列表",
     palette: ["#F59E0B", "#F59E0B"],
@@ -88,7 +88,7 @@ export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 22. 软件中心 (builtin-package-manager)
   {
-    id: "harbor:builtin-package-manager",
+    id: "mistyberry:builtin-package-manager",
     appId: "builtin-package-manager",
     label: "软件中心",
     palette: ["#2563EB", "#2563EB"],
@@ -127,7 +127,7 @@ export const builtinUtilityIconDefinitions: readonly HarborIconDefinition[] = [
 
   // 23. 锁屏 (builtin-lock)
   {
-    id: "harbor:builtin-lock",
+    id: "mistyberry:builtin-lock",
     appId: "builtin-lock",
     label: "锁屏",
     palette: ["#0D9488", "#0D9488"],

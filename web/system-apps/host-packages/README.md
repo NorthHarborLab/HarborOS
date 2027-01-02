@@ -9,11 +9,11 @@
 | 应用 ID     | `host-packages`                                                                 |
 | 包名 / 版本 | `@mistyberry/host-packages` / `1.1.3`                                               |
 | 菜单绑定    | `host.package`                                                                  |
-| 应用图标    | `harbor:host-packages`                                                          |
+| 应用图标    | `mistyberry:host-packages`                                                          |
 | 启动权限    | `host.package/read`                                                             |
 | 可选动作    | `host.package/manage`、`host.package.source/read`、`host.package.source/manage` |
 | 能力声明    | `hostPackages: true`                                                            |
-| SDK 制品    | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)         |
+| SDK 制品    | [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz)         |
 
 ## 源管理
 

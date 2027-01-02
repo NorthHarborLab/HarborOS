@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "id": "mistyberry-board",
+  "name": "个人白板",
+  "description": "面向个人任务规划与主脑协同的交互式状态泳道白板，支持拖拽流转状态、图片附件、时间提醒与受控 MCP 任务编排",
+  "version": "0.2.4",
+  "icon": "lucide:kanban",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1280, "height": 820 },
+  "minSize": { "width": 720, "height": 480 },
+  "backend": {
+    "entrypoint": "mistyberry-board-server",
+    "lifecycle": "daemon",
+    "hooks": { "onShutdownPath": "/_mistyberry/hooks/shutdown" },
+    "maxMemoryMb": 192,
+    "cpuQuotaPercent": 100,
+    "maxTasks": 64
+  },
+  "capabilities": [
+    "notifications.send",
+    "audit.write"
+  ],
+  "services": [
+    {
+      "id": "board-mcp",
+      "name": "个人白板受控任务服务",
+      "pathPrefix": "/mcp-service",
+      "requiredCapability": "service.mistyberry-board.board-mcp",
+      "description": "面向内核静态 MCP 网关的工作空间语义匹配、任务检索、幂等创建更新与依赖连线受控接口",
+      "locales": {
+        "zh-CN": {
+          "name": "个人白板受控任务服务",
+          "description": "面向内核静态 MCP 网关的工作空间语义匹配、任务检索、幂等创建更新与依赖连线受控接口"
+        },
+        "en-US": {
+          "name": "MistyBerry Board Controlled Task Service",
+          "description": "Controlled workspace matching, task search, idempotent task mutations, and dependency linking for the kernel static MCP gateway"
+        }
+      }
+    }
+  ],
+  "intents": [
+    {
+      "id": "open-workspace",
+      "name": "打开白板工作空间",
+      "description": "在个人白板中切换并聚焦指定工作空间画布",
+      "locales": {
+        "zh-CN": {
+          "name": "打开白板工作空间",
+          "description": "在个人白板中切换并聚焦指定工作空间画布"
+        },
+        "en-US": {
+          "name": "Open Board Workspace",
+          "description": "Switch to and focus the specified workspace canvas in MistyBerry Board"
+        }
+      }
+    },
+    {
+      "id": "focus-task",
+      "name": "定位白板任务卡片",
+      "description": "打开目标任务所在工作空间并在画布上平移高亮该任务卡片",
+      "locales": {
+        "zh-CN": {
+          "name": "定位白板任务卡片",
+          "description": "打开目标任务所在工作空间并在画布上平移高亮该任务卡片"
+        },
+        "en-US": {
+          "name": "Focus Board Task",
+          "description": "Open the owning workspace and pan or highlight the target task card on the canvas"
+        }
+      }
+    }
+  ],
+  "widgets": [
+    {
+      "id": "board-focus",
+      "name": "白板焦点任务",
+      "icon": "lucide:kanban",
+      "defaultSize": { "columns": 2, "rows": 2 },
+      "minSize": { "columns": 2, "rows": 1 },
+      "maxSize": { "columns": 4, "rows": 4 },
+      "locales": {
+        "zh-CN": {
+          "name": "白板焦点任务",
+          "description": "展示个人白板待办、进行中、逾期任务计数与最高优先级焦点任务"
+        },
+        "en-US": {
+          "name": "Board Focus Tasks",
+          "description": "Displays todo, in-progress, and overdue counts alongside top priority focus tasks"
+        }
+      }
+    }
+  ],
+  "commands": [
+    {
+      "id": "new-task",
+      "title": "新建白板任务",
+      "keywords": ["board", "task", "todo", "kanban", "whiteboard", "白板", "任务", "待办"],
+      "locales": {
+        "zh-CN": {
+          "name": "新建白板任务",
+          "description": "在当前个人白板工作空间快速创建新任务卡片"
+        },
+        "en-US": {
+          "name": "New Board Task",
+          "description": "Quickly create a new task card in the active MistyBerry Board workspace"
+        }
+      }
+    },
+    {
+      "id": "new-workspace",
+      "title": "新建白板工作空间",
+      "keywords": ["board", "workspace", "project", "swimlane", "白板", "工作空间", "泳道"],
+      "locales": {
+        "zh-CN": {
+          "name": "新建白板工作空间",
+          "description": "创建带默认状态泳道的个人白板工作空间"
+        },
+        "en-US": {
+          "name": "New Board Workspace",
+          "description": "Create a new MistyBerry Board workspace with default status swimlanes"
+        }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "个人白板",
+      "description": "面向个人任务规划与主脑协同的交互式状态泳道白板，支持拖拽流转状态、图片附件、时间提醒与受控 MCP 任务编排"
+    },
+    "en-US": {
+      "name": "MistyBerry Board",
+      "description": "Interactive status-swimlane personal whiteboard for human-AI task planning with drag-to-status transitions, image attachments, reminders, and controlled MCP orchestration"
+    }
+  }
+}

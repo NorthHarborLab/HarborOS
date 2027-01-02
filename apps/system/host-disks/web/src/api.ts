@@ -254,7 +254,7 @@ export function createWorkspace(client: Client) {
 
 // 热更新只重载子组件时，沿用父组件提供的注入键。
 export const workspaceKey: InjectionKey<ReturnType<typeof createWorkspace>> = Symbol.for(
-  "harbor.host-disks.workspace",
+  "mistyberry.host-disks.workspace",
 );
 
 export function useWorkspace() {

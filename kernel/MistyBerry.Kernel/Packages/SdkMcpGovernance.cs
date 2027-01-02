@@ -18,7 +18,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="call">一次性工具票据上下文</param>
     /// <param name="ct">取消信号</param>
     /// <returns>状态或审计摘要</returns>
-    private async Task<string> McpGovernanceAsync(HttpContext ctx, HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct)
+    private async Task<string> McpGovernanceAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, McpToolCall call, CancellationToken ct)
     {
         if (call.Account <= 0 || supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers)?.AccountId != call.Account ||
             call.Name is not ("approvals.request" or "approvals.status" or "operations.receipt" or "audit.query"))
@@ -48,7 +48,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="execute">绑定密钥代理的委托</param>
     /// <param name="ct">取消信号</param>
     /// <returns>代理响应</returns>
-    private async Task<string> McpProxyWriteAsync(HttpContext ctx, HarborSdkContextResponse identity, McpToolCall call,
+    private async Task<string> McpProxyWriteAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, McpToolCall call,
         Func<CancellationToken, Task<string>> execute, CancellationToken ct)
     {
         if (call.Account <= 0 || supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers)?.AccountId != call.Account)
@@ -67,7 +67,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="execute">凭据与目标再次核准后的实际发送方法</param>
     /// <param name="ct">撤销信号</param>
     /// <returns>代理响应</returns>
-    internal static async Task<string> DispatchApprovedProxyAsync(GovernanceService service, HarborSdkContextResponse identity,
+    internal static async Task<string> DispatchApprovedProxyAsync(GovernanceService service, MistyBerrySdkContextResponse identity,
         McpToolCall call, Func<CancellationToken, Task<string>> execute, CancellationToken ct)
     {
         var args = call.Arguments.DeepClone().AsObject();
@@ -90,7 +90,7 @@ public sealed partial class KernelSdkSocketHost
         try
         {
             result = await execute(ct);
-            status = JsonSerializer.Deserialize(result, KernelJsonContext.Default.HarborSdkSecretProxyResponse)?.StatusCode ?? 0;
+            status = JsonSerializer.Deserialize(result, KernelJsonContext.Default.MistyBerrySdkSecretProxyResponse)?.StatusCode ?? 0;
         }
         catch
         {

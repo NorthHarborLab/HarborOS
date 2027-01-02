@@ -20,7 +20,7 @@ export function parseSystemStatus(value: unknown, status = 200): DesktopSystemSt
     if (typeof ready !== "boolean") throw new Error("invalid_system_status");
     return { appId, ready };
   });
-  return { project: "Harbor", ready: services.every((item) => item.ready), services };
+  return { project: "MistyBerry", ready: services.every((item) => item.ready), services };
 }
 
 export function createSystemStatusBridge(options: {

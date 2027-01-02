@@ -33,7 +33,7 @@ done
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$out_dir"
-packager="${HARBOR_PACKAGER:-$script_dir/../../sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
+packager="${MISTYBERRY_PACKAGER:-$script_dir/../../sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/mistyberry-packager}"
 forge="$script_dir/../../scripts/verify/forge-sandbox-verify.sh"
 temp_dir="$(mktemp -d "$out_dir/.sign.XXXXXX")"
 trap 'rm -rf -- "$temp_dir"' EXIT
@@ -58,8 +58,8 @@ for pkg_dir in "$script_dir"/*/; do
   manifest="$pkg_dir/manifest.json"
   [[ -f "$manifest" ]] || continue
   stage="$pkg_dir/stage"
-  if [[ -n "${HARBOR_CANDIDATE_DIR:-}" ]]; then
-    stage="$HARBOR_CANDIDATE_DIR/$(basename "$pkg_dir")"
+  if [[ -n "${MISTYBERRY_CANDIDATE_DIR:-}" ]]; then
+    stage="$MISTYBERRY_CANDIDATE_DIR/$(basename "$pkg_dir")"
   fi
 
   read -r app_id app_version < <(
@@ -70,8 +70,7 @@ for pkg_dir in "$script_dir"/*/; do
     continue
   fi
 
-  archive_id="${app_id/#harbor-/mistyberry-}"
-  out_file="$out_dir/${archive_id}-${app_version}.mbpkg"
+  out_file="$out_dir/${app_id}-${app_version}.mbpkg"
   echo "==> Signing ${app_id}@${app_version} -> ${out_file}"
   [[ "$app_id" == "$(basename "$pkg_dir")" && "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
   [[ ! -e "$out_file" ]] || { echo "拒绝覆盖已有版本 $out_file" >&2; exit 1; }

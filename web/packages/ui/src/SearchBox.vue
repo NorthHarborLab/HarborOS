@@ -100,18 +100,18 @@ defineExpose({
 <template>
   <form
     role="search"
-    class="harbor-search-box search-box"
+    class="mistyberry-search-box search-box"
     :class="{ 'is-compact': compact, 'is-disabled': disabled }"
     @submit.prevent="handleSubmit"
   >
-    <span class="harbor-search-box__icon" aria-hidden="true">
-      <span v-if="loading" class="harbor-search-box__spinner" />
+    <span class="mistyberry-search-box__icon" aria-hidden="true">
+      <span v-if="loading" class="mistyberry-search-box__spinner" />
       <AppIcon v-else name="lucide:search" :size="14" />
     </span>
     <input
       ref="inputRef"
       type="search"
-      class="harbor-search-box__input"
+      class="mistyberry-search-box__input"
       :value="modelValue"
       :placeholder="resolvedPlaceholder"
       :aria-label="resolvedAriaLabel"
@@ -122,7 +122,7 @@ defineExpose({
     <button
       v-if="clearable && modelValue && !disabled"
       type="button"
-      class="harbor-search-box__clear"
+      class="mistyberry-search-box__clear"
       :aria-label="t('clear')"
       :title="t('clear')"
       @click="handleClear"
@@ -133,7 +133,7 @@ defineExpose({
 </template>
 
 <style scoped>
-.harbor-search-box {
+.mistyberry-search-box {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -149,25 +149,25 @@ defineExpose({
     box-shadow var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-search-box.is-compact {
+.mistyberry-search-box.is-compact {
   min-height: 30px;
 }
 
-.harbor-search-box.is-disabled {
+.mistyberry-search-box.is-disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.harbor-search-box:hover:not(.is-disabled):not(:focus-within) {
+.mistyberry-search-box:hover:not(.is-disabled):not(:focus-within) {
   border-color: var(--text-subtle);
 }
 
-.harbor-search-box:focus-within {
+.mistyberry-search-box:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-.harbor-search-box__icon {
+.mistyberry-search-box__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -177,17 +177,17 @@ defineExpose({
   color: var(--text-muted);
 }
 
-.harbor-search-box__spinner {
+.mistyberry-search-box__spinner {
   display: block;
   width: 14px;
   height: 14px;
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: harbor-search-spin 800ms linear infinite;
+  animation: mistyberry-search-spin 800ms linear infinite;
 }
 
-.harbor-search-box__input {
+.mistyberry-search-box__input {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -205,20 +205,20 @@ defineExpose({
   box-shadow: none;
 }
 
-.harbor-search-box__input:focus,
-.harbor-search-box__input:focus-visible {
+.mistyberry-search-box__input:focus,
+.mistyberry-search-box__input:focus-visible {
   border: 0;
   outline: none;
   box-shadow: none;
 }
 
-.harbor-search-box__input::-webkit-search-cancel-button,
-.harbor-search-box__input::-webkit-search-decoration {
+.mistyberry-search-box__input::-webkit-search-cancel-button,
+.mistyberry-search-box__input::-webkit-search-decoration {
   appearance: none;
   display: none;
 }
 
-.harbor-search-box__clear {
+.mistyberry-search-box__clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -236,18 +236,18 @@ defineExpose({
     color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-search-box__clear:hover {
+.mistyberry-search-box__clear:hover {
   color: var(--text);
   background-color: var(--control-hover);
 }
 
-.harbor-search-box__clear:focus-visible {
+.mistyberry-search-box__clear:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   box-shadow: none;
 }
 
-@keyframes harbor-search-spin {
+@keyframes mistyberry-search-spin {
   to {
     transform: rotate(360deg);
   }

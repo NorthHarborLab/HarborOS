@@ -26,7 +26,7 @@ public sealed partial class LocalFilesDataFixTests
             File.WriteAllText(path, Path.GetFileName(path));
         }
         var binding = new JsonObject { ["account"] = 7, ["destination"] = trash ? null : target };
-        var id = FileApi.PrepareReview(fs, state, Path.Combine(home, ".harbor", "trash", "7"),
+        var id = FileApi.PrepareReview(fs, state, Path.Combine(home, ".mistyberry", "trash", "7"),
             new JsonArray(paths[0], paths[1]), binding);
         return (fs, state, paths, target, binding, id);
     }

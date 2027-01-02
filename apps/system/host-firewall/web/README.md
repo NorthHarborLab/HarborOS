@@ -22,11 +22,11 @@ MistyBerry FW 是 MistyBerry.Host 的独立防火墙管理模块。应用 ID 仍
 | `id`                  | `host-firewall`                                                                                             |
 | `version`             | `1.2.4`                                                                                                     |
 | `menuId`              | `host.firewall`                                                                                             |
-| `icon`                | `harbor:host-firewall`                                                                                      |
+| `icon`                | `mistyberry:host-firewall`                                                                                      |
 | `hostFirewall`        | `true`                                                                                                      |
 | `permissions`         | `["host.firewall/read"]`                                                                                    |
 | `optionalPermissions` | `["host.firewall/manage"]`                                                                                  |
-| SDK 依赖              | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)（零 `@desktop/*` 源码引用） |
+| SDK 依赖              | [mistyberry-desktop-sdk-1.2.3.tgz](vendor/mistyberry-desktop-sdk-1.2.3.tgz)（零 `@desktop/*` 源码引用） |
 
 ## 代码结构
 

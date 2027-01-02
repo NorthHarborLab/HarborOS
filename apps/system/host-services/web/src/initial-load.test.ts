@@ -37,7 +37,7 @@ vi.mock("@mistyberry/desktop-sdk", async () => ({
     },
     { inheritAttrs: false },
   ),
-  useHarborDesktop: () => ({
+  useMistyBerryDesktop: () => ({
     readyPromise: Promise.resolve({}),
     client: {
       on: vi.fn(),

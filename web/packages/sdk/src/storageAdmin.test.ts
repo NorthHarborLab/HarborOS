@@ -206,24 +206,24 @@ it("forwards sudo flags and preserves exact file content for localReadContent an
   await client.localCalculateSize("/var/log", true);
   expect(capability.localCalculateSize).toHaveBeenCalledWith("/var/log", true);
 
-  await client.localCreateDirectory("/etc", "harbor", true);
-  expect(capability.localCreateDirectory).toHaveBeenCalledWith("/etc", "harbor", true);
+  await client.localCreateDirectory("/etc", "mistyberry", true);
+  expect(capability.localCreateDirectory).toHaveBeenCalledWith("/etc", "mistyberry", true);
 
   await client.localCopy({
     sourcePaths: ["/tmp/a.conf"],
-    destinationDirectory: "/etc/harbor",
+    destinationDirectory: "/etc/mistyberry",
     conflictPolicy: "overwrite",
     sudo: true,
   });
   expect(capability.localCopy).toHaveBeenCalledWith({
     sourcePaths: ["/tmp/a.conf"],
-    destinationDirectory: "/etc/harbor",
+    destinationDirectory: "/etc/mistyberry",
     conflictPolicy: "overwrite",
     sudo: true,
   });
 
-  await client.localRename("/etc/harbor/a.conf", "b.conf", true);
-  expect(capability.localRename).toHaveBeenCalledWith("/etc/harbor/a.conf", "b.conf", true);
+  await client.localRename("/etc/mistyberry/a.conf", "b.conf", true);
+  expect(capability.localRename).toHaveBeenCalledWith("/etc/mistyberry/a.conf", "b.conf", true);
 
   await client.localStartDelete(["/home/file"], false, false);
   expect(capability.localStartDelete).toHaveBeenCalledWith(["/home/file"], false, false);
@@ -240,9 +240,9 @@ it("forwards sudo flags and preserves exact file content for localReadContent an
   await client.localStartRestore({ snapshot: "snapshot" });
   expect(capability.localStartRestore).toHaveBeenCalledWith({ snapshot: "snapshot" });
 
-  await client.localSetPermissions({ path: "/etc/harbor", unixMode: 0o755, sudo: true });
+  await client.localSetPermissions({ path: "/etc/mistyberry", unixMode: 0o755, sudo: true });
   expect(capability.localSetPermissions).toHaveBeenCalledWith({
-    path: "/etc/harbor",
+    path: "/etc/mistyberry",
     unixMode: 0o755,
     sudo: true,
   });

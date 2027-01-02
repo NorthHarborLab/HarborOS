@@ -3,14 +3,14 @@ import {
   AppLoadingOverlay,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
 } from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import DiskWorkspace from "./components/DiskWorkspace.vue";
 import { message } from "./rules";
 import { t } from "./text";
 
-const { client, feedback, readyPromise } = useHarborDesktop();
+const { client, feedback, readyPromise } = useMistyBerryDesktop();
 const bootLoading = useAppLoading({ delayMs: 100 });
 const access = ref(false);
 const checked = ref(false);

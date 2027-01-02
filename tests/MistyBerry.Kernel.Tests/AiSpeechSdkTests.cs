@@ -100,7 +100,7 @@ public sealed class AiSpeechSdkTests : IDisposable
                 VALUES(701, 'alice', 'Alice', 'hash', 1001, 1, 'active', $now, $now);
                 """, p => p.AddWithValue("$now", now));
 
-            var instanceToken = await StartStubAppAsync(opts, coreDb, supervisor, "harbor-mind", ["ai.invoke"]);
+            var instanceToken = await StartStubAppAsync(opts, coreDb, supervisor, "mistyberry-mind", ["ai.invoke"]);
             using var udsClient = CreateUnixSocketHttpClient(opts.KernelSdkSocketPath, instanceToken);
 
             // 1. 零隐式身份校验: 未携带已登记在途 Trace 或委托令牌时必须返回 403
@@ -112,17 +112,17 @@ public sealed class AiSpeechSdkTests : IDisposable
             // 2. 登记合法受托身份并准备预算策略
             const string delegationToken = "hbg_test_speech_token";
             supervisor.RegisterDelegatedCaller(
-                "harbor-mind",
+                "mistyberry-mind",
                 delegationToken,
-                new HarborCallerIdentity(701, "alice", 1001, IsAdmin: true, SudoActive: false, delegationToken),
+                new MistyBerryCallerIdentity(701, "alice", 1001, IsAdmin: true, SudoActive: false, delegationToken),
                 TimeSpan.FromMinutes(5),
-                "task:harbor-mind:voice-1");
+                "task:mistyberry-mind:voice-1");
             await opsDb.ExecuteWriteAsync("""
                 INSERT INTO sdk_app_tasks(task_id, account_id, app_id, title, status, progress, cancellable, cancel_requested, created_at_ms, updated_at_ms)
-                VALUES('harbor-mind:voice-1', 701, 'harbor-mind', 'Voice Turn', 'running', 10, 1, 0, $now, $now);
+                VALUES('mistyberry-mind:voice-1', 701, 'mistyberry-mind', 'Voice Turn', 'running', 10, 1, 0, $now, $now);
                 INSERT INTO ai_budget_policies(scope_key, daily_limit_usd, max_output_tokens, max_concurrency, updated_at_ms)
                 VALUES('global', '2.00', 2048, 4, $now),
-                      ('task:harbor-mind:voice-1', '1.00', 2048, 2, $now);
+                      ('task:mistyberry-mind:voice-1', '1.00', 2048, 2, $now);
                 """, p => p.AddWithValue("$now", now));
 
             // 3. 未配置语音模型时必须显式返回 503 speech_model_not_configured
@@ -131,7 +131,7 @@ public sealed class AiSpeechSdkTests : IDisposable
                 Content = new StringContent("""{"text":"你好主脑"}""", Encoding.UTF8, "application/json"),
             })
             {
-                unconfiguredReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegationToken);
+                unconfiguredReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, delegationToken);
                 using var unconfiguredResp = await udsClient.SendAsync(unconfiguredReq);
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, unconfiguredResp.StatusCode);
             }
@@ -149,12 +149,12 @@ public sealed class AiSpeechSdkTests : IDisposable
 
             using (var catReq = new HttpRequestMessage(HttpMethod.Get, "http://localhost/sdk/v1/ai/speech/models"))
             {
-                catReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegationToken);
+                catReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, delegationToken);
                 using var catResp = await udsClient.SendAsync(catReq);
                 Assert.Equal(HttpStatusCode.OK, catResp.StatusCode);
                 var catalog = JsonSerializer.Deserialize(
                     await catResp.Content.ReadAsStringAsync(),
-                    KernelJsonContext.Default.HarborAiSpeechCatalogResponse);
+                    KernelJsonContext.Default.MistyBerryAiSpeechCatalogResponse);
                 Assert.NotNull(catalog);
                 Assert.Single(catalog!.SynthesisModels);
                 Assert.Equal("silicon_calm", catalog.SynthesisModels[0].Voices[0].Id);
@@ -167,12 +167,12 @@ public sealed class AiSpeechSdkTests : IDisposable
                 Content = new StringContent("""{"text":"鉴权模块已通过隔离工作树验证"}""", Encoding.UTF8, "application/json"),
             })
             {
-                ttsReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegationToken);
+                ttsReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, delegationToken);
                 using var ttsResp = await udsClient.SendAsync(ttsReq);
                 Assert.Equal(HttpStatusCode.OK, ttsResp.StatusCode);
                 var ttsDto = JsonSerializer.Deserialize(
                     await ttsResp.Content.ReadAsStringAsync(),
-                    KernelJsonContext.Default.HarborAiSpeechSynthesizeResponse);
+                    KernelJsonContext.Default.MistyBerryAiSpeechSynthesizeResponse);
                 Assert.NotNull(ttsDto);
                 Assert.Equal("mind-tts", ttsDto!.ModelLogicalName);
                 Assert.Equal("silicon_calm", ttsDto.VoiceId);
@@ -186,12 +186,12 @@ public sealed class AiSpeechSdkTests : IDisposable
                 Content = new StringContent($$"""{"audioBase64":"{{synthesizedAudioB64}}","mimeType":"audio/wav","language":"zh"}""", Encoding.UTF8, "application/json"),
             })
             {
-                asrReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, delegationToken);
+                asrReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, delegationToken);
                 using var asrResp = await udsClient.SendAsync(asrReq);
                 Assert.Equal(HttpStatusCode.OK, asrResp.StatusCode);
                 var asrDto = JsonSerializer.Deserialize(
                     await asrResp.Content.ReadAsStringAsync(),
-                    KernelJsonContext.Default.HarborAiAudioTranscriptionResponse);
+                    KernelJsonContext.Default.MistyBerryAiAudioTranscriptionResponse);
                 Assert.NotNull(asrDto);
                 Assert.Equal("Mock transcription ok", asrDto!.Text);
             }
@@ -228,10 +228,10 @@ public sealed class AiSpeechSdkTests : IDisposable
         await File.WriteAllTextAsync(scriptPath, """
             #!/usr/bin/env python3
             import os, signal, socket
-            sock_path = os.environ["HARBOR_APP_SOCKET"]
-            token_file = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+            sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+            token_file = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
             with open(token_file, "w", encoding="utf-8") as f:
-                f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
             if os.path.exists(sock_path):
                 os.unlink(sock_path)
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -256,7 +256,7 @@ public sealed class AiSpeechSdkTests : IDisposable
             File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var manifest = new HarborPackageManifest(
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: appId,
             Name: "MistyBerry Mind",
@@ -264,12 +264,12 @@ public sealed class AiSpeechSdkTests : IDisposable
             Version: "0.1.0",
             Icon: "lucide:Sparkles",
             WebEntry: "index.html",
-            DefaultSize: new HarborWindowSize(1280, 820),
-            MinSize: new HarborWindowSize(720, 480),
+            DefaultSize: new MistyBerryWindowSize(1280, 820),
+            MinSize: new MistyBerryWindowSize(720, 480),
             Capabilities: capabilities.ToArray(),
-            Backend: new HarborAppBackendSpec("mind-stub.py", IdleTimeoutSeconds: 120, Headless: true),
+            Backend: new MistyBerryAppBackendSpec("mind-stub.py", IdleTimeoutSeconds: 120, Headless: true),
             Headless: true);
-        var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await coreDb.ExecuteWriteAsync("""
@@ -345,7 +345,7 @@ public sealed class AiSpeechSdkTests : IDisposable
         Assert.Equal("max_completion_tokens", paramName);
         Assert.Equal("max_tokens", KernelSdkSocketHost.ResolveMaxOutputTokenParam("""{"capabilities":"Text"}"""));
 
-        var req = new HarborSdkAiChatRequest(Prompt: "hello", MaxTokens: 1024);
+        var req = new MistyBerrySdkAiChatRequest(Prompt: "hello", MaxTokens: 1024);
         var modernBody = KernelSdkSocketHost.ChatPolicy("gpt-6.3-astra", req, streaming: true, policyMaxOutputTokens: 512, paramName);
         Assert.Equal(512, modernBody["max_completion_tokens"]!.GetValue<int>());
         Assert.Null(modernBody["max_tokens"]);

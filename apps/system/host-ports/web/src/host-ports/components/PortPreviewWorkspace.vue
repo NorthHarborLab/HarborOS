@@ -278,7 +278,7 @@ function handleOpenExternal(): void {
                 :key="session.issuedAtMs"
                 :src="session.bootstrapUrl"
                 class="hp-preview-iframe"
-                aria-label="Harbor :8082 跨源本地 Web 开发服务预览"
+                aria-label="MistyBerry :8082 跨源本地 Web 开发服务预览"
                 data-testid="preview-iframe"
               />
             </div>

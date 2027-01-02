@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseRecovery, parseReview } from "./reviewFiles";
 const file = { source: "1".repeat(32), key: "9".repeat(64) };
-const task = { action: "trash", library: "photos", provider: "harbor-photos", files: [file] };
+const task = { action: "trash", library: "photos", provider: "mistyberry-photos", files: [file] };
 
 describe("Files review", () => {
   it("keeps only version references and the requested operation", () => {

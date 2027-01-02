@@ -1,0 +1,6 @@
+packages:
+  - .
+allowBuilds:
+  esbuild: true
+patchedDependencies:
+  "@mistyberry/desktop-sdk@3.0.0": patches/grid-toolbar.patch

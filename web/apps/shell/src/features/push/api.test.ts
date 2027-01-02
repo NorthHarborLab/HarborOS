@@ -280,8 +280,8 @@ describe("desktopPushApi (MistyBerry)", () => {
             status: 200,
             headers: {
               "Content-Type": "text/event-stream; charset=utf-8",
-              "X-Harbor-Stream-Id": "stream-abc",
-              "X-Harbor-Stream-Capabilities": "monitor,notification,invalidation",
+              "X-MistyBerry-Stream-Id": "stream-abc",
+              "X-MistyBerry-Stream-Capabilities": "monitor,notification,invalidation",
             },
           },
         );

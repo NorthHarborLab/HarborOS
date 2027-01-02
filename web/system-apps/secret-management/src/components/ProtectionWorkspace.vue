@@ -208,7 +208,7 @@ const activeTone = computed(() => {
                 <strong>导出加密恢复包</strong>
               </div>
               <p class="secret-tier-desc">
-                使用独立恢复密码导出个人文件夹与密钥快照（.harborvault），跨设备恢复不依赖原硬件。
+                使用独立恢复密码导出个人文件夹与密钥快照（.mistyberryvault），跨设备恢复不依赖原硬件。
               </p>
             </div>
             <div class="secret-tier-actions">

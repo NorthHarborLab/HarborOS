@@ -96,9 +96,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>签发的委托令牌或 403 拒绝响应</returns>
-    private async Task<IResult> LeaseBackgroundDelegationAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> LeaseBackgroundDelegationAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkBackgroundDelegationLeaseRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkBackgroundDelegationLeaseRequest).ConfigureAwait(false);
         if (input.AccountId <= 0 || string.IsNullOrWhiteSpace(input.TaskId) || input.TaskId.Length > 100 ||
             input.TaskId.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_' or '.' or ':')))
         {
@@ -125,7 +125,7 @@ public sealed partial class KernelSdkSocketHost
         var ttlSeconds = Math.Clamp(input.TtlSeconds, 5, 300);
         var token = "hbg_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
         var taskScope = $"task:{identity.AppId}:{input.TaskId.Trim()}";
-        var caller = new HarborCallerIdentity(
+        var caller = new MistyBerryCallerIdentity(
             input.AccountId,
             account.Username,
             account.LinuxUid,
@@ -145,8 +145,8 @@ public sealed partial class KernelSdkSocketHost
             "unix",
             ct: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(
-            new HarborSdkBackgroundDelegationLeaseResponse(token, input.AccountId, delegation.Value.Generation, expiresAtMs),
-            Sdk.HarborSdkBackgroundDelegationLeaseResponse);
+            new MistyBerrySdkBackgroundDelegationLeaseResponse(token, input.AccountId, delegation.Value.Generation, expiresAtMs),
+            Sdk.MistyBerrySdkBackgroundDelegationLeaseResponse);
     }
 
     /// <summary>
@@ -155,9 +155,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">持有父票据的发起应用身份</param>
     /// <returns>子票据签发响应或 403/400 错误</returns>
-    private async Task<IResult> SubdelegateMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> SubdelegateMcpTicketAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpSubdelegateRequest).ConfigureAwait(false);
+        var input = await ReadMcpAsync(ctx, Sdk.MistyBerrySdkMcpSubdelegateRequest).ConfigureAwait(false);
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
         if (caller is null || caller.AccountId <= 0)
         {
@@ -216,7 +216,7 @@ public sealed partial class KernelSdkSocketHost
             $"target={targetAppId};tools={response.AllowedTools.Count};max={response.MaxCalls}",
             "unix",
             ct: ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(response, Sdk.HarborSdkMcpTicketIssueResponse, statusCode: 201);
+        return Results.Json(response, Sdk.MistyBerrySdkMcpTicketIssueResponse, statusCode: 201);
     }
 
     /// <summary>
@@ -225,7 +225,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>核验通过的账号编号, 无效时返回零</returns>
-    private async Task<long> ResolveAuthorizedCompanionAccountAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<long> ResolveAuthorizedCompanionAccountAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var headers = ctx.Request.Headers;
         var caller = supervisor.ResolveCaller(identity.AppId, headers);
@@ -242,7 +242,7 @@ public sealed partial class KernelSdkSocketHost
             return 0;
         }
 
-        if (headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             var delegation = await FindActiveBackgroundDelegationAsync(identity.AppId, caller.AccountId, ctx.RequestAborted)
                 .ConfigureAwait(false);
@@ -261,7 +261,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>已保存的状态快照</returns>
-    private async Task<IResult> SetCompanionStateAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> SetCompanionStateAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -269,7 +269,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkCompanionStateRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkCompanionStateRequest).ConfigureAwait(false);
         var status = (input.Status ?? string.Empty).Trim().ToLowerInvariant();
         if (!ValidCompanionStatuses.Contains(status) ||
             input.Summary is { Length: > 160 } ||
@@ -306,8 +306,8 @@ public sealed partial class KernelSdkSocketHost
             ctx.RequestAborted).ConfigureAwait(false);
 
         return Results.Json(
-            new HarborSdkCompanionStateResponse(identity.AppId, status, input.Summary?.Trim(), input.BadgeText?.Trim(), now),
-            Sdk.HarborSdkCompanionStateResponse);
+            new MistyBerrySdkCompanionStateResponse(identity.AppId, status, input.Summary?.Trim(), input.BadgeText?.Trim(), now),
+            Sdk.MistyBerrySdkCompanionStateResponse);
     }
 
     /// <summary>
@@ -316,7 +316,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>伴生胶囊状态或 404</returns>
-    private async Task<IResult> GetCompanionStateAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetCompanionStateAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -329,7 +329,7 @@ public sealed partial class KernelSdkSocketHost
             FROM companion_states
             WHERE account_id = $account;
             """,
-            r => new HarborSdkCompanionStateResponse(
+            r => new MistyBerrySdkCompanionStateResponse(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetNullableString(2),
@@ -340,7 +340,7 @@ public sealed partial class KernelSdkSocketHost
 
         return state is null
             ? Error(ctx, 404, "not_found")
-            : Results.Json(state, Sdk.HarborSdkCompanionStateResponse);
+            : Results.Json(state, Sdk.MistyBerrySdkCompanionStateResponse);
     }
 
     /// <summary>
@@ -349,7 +349,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>新建或既有的提议记录</returns>
-    private async Task<IResult> SubmitCompanionProposalAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> SubmitCompanionProposalAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -357,7 +357,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkCompanionProposalRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkCompanionProposalRequest).ConfigureAwait(false);
         var dedupeKey = input.DedupeKey?.Trim() ?? string.Empty;
         var kind = (input.Kind ?? string.Empty).Trim().ToLowerInvariant();
         if (dedupeKey.Length is 0 or > 128 ||
@@ -402,7 +402,7 @@ public sealed partial class KernelSdkSocketHost
         // 相同去重键已存在时直接回传既有状态 (被 rejected 或 grounded 后禁止重复打扰)
         if (existing is not null)
         {
-            return Results.Json(existing, Sdk.HarborSdkCompanionProposalDto);
+            return Results.Json(existing, Sdk.MistyBerrySdkCompanionProposalDto);
         }
 
         var pendingCount = await opsDb.QueryScalarInt64Async("""
@@ -468,7 +468,7 @@ public sealed partial class KernelSdkSocketHost
                 ctx.RequestAborted).ConfigureAwait(false);
         }
 
-        return Results.Json(created!, Sdk.HarborSdkCompanionProposalDto, statusCode: created?.ProposalId == proposalId ? 201 : 200);
+        return Results.Json(created!, Sdk.MistyBerrySdkCompanionProposalDto, statusCode: created?.ProposalId == proposalId ? 201 : 200);
     }
 
     /// <summary>
@@ -477,7 +477,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>提议列表响应</returns>
-    private async Task<IResult> ListCompanionProposalsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListCompanionProposalsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -501,7 +501,7 @@ public sealed partial class KernelSdkSocketHost
             },
             ctx.RequestAborted).ConfigureAwait(false);
 
-        return Results.Json(new HarborSdkCompanionProposalListResponse(items), Sdk.HarborSdkCompanionProposalListResponse);
+        return Results.Json(new MistyBerrySdkCompanionProposalListResponse(items), Sdk.MistyBerrySdkCompanionProposalListResponse);
     }
 
     /// <summary>
@@ -510,7 +510,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>提议记录或 404</returns>
-    private async Task<IResult> GetCompanionProposalAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetCompanionProposalAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -536,7 +536,7 @@ public sealed partial class KernelSdkSocketHost
 
         return item is null
             ? Error(ctx, 404, "not_found")
-            : Results.Json(item, Sdk.HarborSdkCompanionProposalDto);
+            : Results.Json(item, Sdk.MistyBerrySdkCompanionProposalDto);
     }
 
     /// <summary>
@@ -545,7 +545,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>脱敏活跃度快照</returns>
-    private async Task<IResult> GetDesktopPresenceAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetDesktopPresenceAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = await ResolveAuthorizedCompanionAccountAsync(ctx, identity).ConfigureAwait(false);
         if (accountId <= 0)
@@ -558,7 +558,7 @@ public sealed partial class KernelSdkSocketHost
             FROM account_presence_states
             WHERE account_id = $account;
             """,
-            r => new HarborSdkPresenceSnapshot(
+            r => new MistyBerrySdkPresenceSnapshot(
                 r.GetString(0),
                 r.GetInt32(1),
                 r.GetBoolean(2),
@@ -567,8 +567,8 @@ public sealed partial class KernelSdkSocketHost
             ctx.RequestAborted).ConfigureAwait(false);
 
         return Results.Json(
-            snapshot ?? new HarborSdkPresenceSnapshot("idle", 0, false, 0),
-            Sdk.HarborSdkPresenceSnapshot);
+            snapshot ?? new MistyBerrySdkPresenceSnapshot("idle", 0, false, 0),
+            Sdk.MistyBerrySdkPresenceSnapshot);
     }
 
     /// <summary>
@@ -576,7 +576,7 @@ public sealed partial class KernelSdkSocketHost
     /// </summary>
     /// <param name="row">数据库查询行</param>
     /// <returns>提议 DTO</returns>
-    private static HarborSdkCompanionProposalDto MapSdkProposalRow(SqliteRow row) => new(
+    private static MistyBerrySdkCompanionProposalDto MapSdkProposalRow(SqliteRow row) => new(
         row.GetString(0),
         row.GetString(1),
         row.GetString(2),

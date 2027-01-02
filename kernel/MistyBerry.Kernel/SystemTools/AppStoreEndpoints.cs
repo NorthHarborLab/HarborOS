@@ -215,10 +215,10 @@ internal sealed partial class CoreApi
             cancellationToken: Ct);
 
         var distinctSpecs = new Dictionary<string, HostAptDependencySpec>(StringComparer.Ordinal);
-        var parsedRows = new List<(int Index, HarborPackageManifest? Manifest)>(rows.Count);
+        var parsedRows = new List<(int Index, MistyBerryPackageManifest? Manifest)>(rows.Count);
         for (var idx = 0; idx < rows.Count; idx++)
         {
-            var manifest = JsonSerializer.Deserialize(rows[idx].ManifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            var manifest = JsonSerializer.Deserialize(rows[idx].ManifestJson, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             parsedRows.Add((idx, manifest));
             if (manifest?.AptDependencies is not null)
             {
@@ -256,7 +256,7 @@ internal sealed partial class CoreApi
                     var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
                     var state = !row.HasBackend ? "system" : session is not null ? "running" : "stopped";
                     var aptStatuses = MbpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
-                    var pubName = row.PublisherKeyId == "harbor-os"
+                    var pubName = row.PublisherKeyId == "mistyberry-os"
                         ? defaultPublisherName
                         : names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId);
 
@@ -303,7 +303,7 @@ internal sealed partial class CoreApi
                         ActiveRequests: 0,
                         IdleTimeoutSeconds: 0,
                         LastActiveAtMs: null,
-                        PublisherKeyId: "harbor-os",
+                        PublisherKeyId: "mistyberry-os",
                         PublisherName: defaultPublisherName,
                         RequestedCapabilities: [],
                         GrantedCapabilities: [],
@@ -334,7 +334,7 @@ internal sealed partial class CoreApi
             var session = row.HasBackend ? Supervisor.GetSessionSnapshot(row.AppId) : null;
             var state = !row.HasBackend ? (isSystem ? "system" : "static") : session is not null ? "running" : "stopped";
             var aptStatuses = MbpkgPackageInstaller.ResolveMappedAptStatuses(manifest?.AptDependencies, aptLookup);
-            var pubName = row.PublisherKeyId == "harbor-os"
+            var pubName = row.PublisherKeyId == "mistyberry-os"
                 ? defaultPublisherName
                 : names.GetValueOrDefault(row.PublisherKeyId, row.PublisherKeyId);
 
@@ -458,7 +458,7 @@ internal sealed partial class CoreApi
     /// <param name="expectedUpdatedAtMs">批准操作时的安装记录版本</param>
     /// <returns>HTTP 结果</returns>
     private Task<IResult> ExecuteInstallStreamAsync(Stream stream, string[] grants, bool autoInstallApt,
-        HarborRepositoryPackageItemDto? expected = null, bool allowDowngrade = false, long? expectedUpdatedAtMs = null) =>
+        MistyBerryRepositoryPackageItemDto? expected = null, bool allowDowngrade = false, long? expectedUpdatedAtMs = null) =>
         WithPackageChange(async () =>
     {
         try
@@ -511,7 +511,7 @@ internal sealed partial class CoreApi
                 return Error(404, "not_found");
             }
 
-            var baseline = new HarborPackageManifest(
+            var baseline = new MistyBerryPackageManifest(
                 SchemaVersion: 1,
                 sysItem.Id,
                 sysItem.Name,
@@ -522,12 +522,12 @@ internal sealed partial class CoreApi
                 sysItem.DefaultSize,
                 sysItem.MinSize,
                 Capabilities: []);
-            manifestJson = JsonSerializer.Serialize(baseline, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            manifestJson = JsonSerializer.Serialize(baseline, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             await db.ExecuteWriteAsync(
                 """
                 INSERT INTO installed_apps(
                     app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms, is_system, factory_version)
-                VALUES($id, $name, $ver, $en, 0, 'harbor-os', $json, $now, $now, 1, $ver)
+                VALUES($id, $name, $ver, $en, 0, 'mistyberry-os', $json, $now, $now, 1, $ver)
                 """,
                 p =>
                 {
@@ -543,7 +543,7 @@ internal sealed partial class CoreApi
             return Results.Json(sysUpdated, KernelJsonContext.Default.InstalledAppDto);
         }
 
-        var manifest = JsonSerializer.Deserialize(manifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifest = JsonSerializer.Deserialize(manifestJson, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var allowedSet = (manifest?.Capabilities ?? []).ToHashSet(StringComparer.Ordinal);
         var cleanGrants = (input.GrantedCapabilities ?? [])
             .Where(c => allowedSet.Contains(c))
@@ -755,7 +755,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 统一校验应用代理网关请求的三源 Origin 边界与单次 __harbor_ticket 流票据, 杜绝跨源请求回退 Cookie 鉴权
+    /// 统一校验应用代理网关请求的三源 Origin 边界与单次 __mistyberry_ticket 流票据, 杜绝跨源请求回退 Cookie 鉴权
     /// </summary>
     /// <param name="http">当前 HTTP 上下文</param>
     /// <param name="api">当前核心 API 实例</param>
@@ -803,7 +803,7 @@ internal sealed partial class CoreApi
             }
         }
 
-        var hasTicketQuery = http.Request.Query.ContainsKey("__harbor_ticket");
+        var hasTicketQuery = http.Request.Query.ContainsKey("__mistyberry_ticket");
         if (isCrossDesktopOrigin || isCrossDesktopReferer || hasTicketQuery)
         {
             if (!hasTicketQuery)
@@ -848,7 +848,7 @@ internal sealed partial class CoreApi
         var db = http.RequestServices.GetRequiredService<SqliteDatabase>();
         var keys = http.RequestServices.GetRequiredService<MasterKeyProvider>();
         var opts = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
-        var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
+        var bridge = http.RequestServices.GetRequiredService<IMistyBerryHostBridge>();
         var api = new CoreApi(http, db, keys, opts, bridge);
 
         if (await TryInterceptAppProxyOriginOrConsumeTicketAsync(http, api, opts))
@@ -872,7 +872,7 @@ internal sealed partial class CoreApi
             return;
         }
 
-        HarborPackageManifest? manifest = null;
+        MistyBerryPackageManifest? manifest = null;
         var hasBackend = false;
         if (api.Supervisor.DevSessions.TryGetValue(appId, out var dev))
         {
@@ -901,7 +901,7 @@ internal sealed partial class CoreApi
             hasBackend = appRow.HasBackend;
             try
             {
-                manifest = JsonSerializer.Deserialize(appRow.ManifestJson, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+                manifest = JsonSerializer.Deserialize(appRow.ManifestJson, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
             }
             catch (JsonException)
             {
@@ -924,7 +924,7 @@ internal sealed partial class CoreApi
             return;
         }
 
-        var caller = new HarborCallerIdentity(
+        var caller = new MistyBerryCallerIdentity(
             SnowflakeId.Parse(api.User.Profile.Id),
             api.User.Profile.Username,
             api.User.Profile.LinuxUid,
@@ -970,7 +970,7 @@ internal sealed partial class CoreApi
         var db = http.RequestServices.GetRequiredService<SqliteDatabase>();
         var keys = http.RequestServices.GetRequiredService<MasterKeyProvider>();
         var opts = http.RequestServices.GetRequiredService<Configuration.KernelOptions>();
-        var bridge = http.RequestServices.GetRequiredService<IHarborHostBridge>();
+        var bridge = http.RequestServices.GetRequiredService<IMistyBerryHostBridge>();
         var api = new CoreApi(http, db, keys, opts, bridge);
 
         if (await TryInterceptAppProxyOriginOrConsumeTicketAsync(http, api, opts))
@@ -1009,7 +1009,7 @@ internal sealed partial class CoreApi
         }
 
         var subPath = http.Request.RouteValues["subPath"] as string ?? string.Empty;
-        var caller = new HarborCallerIdentity(
+        var caller = new MistyBerryCallerIdentity(
             SnowflakeId.Parse(api.User.Profile.Id),
             api.User.Profile.Username,
             api.User.Profile.LinuxUid,

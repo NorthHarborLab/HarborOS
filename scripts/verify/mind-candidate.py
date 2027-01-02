@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATES = ROOT / 'apps/harbor-mind/server/Micro'
+TEMPLATES = ROOT / 'apps/mistyberry-mind/server/Micro'
 NAMES = {'sum': {'en': 'Quick sum', 'zh-CN': '快速合计'},
          'checklist': {'en': 'Checklist', 'zh-CN': '核对清单'}}
 

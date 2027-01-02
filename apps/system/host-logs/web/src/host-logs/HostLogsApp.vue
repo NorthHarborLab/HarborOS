@@ -4,7 +4,7 @@ import {
   AppSidebarLayout,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   useWindowSettings,
   type AppNavItem,
   type DesktopOpenParams,
@@ -22,7 +22,7 @@ import { intentFilters, timestamp } from "./journal";
 
 const ToolsWorkspace = defineAsyncComponent(() => import("./components/ToolsWorkspace.vue"));
 
-const { client, feedback, readyPromise } = useHarborDesktop({
+const { client, feedback, readyPromise } = useMistyBerryDesktop({
   onWindowOpened: receive,
 });
 const bootLoading = useAppLoading({ delayMs: 100 });

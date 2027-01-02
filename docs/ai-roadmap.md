@@ -25,17 +25,17 @@
 
 | 阶段 | 已实现和验证的范围 | 尚待验证或明确的边界 |
 | --- | --- | --- |
-| 一 | 直连只发单条用户原文，编程助手按轮次选择历史与工具。[模型和 CLI 输入能力](sdk.md#轮次事件能力与上下文)由实际目录和模型元数据决定。两条路径的[轮次事件](../apps/harbor-agent/server/Store.cs)均含来源、增量、工具、可用的用量和唯一终态。已验证中断、错误及重启恢复。 | 原生 API 已接 OpenAI 兼容协议。其他协议逐个验证。未报告的 CLI 用量可能采用估算。 |
+| 一 | 直连只发单条用户原文，编程助手按轮次选择历史与工具。[模型和 CLI 输入能力](sdk.md#轮次事件能力与上下文)由实际目录和模型元数据决定。两条路径的[轮次事件](../apps/mistyberry-agent/server/Store.cs)均含来源、增量、工具、可用的用量和唯一终态。已验证中断、错误及重启恢复。 | 原生 API 已接 OpenAI 兼容协议。其他协议逐个验证。未报告的 CLI 用量可能采用估算。 |
 | 二 | agy 工作区和隔离调用共用[双向 ACP](../apps/system/ai-runtime/server/Acp.cs)。已在协议进程测试中核对握手、模式、模型、历史、续接、分叉、权限及取消，并回归 Codex App Server。 | 实际 agy 1.6.7 已验证握手及未登录拒绝。真实登录后的模型推理、审批和厂商账单待验。只开放文本、图片和已实现的会话操作。未声明音频、代理文件系统和终端。 |
 | 三 | [管理库](../apps/system/ai-runtime/management/SyncPlan.cs)与 AI 配置可逐平台核对 Skill 和 MCP 的授权、托管、写入和撤回。外部变更阻止整批提交。测试覆盖跨账号拒绝、过期复核和提交后读盘。 | 配置同步、平台登录、单次工具授权分别管理。平台保存原生凭据。未进行生产 OAuth 登录和真实账号目录变更。 |
-| 四 | 主区和侧聊接入[附件和引用](../apps/harbor-agent/README.md#发送附件)。文本、图片、压缩包条目、文档选区、代码行及对话摘录在发送和出队时校验。可搜索和置顶项目，搜索、收藏、改名、归档及恢复会话。更新时检查写入冲突。 | 隔离桌面已验证图片与选区发送、切换会话时的草稿隔离和双窗口写入冲突。PDF 仅识别文本层。直连仍仅接受原文。外部模型效果和生产环境待验。 |
-| 五 | 接入[开发页面验证](../apps/harbor-agent/README.md#验证开发页面)。用户可编排或审阅模型建议，确认后在独立浏览器执行并查看截图、断言和记录。 | 限定当前账号的工作区与手工确认的开发端口。生产环境的 Host Agent、systemd 和 cgroup 回收仍需现场验收。 |
+| 四 | 主区和侧聊接入[附件和引用](../apps/mistyberry-agent/README.md#发送附件)。文本、图片、压缩包条目、文档选区、代码行及对话摘录在发送和出队时校验。可搜索和置顶项目，搜索、收藏、改名、归档及恢复会话。更新时检查写入冲突。 | 隔离桌面已验证图片与选区发送、切换会话时的草稿隔离和双窗口写入冲突。PDF 仅识别文本层。直连仍仅接受原文。外部模型效果和生产环境待验。 |
+| 五 | 接入[开发页面验证](../apps/mistyberry-agent/README.md#验证开发页面)。用户可编排或审阅模型建议，确认后在独立浏览器执行并查看截图、断言和记录。 | 限定当前账号的工作区与手工确认的开发端口。生产环境的 Host Agent、systemd 和 cgroup 回收仍需现场验收。 |
 | 六 | 新增三个 ACP 工作区引擎。五个平台共用 Skill、MCP 授权和撤回。OpenCode 与 DeepSeek Harness 已用真实 CLI 和回环模型验证跨进程续接。 | Cursor 已验证未登录拒绝，登录后的模型和工具待验。三家外部账号、实际费用和生产 OAuth 均未验收。 |
 | 七 | [Agent 1.13.0](#第七阶段的编程助手与团队) 接入按轮上下文、预算、差异审批、断网测试、目标和团队。 | 回环模型与真实 Git 在隔离目录验证。厂商账号、实际账单及生产升级需单独验收。 |
 
 ### 第四阶段的附件交互
 
-1.10.0 在 1.9.0 的分片上传和按范围发送基础上，改为[输入区自动上传](../apps/harbor-agent/README.md#发送附件)。[附件卡片](../apps/harbor-agent/web/src/dev-workbench/components/AttachmentCard.vue)保留在对应草稿中，[附件准备过程](../apps/harbor-agent/web/src/dev-workbench/helpers/attachmentDraft.ts)只更新原卡片。此项更新只需替换 Agent，沿用上一批内核及 Runtime。
+1.10.0 在 1.9.0 的分片上传和按范围发送基础上，改为[输入区自动上传](../apps/mistyberry-agent/README.md#发送附件)。[附件卡片](../apps/mistyberry-agent/web/src/dev-workbench/components/AttachmentCard.vue)保留在对应草稿中，[附件准备过程](../apps/mistyberry-agent/web/src/dev-workbench/helpers/attachmentDraft.ts)只更新原卡片。此项更新只需替换 Agent，沿用上一批内核及 Runtime。
 
 - 主对话和侧聊共用一套操作。点击附件按钮直接使用系统文件选择器。粘贴截图、拖入文件或选择多个文件后立即在输入区显示附件并自动上传，用户可以继续打字。
 - 图片显示缩略图，文件显示名称。小型可读文件自动准备，只有需要选择范围或条目的文件才展开行内选项。进度、失败、重试和移除都在原位处理。
@@ -80,10 +80,10 @@
 
 ### 第七阶段的编程助手与团队
 
-本阶段只更新 MistyBerry Agent 至 1.13.0，沿用第六阶段内核、AI Runtime 1.4.0、AI 配置 1.4.0 与桌面 SDK 1.6.1。Agent 可独立升级。[设计决定](adr/0069-agent-harness.md)、[操作指南](../apps/harbor-agent/README.md#编程助手的补丁与测试)和[验收命令](testing.md#编程助手与团队验收)记录了边界。
+本阶段只更新 MistyBerry Agent 至 1.13.0，沿用第六阶段内核、AI Runtime 1.4.0、AI 配置 1.4.0 与桌面 SDK 1.6.1。Agent 可独立升级。[设计决定](adr/0069-agent-harness.md)、[操作指南](../apps/mistyberry-agent/README.md#编程助手的补丁与测试)和[验收命令](testing.md#编程助手与团队验收)记录了边界。
 
-- [编程助手](../apps/harbor-agent/server/Harness.cs)可以按轮排除历史，限制推理、工具与累计文本。文件按差异审批，租约内复核版本。固定运行器在断网环境执行 Python 或 Node 测试。用户决定是否向模型返回退出码及输出。直连保留单条原文。
-- [会话目标](../apps/harbor-agent/server/Goals.cs)与[项目团队](../apps/harbor-agent/server/Teams.cs)共用轮次受理事务。团队在同项目的独立工作树上协作，前台按顺序派发，前置成员由用户确认达标。未审批的模型建议不能合并。窗口关闭后不自动派发。
+- [编程助手](../apps/mistyberry-agent/server/Harness.cs)可以按轮排除历史，限制推理、工具与累计文本。文件按差异审批，租约内复核版本。固定运行器在断网环境执行 Python 或 Node 测试。用户决定是否向模型返回退出码及输出。直连保留单条原文。
+- [会话目标](../apps/mistyberry-agent/server/Goals.cs)与[项目团队](../apps/mistyberry-agent/server/Teams.cs)共用轮次受理事务。团队在同项目的独立工作树上协作，前台按顺序派发，前置成员由用户确认达标。未审批的模型建议不能合并。窗口关闭后不自动派发。
 - [交付与回退](deployment.md#第七阶段-agent-升级)分别记录候选演练和真实部署。生产验收需核对实际账号授权、供应商费用、工作区权限、第三方 CLI 行为以及恢复后的数据，不使用模拟响应代替。
 
 ## 首次基线核对
@@ -94,7 +94,7 @@
 
 ### 一、纯净 API 与统一协议
 
-- 已实现。[引擎注册](../apps/system/ai-runtime/server/Engines.cs)和[能力定义](../apps/system/ai-runtime/management/EngineDefinition.cs)管理 Codex、agy 和 OpenAI 兼容协议。模型走内核网关，密钥和预算留在内核。[模型轮次](../apps/harbor-agent/server/ModelTurns.cs)分开单条原文与编程助手，直连不注入系统指令、历史、Skill、MCP 或工作区工具。
+- 已实现。[引擎注册](../apps/system/ai-runtime/server/Engines.cs)和[能力定义](../apps/system/ai-runtime/management/EngineDefinition.cs)管理 Codex、agy 和 OpenAI 兼容协议。模型走内核网关，密钥和预算留在内核。[模型轮次](../apps/mistyberry-agent/server/ModelTurns.cs)分开单条原文与编程助手，直连不注入系统指令、历史、Skill、MCP 或工作区工具。
 - 待补齐。统一模型和原生 CLI 的可消费事件语义、工具状态、用量与唯一终态。让调用方依据实际发现的输入能力决定能否发送，而非根据平台名称推测。为未知能力、断流和错误建立契约测试。
 
 ### 二、agy ACP 与 Codex App Server
@@ -109,14 +109,14 @@
 
 ### 四、上下文与工作区
 
-- 已实现。项目绑定、默认引擎和模型、工作树、项目筛选置顶、会话管理、排队、侧聊和原生历史已有入口。附件、引用存在界面组件，但 [Agent 的提交路径](../apps/harbor-agent/server/Sessions.cs)仍拒绝非空输入。
+- 已实现。项目绑定、默认引擎和模型、工作树、项目筛选置顶、会话管理、排队、侧聊和原生历史已有入口。附件、引用存在界面组件，但 [Agent 的提交路径](../apps/mistyberry-agent/server/Sessions.cs)仍拒绝非空输入。
 - 待补齐。让用户在发送前检查图片、文本、文件及行范围和对话摘录。验证来源、账号、工作区、大小、内容版本和接收引擎，支持删除、失败重试和重开核对。原生模型按能力使用结构化输入，直连保持仅发送显式文本。补齐项目与会话的保存、搜索、恢复、归档及并发保护，覆盖主区和侧聊。
 
 ### 五至七、首次规划的验收范围
 
 - 第五阶段由浏览器接收显式授权，按工作区隔离操作并展示页面、截图、交互结果和验证记录。初始版本的端口预览只覆盖打开页面。
 - 第六阶段按具体平台验证安装、登录、模型、输入、操作、计费、取消与恢复，加入引擎目录后才能宣称已接入。
-- 第七阶段在[编程助手和受控派工](../apps/harbor-agent/README.md)上完善上下文策略、补丁和测试、任务协作、资源与费用控制。真实账号、真实平台、生产升级与回退需要独立验收。
+- 第七阶段在[编程助手和受控派工](../apps/mistyberry-agent/README.md)上完善上下文策略、补丁和测试、任务协作、资源与费用控制。真实账号、真实平台、生产升级与回退需要独立验收。
 
 ## 基线证据和交付
 

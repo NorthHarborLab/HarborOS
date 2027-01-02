@@ -21,10 +21,10 @@ internal static class FileDiscovery
     /// <param name="body">固定字段的请求正文</param>
     /// <param name="ct">断线或超时取消信号</param>
     /// <returns>提供方查询摘要或仅供文件管理本人的定位结果</returns>
-    internal static JsonObject Handle(HarborCallerIdentity caller, HttpRequest request, string action, JsonObject body,
+    internal static JsonObject Handle(MistyBerryCallerIdentity caller, HttpRequest request, string action, JsonObject body,
         CancellationToken ct)
     {
-        if (caller.AccountId <= 0 || !request.Headers.ContainsKey(HarborAppHost.HeaderTraceId) || request.QueryString.HasValue)
+        if (caller.AccountId <= 0 || !request.Headers.ContainsKey(MistyBerryAppHost.HeaderTraceId) || request.QueryString.HasValue)
         {
             throw new UnauthorizedAccessException();
         }
@@ -36,9 +36,9 @@ internal static class FileDiscovery
         {
             return Reveal(executor, caller.AccountId, token, ct);
         }
-        var encoded = request.Headers["X-Harbor-Source-Root"].ToString();
+        var encoded = request.Headers["X-MistyBerry-Source-Root"].ToString();
         if (action != "discovery/query" || caller.IsAdmin || caller.SudoActive || encoded.Length == 0 ||
-            !Guid.TryParseExact(request.Headers["X-Harbor-Source-Generation"], "N", out _))
+            !Guid.TryParseExact(request.Headers["X-MistyBerry-Source-Generation"], "N", out _))
         {
             throw new UnauthorizedAccessException();
         }

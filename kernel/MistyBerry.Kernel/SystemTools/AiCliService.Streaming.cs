@@ -64,7 +64,7 @@ public sealed partial class AiCliService
         long accountId,
         uint? linuxUid,
         bool sudoActive,
-        HarborSdkAiCliTurnRequest request,
+        MistyBerrySdkAiCliTurnRequest request,
         CancellationToken ct)
     {
         var engine = (request.Engine ?? string.Empty).Trim().ToLowerInvariant();
@@ -137,11 +137,11 @@ public sealed partial class AiCliService
     /// <returns>本轮执行的令牌与会话摘要</returns>
     internal async Task<AiCliTurnSummary> StreamTurnAsync(
         AiCliTurnPreparation prepared,
-        HarborSdkAiCliTurnRequest request,
+        MistyBerrySdkAiCliTurnRequest request,
         string? resolvedWorkspaceRoot,
         long? reservationInvocationId,
         Func<Task>? onDispatched,
-        Func<HarborSdkAiCliTurnEvent, CancellationToken, Task> emit,
+        Func<MistyBerrySdkAiCliTurnEvent, CancellationToken, Task> emit,
         CancellationToken ct,
         Func<string, CancellationToken, Task<AiCliCleanroomMcpSession?>>? cleanroomMcpFactory = null,
         ControlKey? control = null)
@@ -160,7 +160,7 @@ public sealed partial class AiCliService
 
         if (cleanroom)
         {
-            sandboxRoot = Path.Combine(Path.GetTempPath(), $"harbor-ai-cli-turn-{Guid.NewGuid():N}");
+            sandboxRoot = Path.Combine(Path.GetTempPath(), $"mistyberry-ai-cli-turn-{Guid.NewGuid():N}");
             var sandboxDir = Path.Combine(sandboxRoot, "work");
             var tempHome = Path.Combine(sandboxRoot, "home");
             Directory.CreateDirectory(sandboxDir);
@@ -244,8 +244,8 @@ public sealed partial class AiCliService
             }
             string[] cliArgs = prepared.Engine == EngineCodex && cleanroom && mcpDescriptor is not null
                 ? [
-                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/harbor-mcp/bin/harbor-mcp-bridge\"",
-                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/harbor-mcp/sock/mcp.sock\"]",
+                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/mistyberry-mcp/bin/mistyberry-mcp-bridge\"",
+                    "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/mistyberry-mcp/sock/mcp.sock\"]",
                     "app-server", "--stdio"
                 ]
                 : Launch(prepared.Engine).Arguments;
@@ -271,7 +271,7 @@ public sealed partial class AiCliService
             }
 
             await emit(
-                new HarborSdkAiCliTurnEvent(
+                new MistyBerrySdkAiCliTurnEvent(
                     Kind: "done",
                     ExternalSessionId: externalSessionId,
                     PromptTokens: promptTokens,
@@ -317,10 +317,10 @@ public sealed partial class AiCliService
             list.AddRange(bwrapPrefix);
             list.Add("--ro-bind");
             list.Add(bridgeDir);
-            list.Add("/run/harbor-mcp/bin");
+            list.Add("/run/mistyberry-mcp/bin");
             list.Add("--bind");
             list.Add(descriptor.HostSocketDirectory);
-            list.Add("/run/harbor-mcp/sock");
+            list.Add("/run/mistyberry-mcp/sock");
             return list.ToArray();
         }
 
@@ -331,10 +331,10 @@ public sealed partial class AiCliService
 
         list.Add("--ro-bind");
         list.Add(bridgeDir);
-        list.Add("/run/harbor-mcp/bin");
+        list.Add("/run/mistyberry-mcp/bin");
         list.Add("--bind");
         list.Add(descriptor.HostSocketDirectory);
-        list.Add("/run/harbor-mcp/sock");
+        list.Add("/run/mistyberry-mcp/sock");
         for (var i = sepIndex; i < bwrapPrefix.Length; i++)
         {
             list.Add(bwrapPrefix[i]);

@@ -32,12 +32,12 @@ bash scripts/sdk/export-sdk-artifacts.sh
     pnpm run "$task"
   done
   pnpm test:browser --list
-  if [[ "${HARBOR_VERIFY_BROWSER:-0}" == 1 ]]; then
+  if [[ "${MISTYBERRY_VERIFY_BROWSER:-0}" == 1 ]]; then
     (cd ../apps/system/user-management/web && pnpm install --frozen-lockfile --ignore-scripts --prefer-offline)
-    export HARBOR_TEST_WEB_SERVER_COMMAND="pnpm --filter @desktop/shell dev"
-    export HARBOR_DESKTOP_PORT="${HARBOR_DESKTOP_PORT:-45681}"
-    export HARBOR_TEST_BASE_URL="http://127.0.0.1:$HARBOR_DESKTOP_PORT"
-    export HARBOR_API_URL="http://127.0.0.1:1"
+    export MISTYBERRY_TEST_WEB_SERVER_COMMAND="pnpm --filter @desktop/shell dev"
+    export MISTYBERRY_DESKTOP_PORT="${MISTYBERRY_DESKTOP_PORT:-45681}"
+    export MISTYBERRY_TEST_BASE_URL="http://127.0.0.1:$MISTYBERRY_DESKTOP_PORT"
+    export MISTYBERRY_API_URL="http://127.0.0.1:1"
     pnpm test:browser tests/enum-dictionary-seed.spec.ts tests/motion.spec.ts \
       tests/primary-buttons.spec.ts tests/temporary-password.spec.ts --workers=3 --timeout=45000
   fi
@@ -48,16 +48,16 @@ cp -R web/apps/shell/dist "$shell_dir"
 
 echo "==> 校验内核系统包白名单及独立应用目录"
 node web/scripts/check-packages.mjs
-if [[ -n "${HARBOR_CANDIDATE_DIR:-}" ]]; then
-  mkdir -m 700 -- "$HARBOR_CANDIDATE_DIR"
-  work="$(realpath "$HARBOR_CANDIDATE_DIR")"
+if [[ -n "${MISTYBERRY_CANDIDATE_DIR:-}" ]]; then
+  mkdir -m 700 -- "$MISTYBERRY_CANDIDATE_DIR"
+  work="$(realpath "$MISTYBERRY_CANDIDATE_DIR")"
 else
   work="$(mktemp -d)"
   trap 'rm -rf -- "$work"' EXIT
 fi
-export HARBOR_STAGE_PARENT="$work"
+export MISTYBERRY_STAGE_PARENT="$work"
 # 默认串行执行以控制 Native AOT 内存占用, 可在 CI 上显式配置并发度
-jobs="${HARBOR_VERIFY_JOBS:-1}"
+jobs="${MISTYBERRY_VERIFY_JOBS:-1}"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]]
 printf '%s\0' apps/system/*/manifest.json apps/*/manifest.json |
   xargs -0 -n 1 -P "$jobs" bash scripts/verify/verify-app.sh

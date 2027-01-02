@@ -32,10 +32,10 @@ public sealed partial class M3PackageRuntimeTests
     [Fact]
     public async Task NativePhotoDirectoryRoundTrip()
     {
-        var stage = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_STAGE")!;
+        var stage = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_STAGE")!;
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var folder = Directory.CreateDirectory(Path.Combine(home, "harbor-test-" + Guid.NewGuid().ToString("N")));
-        var outside = Directory.CreateDirectory(Path.Combine(home, "harbor-move-" + Guid.NewGuid().ToString("N")));
+        var folder = Directory.CreateDirectory(Path.Combine(home, "mistyberry-test-" + Guid.NewGuid().ToString("N")));
+        var outside = Directory.CreateDirectory(Path.Combine(home, "mistyberry-move-" + Guid.NewGuid().ToString("N")));
         try
         {
             // 固定传感器采样, 保留真实前台让位与冷却逻辑, 避免并行编译导致主机热抑制
@@ -70,27 +70,27 @@ public sealed partial class M3PackageRuntimeTests
             Assert.Equal("home", Assert.Single(realPlaces.EnumerateArray()).GetProperty("id").GetString());
             var (pub, key) = PackageSigner.GenerateKeyPair();
             using var archive = new MemoryStream();
-            MbpkgArchiveBuilder.PackDirectory(Path.Combine(stage, "harbor-photos"), archive, key, pub);
+            MbpkgArchiveBuilder.PackDirectory(Path.Combine(stage, "mistyberry-photos"), archive, key, pub);
             await SendJsonAsync("system/apps/publishers", JsonSerializer.Serialize(
                 new TrustPublisherInput("Photos test", pub), KernelJsonContext.Default.TrustPublisherInput), 201);
-            var baseline = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_BASELINE");
+            var baseline = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_BASELINE");
             if (!string.IsNullOrWhiteSpace(baseline))
             {
                 using var previous = new MemoryStream();
                 MbpkgArchiveBuilder.PackDirectory(baseline, previous, key, pub);
                 await SendJsonAsync("system/apps/install",
-                    $$"""{"fileName":"harbor-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(previous.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
-                var oldSettings = await SendJsonAsync("apps/harbor-photos/settings", """{"quota":67,"flags":0}""");
+                    $$"""{"fileName":"mistyberry-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(previous.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+                var oldSettings = await SendJsonAsync("apps/mistyberry-photos/settings", """{"quota":67,"flags":0}""");
                 Assert.Equal(67, oldSettings.GetProperty("quota").GetInt32());
             }
             await SendJsonAsync("system/apps/install",
-                $$"""{"fileName":"harbor-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
+                $$"""{"fileName":"mistyberry-photos.mbpkg","contentBase64":"{{Convert.ToBase64String(archive.ToArray())}}","grantedCapabilities":["db.sqlite","service.local-files.sources","service.local-files.share","tasks.write"]}""", 201);
             if (!string.IsNullOrWhiteSpace(baseline))
             {
-                var migrated = await SendJsonAsync("apps/harbor-photos/settings");
+                var migrated = await SendJsonAsync("apps/mistyberry-photos/settings");
                 Assert.Equal(67, migrated.GetProperty("quota").GetInt32());
                 Assert.Equal(0, migrated.GetProperty("flags").GetInt32());
-                Assert.Empty((await SendJsonAsync("apps/harbor-photos/sources")).EnumerateArray());
+                Assert.Empty((await SendJsonAsync("apps/mistyberry-photos/sources")).EnumerateArray());
             }
             Assert.Equal("photos", Assert.Single((await SendJsonAsync(catalog)).EnumerateArray()).GetProperty("key").GetString());
             const string library = "apps/local-files/libraries/photos";
@@ -98,24 +98,24 @@ public sealed partial class M3PackageRuntimeTests
             var fixture = Convert.FromBase64String(
                 "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABLAAEBAAAAAAAAAAAAAAAAAAAACAEBAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIACAAIAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AJ/AAAAAAAB//9k=");
             await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "山.jpg"), fixture);
-            var idle = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_IDLE") == "1";
-            var restart = idle || Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_RESTART") == "1";
+            var idle = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_IDLE") == "1";
+            var restart = idle || Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_RESTART") == "1";
             if (restart)
             {
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "remove.jpg"), fixture);
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "move.jpg"), fixture);
             }
-            if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_IMPORT") == "1")
+            if (Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_IMPORT") == "1")
             {
                 await VerifyImportAsync(outside.FullName, fixture);
             }
             var grant = await SendJsonAsync("system/file-grants",
-                $$"""{"appId":"harbor-photos","path":"{{folder.FullName}}","isDirectory":true,"backgroundIndex":true}""");
+                $$"""{"appId":"mistyberry-photos","path":"{{folder.FullName}}","isDirectory":true,"backgroundIndex":true}""");
             var id = grant.GetProperty("grantToken").GetString();
             var ops = _app.Services.GetRequiredKeyedService<SqliteDatabase>("Ops");
             Assert.Equal(1, await ops.QueryScalarInt64Async(
                 "SELECT count(*) FROM os_event_log WHERE topic='os.sources.changed' AND account_id>0"));
-            var dbPath = Path.Combine(_tempDir, "app-data", "harbor-photos", "photos.db");
+            var dbPath = Path.Combine(_tempDir, "app-data", "mistyberry-photos", "photos.db");
             using var photos = new SqliteDatabase(dbPath, readOnly: true);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(55));
             while (!File.Exists(dbPath) || await photos.QueryScalarInt64Async(
@@ -134,7 +134,7 @@ public sealed partial class M3PackageRuntimeTests
                     "SELECT coalesce(max(asset_id),0) FROM assets WHERE path=$path AND physical IS NOT NULL",
                     p => p.AddWithValue("$path", name));
                 var supervisor = _app.Services.GetRequiredService<AppProcessSupervisor>();
-                var started = await supervisor.EnsureRunningAsync("harbor-photos");
+                var started = await supervisor.EnsureRunningAsync("mistyberry-photos");
                 if (idle)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(305));
@@ -148,7 +148,7 @@ public sealed partial class M3PackageRuntimeTests
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "copy.png"), fixture);
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "hidden.jpg"), fixture);
                 var ignored = Directory.CreateDirectory(Path.Combine(folder.FullName, "private"));
-                await File.WriteAllTextAsync(Path.Combine(ignored.FullName, ".harborignore"), "exclude");
+                await File.WriteAllTextAsync(Path.Combine(ignored.FullName, ".mistyberryignore"), "exclude");
                 File.Move(Path.Combine(folder.FullName, "hidden.jpg"), Path.Combine(ignored.FullName, "hidden.jpg"));
                 name = "山林.jpg";
                 File.Move(Path.Combine(folder.FullName, "山.jpg"), Path.Combine(folder.FullName, name));
@@ -167,7 +167,7 @@ public sealed partial class M3PackageRuntimeTests
                               'assets',(SELECT count(*) FROM assets WHERE source=s.id))
                             FROM sources s WHERE s.id=$id
                             """, p => p.AddWithValue("$id", id));
-                        var running = supervisor.GetSessionSnapshot("harbor-photos");
+                        var running = supervisor.GetSessionSnapshot("mistyberry-photos");
                         var detail = $"重启后等待 {elapsed.ElapsedMilliseconds} ms, 进程 {running?.Pid}, 来源 {state}";
                         Console.WriteLine(detail);
                         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(100), detail);
@@ -182,16 +182,16 @@ public sealed partial class M3PackageRuntimeTests
                     Assert.Equal(initialAsset, await photos.QueryScalarInt64Async("SELECT asset_id FROM assets WHERE path=$path",
                         p => p.AddWithValue("$path", name)));
                 }
-                Assert.NotEqual(started.Pid, Assert.IsType<RunningAppSession>(supervisor.GetSessionSnapshot("harbor-photos")).Pid);
+                Assert.NotEqual(started.Pid, Assert.IsType<RunningAppSession>(supervisor.GetSessionSnapshot("mistyberry-photos")).Pid);
                 Console.WriteLine($"常驻进程自行恢复并完成对账, 耗时 {elapsed.ElapsedMilliseconds} ms");
             }
-            var status = await SendJsonAsync("apps/harbor-photos/sources");
+            var status = await SendJsonAsync("apps/mistyberry-photos/sources");
             Assert.Equal(name == "山.jpg" ? 1 : 2, status[0].GetProperty("count").GetInt32());
             Assert.False(status[0].GetProperty("preview").GetBoolean());
-            using var blocked = await SendRawAsync($"apps/harbor-photos/sources/{id}/preview?path={Uri.EscapeDataString(name)}", null, 403);
-            var search = $"apps/harbor-photos/sources/{id}/search?q=%E5%B1%B1";
+            using var blocked = await SendRawAsync($"apps/mistyberry-photos/sources/{id}/preview?path={Uri.EscapeDataString(name)}", null, 403);
+            var search = $"apps/mistyberry-photos/sources/{id}/search?q=%E5%B1%B1";
             Assert.Equal(name, (await SendJsonAsync(search))[0].GetString());
-            var byExtension = $"apps/harbor-photos/sources/{id}/search?q=jpg";
+            var byExtension = $"apps/mistyberry-photos/sources/{id}/search?q=jpg";
             Assert.Equal(name, (await SendJsonAsync(byExtension))[0].GetString());
             await File.WriteAllTextAsync(Path.Combine(folder.FullName, ".nomedia"), "");
             Assert.Empty((await SendJsonAsync(search)).EnumerateArray());
@@ -202,11 +202,11 @@ public sealed partial class M3PackageRuntimeTests
             using var result = new MemoryStream();
             pending.Response.Body = result;
             var account = await db.QueryScalarInt64Async("SELECT id FROM accounts WHERE username='admin'");
-            var caller = new HarborCallerIdentity(account, "admin", MistyBerry.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid(),
+            var caller = new MistyBerryCallerIdentity(account, "admin", MistyBerry.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid(),
                 false, false, "test");
             pending.Features.Set(new SourceScope(folder.FullName, id!, null, null, async () =>
             {
-                using var revoked = await SendRawAsync($"apps/harbor-photos/sources/{id}", null, 204, "DELETE");
+                using var revoked = await SendRawAsync($"apps/mistyberry-photos/sources/{id}", null, 204, "DELETE");
                 return await db.QueryScalarInt64Async("SELECT count(*) FROM active_source_grants WHERE id=$id",
                     p => p.AddWithValue("$id", id)) != 0;
             }));
@@ -214,7 +214,7 @@ public sealed partial class M3PackageRuntimeTests
                 .ProxyHttpAsync(pending, "local-files", "sources/snapshot", caller);
             Assert.Equal(403, pending.Response.StatusCode);
             Assert.Equal(0, result.Length);
-            Assert.Empty((await SendJsonAsync("apps/harbor-photos/sources")).EnumerateArray());
+            Assert.Empty((await SendJsonAsync("apps/mistyberry-photos/sources")).EnumerateArray());
             Assert.Equal(0, await photos.QueryScalarInt64Async("SELECT count(*) FROM assets"));
             Assert.Equal(2, await ops.QueryScalarInt64Async(
                 "SELECT count(*) FROM os_event_log WHERE topic='os.sources.changed' AND account_id>0"));
@@ -224,7 +224,7 @@ public sealed partial class M3PackageRuntimeTests
                 movie.Position = 150L * 1048576;
                 movie.WriteByte(77);
             }
-            var privacyTest = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_PRIVACY") == "1";
+            var privacyTest = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_PRIVACY") == "1";
             if (privacyTest)
             {
                 var sample = new ProcessStartInfo("ffmpeg") { UseShellExecute = false };
@@ -237,10 +237,10 @@ public sealed partial class M3PackageRuntimeTests
                 await encoder.WaitForExitAsync();
                 Assert.Equal(0, encoder.ExitCode);
             }
-            using var background = await SendRawAsync("apps/harbor-photos/settings",
+            using var background = await SendRawAsync("apps/mistyberry-photos/settings",
                 """{"flags":2,"paused":false,"quota":64}""", 200);
             var replacement = await SendJsonAsync("system/file-grants",
-                $$"""{"appId":"harbor-photos","path":"{{folder.FullName}}","isDirectory":true,"backgroundIndex":true,"preview":true,"media":true,"derive":true,"largeVideo":true}""");
+                $$"""{"appId":"mistyberry-photos","path":"{{folder.FullName}}","isDirectory":true,"backgroundIndex":true,"preview":true,"media":true,"derive":true,"largeVideo":true}""");
             Assert.NotEqual(id, replacement.GetProperty("grantToken").GetString());
             using var stale = await SendRawAsync(search, null, 403);
             var secondId = replacement.GetProperty("grantToken").GetString();
@@ -258,7 +258,7 @@ public sealed partial class M3PackageRuntimeTests
                 Assert.False(another.IsCancellationRequested, $"重授权后未能为 {name} 生成缩略图和场景");
                 await Task.Delay(500);
             }
-            if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_AGENT") is { } agent)
+            if (Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_AGENT") is { } agent)
             {
                 await VerifyPhotoSearchAsync(db, agent, secondId!, name, folder.FullName);
             }
@@ -266,8 +266,8 @@ public sealed partial class M3PackageRuntimeTests
             await VerifySemanticAndWritebackAsync(photos, folder.FullName, secondId!, name, fixture);
             if (privacyTest)
             {
-                const string route = "apps/harbor-photos/privacy";
-                var media = (await SendJsonAsync("apps/harbor-photos/gallery")).GetProperty("items").EnumerateArray();
+                const string route = "apps/mistyberry-photos/privacy";
+                var media = (await SendJsonAsync("apps/mistyberry-photos/gallery")).GetProperty("items").EnumerateArray();
                 var fixtureKey = media.Single(row => row.GetProperty("path").GetString() == "movie.mp4").GetProperty("key").GetString();
                 await SendJsonAsync(route, $$"""{"items":[{"source":"{{secondId}}","key":"{{fixtureKey}}"}],"decision":"ordinary"}""");
                 await SendJsonAsync(route, """{"options":{"flags":5,"threshold":95,"words":[]}}""");
@@ -286,21 +286,21 @@ public sealed partial class M3PackageRuntimeTests
                 }
                 await SendJsonAsync(route, """{"options":{"flags":0,"threshold":55,"words":[]}}""");
             }
-            var preview = $"apps/harbor-photos/sources/{secondId}/preview?path={Uri.EscapeDataString(name)}";
+            var preview = $"apps/mistyberry-photos/sources/{secondId}/preview?path={Uri.EscapeDataString(name)}";
             using var loaded = await SendRawAsync(preview, null);
             Assert.Equal(fixture, Convert.FromBase64String(await loaded.Content.ReadAsStringAsync()));
             await VerifySharingAsync(db, secondId!, Path.Combine(folder.FullName, name), fixture);
             // 两个目录下的同名文件和子目录必须保持独立, 排序后再分页
             var other = await SendJsonAsync("system/file-grants",
-                $$"""{"appId":"harbor-photos","path":"{{outside.FullName}}","isDirectory":true,"backgroundIndex":true}""");
+                $$"""{"appId":"mistyberry-photos","path":"{{outside.FullName}}","isDirectory":true,"backgroundIndex":true}""");
             foreach (var root in new[] { folder, outside })
             {
                 Directory.CreateDirectory(Path.Combine(root.FullName, "travel"));
                 await File.WriteAllTextAsync(Path.Combine(root.FullName, "travel.txt"), "test");
             }
-            if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_VOLUME") == "1")
+            if (Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_VOLUME") == "1")
             {
-                using var pause = await SendRawAsync("apps/harbor-photos/settings",
+                using var pause = await SendRawAsync("apps/mistyberry-photos/settings",
                     """{"flags":2,"paused":true,"quota":64}""");
                 var roots = new[] { folder.FullName, outside.FullName };
                 var ids = new[] { secondId!, other.GetProperty("grantToken").GetString()! };
@@ -310,7 +310,7 @@ public sealed partial class M3PackageRuntimeTests
                     {
                         File.WriteAllBytes(Path.Combine(roots[n], $"test-{i}.jpg"), fixture);
                     }
-                    using var refresh = await SendRawAsync($"apps/harbor-photos/sources/{ids[n]}", "{}", 204);
+                    using var refresh = await SendRawAsync($"apps/mistyberry-photos/sources/{ids[n]}", "{}", 204);
                 }
                 using var indexing = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                 while (await photos.QueryScalarInt64Async("SELECT count(*) FROM assets WHERE path LIKE 'test-%'") != 10000)
@@ -322,7 +322,7 @@ public sealed partial class M3PackageRuntimeTests
                 string? cursor = null;
                 do
                 {
-                    var page = await SendJsonAsync("apps/harbor-photos/gallery" + (cursor is null ? "" : "?cursor=" + cursor));
+                    var page = await SendJsonAsync("apps/mistyberry-photos/gallery" + (cursor is null ? "" : "?cursor=" + cursor));
                     foreach (var asset in page.GetProperty("items").EnumerateArray())
                     {
                         var relative = asset.GetProperty("path").GetString()!;
@@ -349,25 +349,25 @@ public sealed partial class M3PackageRuntimeTests
             await File.WriteAllTextAsync(Path.Combine(outside.FullName, ".nomedia"), "");
             Assert.Equal(2, (await SendJsonAsync(library + "?search=travel")).GetProperty("total").GetInt32());
             File.Delete(Path.Combine(outside.FullName, ".nomedia"));
-            using var removed = await SendRawAsync($"apps/harbor-photos/sources/{other.GetProperty("grantToken").GetString()}", null, 204, "DELETE");
+            using var removed = await SendRawAsync($"apps/mistyberry-photos/sources/{other.GetProperty("grantToken").GetString()}", null, 204, "DELETE");
             Assert.Equal(2, (await SendJsonAsync(library + "?search=travel")).GetProperty("total").GetInt32());
             Assert.Equal("test", await File.ReadAllTextAsync(Path.Combine(outside.FullName, "travel.txt")));
-            await File.WriteAllTextAsync(Path.Combine(folder.FullName, ".harborignore"), "");
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, ".mistyberryignore"), "");
             Assert.Equal(0, (await SendJsonAsync(library)).GetProperty("total").GetInt32());
             using var hidden = await SendRawAsync(preview, null, 403);
             await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
-            await SendJsonAsync("system/apps/harbor-photos", """{"enabled":false,"grantedCapabilities":[]}""", 200, "PUT");
+            await SendJsonAsync("system/apps/mistyberry-photos", """{"enabled":false,"grantedCapabilities":[]}""", 200, "PUT");
             Assert.Empty((await SendJsonAsync(catalog)).EnumerateArray());
             using var unavailable = await SendRawAsync(library, null, 404);
             using var places = await SendRawAsync("apps/local-files/places", null);
             var installed = (await SendJsonAsync("system/apps/overview")).GetProperty("installed").EnumerateArray()
-                .Single(item => item.GetProperty("appId").GetString() == "harbor-photos");
+                .Single(item => item.GetProperty("appId").GetString() == "mistyberry-photos");
             Assert.Equal("stopped", installed.GetProperty("runtimeState").GetString());
             Assert.Equal(0, await db.QueryScalarInt64Async("SELECT count(*) FROM source_grants"));
-            using var uninstall = await SendRawAsync("system/apps/harbor-photos", null, 204, "DELETE");
+            using var uninstall = await SendRawAsync("system/apps/mistyberry-photos", null, 204, "DELETE");
             Assert.Equal(fixture, await File.ReadAllBytesAsync(Path.Combine(folder.FullName, name)));
             Assert.Equal(1, await db.QueryScalarInt64Async("SELECT count(*) FROM installed_apps WHERE app_id='local-files' AND enabled=1"));
-            if (Environment.GetEnvironmentVariable("HARBOR_LIBRARY_TEST") == "1")
+            if (Environment.GetEnvironmentVariable("MISTYBERRY_LIBRARY_TEST") == "1")
             {
                 await VerifyDevelopmentLibrariesAsync(db, stage, outside.FullName);
             }
@@ -388,7 +388,7 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>联调任务</returns>
     private async Task VerifyDevelopmentLibrariesAsync(SqliteDatabase db, string stage, string root)
     {
-        foreach (var app in new[] { "harbor-agent", "harbor-code" })
+        foreach (var app in new[] { "mistyberry-agent", "mistyberry-code" })
         {
             var dir = Path.Combine(stage, app);
             var manifest = await File.ReadAllTextAsync(Path.Combine(dir, "manifest.json"));
@@ -412,13 +412,13 @@ public sealed partial class M3PackageRuntimeTests
         var keys = (await SendJsonAsync(catalog)).EnumerateArray().Select(x => x.GetProperty("key").GetString());
         Assert.Equal(["development", "work"], keys);
         Assert.Equal(0, (await SendJsonAsync(catalog + "/work")).GetProperty("sources").GetInt32());
-        await SendJsonAsync("apps/harbor-code/inspect", $$"""{"rootPath":"{{root}}"}""");
+        await SendJsonAsync("apps/mistyberry-code/inspect", $$"""{"rootPath":"{{root}}"}""");
         const string page = catalog + "/development?search=travel.txt";
         var merged = await SendJsonAsync(page);
         Assert.Equal(0, merged.GetProperty("unavailable").GetInt32());
         Assert.Equal(1, merged.GetProperty("sources").GetInt32());
         Assert.Equal(1, merged.GetProperty("total").GetInt32());
-        await db.ExecuteWriteAsync("UPDATE installed_apps SET enabled=0 WHERE app_id='harbor-agent'");
+        await db.ExecuteWriteAsync("UPDATE installed_apps SET enabled=0 WHERE app_id='mistyberry-agent'");
         Assert.Equal("development", Assert.Single((await SendJsonAsync(catalog)).EnumerateArray()).GetProperty("key").GetString());
         Assert.Equal(1, (await SendJsonAsync(page)).GetProperty("total").GetInt32());
         await db.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='local-files' AND capability='service.files.libraries'");
@@ -440,12 +440,12 @@ public sealed partial class M3PackageRuntimeTests
         var manifest = await File.ReadAllTextAsync(Path.Combine(agent, "manifest.json"));
         await db.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
-              VALUES('harbor-agent','Agent',json_extract($m,'$.version'),1,1,'test',$m,1,1);
+              VALUES('mistyberry-agent','Agent',json_extract($m,'$.version'),1,1,'test',$m,1,1);
             INSERT INTO app_versions(app_id,version,public_web_dir,private_server_dir,manifest_json,installed_at_ms)
-              VALUES('harbor-agent',json_extract($m,'$.version'),$web,$server,$m,1);
+              VALUES('mistyberry-agent',json_extract($m,'$.version'),$web,$server,$m,1);
             INSERT INTO app_capability_grants(app_id,capability,approved_by,approved_at_ms)
-              SELECT 'harbor-agent',c.value,a.id,1 FROM accounts a JOIN json_each($m,'$.capabilities') c
-              WHERE a.username='admin' AND c.value IN ('mcp.invoke','mcp.tickets','service.harbor-photos.media-search',
+              SELECT 'mistyberry-agent',c.value,a.id,1 FROM accounts a JOIN json_each($m,'$.capabilities') c
+              WHERE a.username='admin' AND c.value IN ('mcp.invoke','mcp.tickets','service.mistyberry-photos.media-search',
                 'service.local-files.discovery','tasks.write','workspaces.read');
             """, p =>
         {
@@ -454,26 +454,26 @@ public sealed partial class M3PackageRuntimeTests
             p.AddWithValue("$server", Path.Combine(agent, "server"));
         });
         await VerifyAgentFilesAsync(db, directory, name);
-        const string route = "apps/harbor-agent/photos/search";
+        const string route = "apps/mistyberry-agent/photos/search";
         var requestId = Guid.NewGuid().ToString("N");
         var body = $$"""{"requestId":"{{requestId}}","query":"{{name}}"}""";
         var found = await SendJsonAsync(route, body);
         var reference = Assert.Single(found.EnumerateObject());
         Assert.Equal("reference", reference.Name);
-        var receipt = await SendJsonAsync("apps/harbor-agent/receipts/" + requestId);
+        var receipt = await SendJsonAsync("apps/mistyberry-agent/receipts/" + requestId);
         Assert.Equal("succeeded", receipt.GetProperty("status").GetString());
         Assert.Equal(reference.Value.GetString(), receipt.GetProperty("reference").GetString());
         Assert.DoesNotContain(name, receipt.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(found.GetRawText(), (await SendJsonAsync(route, body)).GetRawText());
-        var results = "apps/harbor-photos/results/" + reference.Value.GetString();
+        var results = "apps/mistyberry-photos/results/" + reference.Value.GetString();
         var opened = await SendJsonAsync(results, "{}");
         Assert.Equal(source, Assert.Single(opened.GetProperty("items").EnumerateArray()).GetProperty("source").GetString());
         using var duplicate = await SendRawAsync(results, "{}", 404);
         var nextBody = body.Replace(requestId, Guid.NewGuid().ToString("N"), StringComparison.Ordinal);
         var revoked = (await SendJsonAsync(route, nextBody)).GetProperty("reference").GetString();
-        await db.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='harbor-agent' AND capability='service.harbor-photos.media-search'");
-        using var closed = await SendRawAsync("apps/harbor-photos/results/" + revoked, "{}", 403);
-        using var cleanup = await SendRawAsync("system/apps/harbor-agent", null, 204, "DELETE");
+        await db.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='mistyberry-agent' AND capability='service.mistyberry-photos.media-search'");
+        using var closed = await SendRawAsync("apps/mistyberry-photos/results/" + revoked, "{}", 403);
+        using var cleanup = await SendRawAsync("system/apps/mistyberry-agent", null, 204, "DELETE");
     }
 
     /// <summary>
@@ -485,9 +485,9 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>跨套接字的真实处理器验证</returns>
     private async Task VerifyAgentFilesAsync(SqliteDatabase db, string directory, string name)
     {
-        const string checks = "apps/harbor-agent/checks/";
+        const string checks = "apps/mistyberry-agent/checks/";
         var grant = await SendJsonAsync("system/file-grants",
-            $$"""{"appId":"harbor-agent","path":"{{directory}}","isDirectory":true,"writable":false}""");
+            $$"""{"appId":"mistyberry-agent","path":"{{directory}}","isDirectory":true,"writable":false}""");
         var token = grant.GetProperty("grantToken").GetString()!;
         var found = await SendJsonAsync(checks + "files.search",
             $$"""{"grantToken":"{{token}}","query":"{{name}}","limit":2}""");
@@ -508,14 +508,14 @@ public sealed partial class M3PackageRuntimeTests
         const string reveal = "apps/local-files/discovery/reveal";
         Assert.Equal(path, (await SendJsonAsync(reveal, payload)).GetProperty("path").GetString());
         using var consumed = await SendRawAsync(reveal, payload, 403);
-        var task = await SendJsonAsync("apps/harbor-agent/tasks/workspace-check", "{}");
+        var task = await SendJsonAsync("apps/mistyberry-agent/tasks/workspace-check", "{}");
         var taskId = task.GetProperty("taskId").GetString();
         var status = await SendJsonAsync(checks + "tasks.get", $$"""{"taskId":"{{taskId}}"}""");
         Assert.Equal("completed", status.GetProperty("status").GetString());
         Assert.False(status.TryGetProperty("message", out _));
         using var refused = await SendRawAsync(checks + "tasks.cancel", "{}", 404);
         await db.ExecuteWriteAsync("""
-            DELETE FROM app_capability_grants WHERE app_id='harbor-agent' AND capability='service.local-files.discovery'
+            DELETE FROM app_capability_grants WHERE app_id='mistyberry-agent' AND capability='service.local-files.discovery'
             """);
         using var denied = await SendRawAsync(checks + "files.stat", request, 403);
     }
@@ -528,10 +528,10 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>异步验收任务</returns>
     private async Task VerifyImportAsync(string root, byte[] fixture)
     {
-        const string route = "apps/harbor-photos/imports";
+        const string route = "apps/mistyberry-photos/imports";
         var target = Path.Combine(root, "backup.jpg");
         var file = await SendJsonAsync("system/file-grants",
-            $$"""{"appId":"harbor-photos","path":"{{target}}","writable":true}""");
+            $$"""{"appId":"mistyberry-photos","path":"{{target}}","writable":true}""");
         var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(fixture));
         var start = $$"""{"action":"begin","digest":"{{digest}}","size":{{fixture.Length}}}""";
         Assert.Equal(0, (await SendJsonAsync(route, start)).GetProperty("offset").GetInt64());
@@ -552,12 +552,12 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>异步验收任务</returns>
     private async Task VerifyPlaybackAsync(string source)
     {
-        const string app = "apps/harbor-photos/";
+        const string app = "apps/mistyberry-photos/";
         var gallery = await SendJsonAsync(app + "gallery");
         var item = gallery.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("path").GetString() == "movie.mp4");
         var path = $"_playback/{source}/{item.GetProperty("key").GetString()}";
         var ticket = await SendJsonAsync(app + "_stream-ticket", $$"""{"path":"/{{path}}"}""");
-        var url = app + path + "?__harbor_ticket=" + ticket.GetProperty("ticket").GetString();
+        var url = app + path + "?__mistyberry_ticket=" + ticket.GetProperty("ticket").GetString();
         foreach (var start in new[] { 0L, 150L * 1048576 })
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -589,9 +589,9 @@ public sealed partial class M3PackageRuntimeTests
         await db.ExecuteWriteAsync("""
             INSERT INTO accounts(id,username,display_name,password_hash,linux_uid,is_admin,created_at_ms,updated_at_ms)
             VALUES(501,'recipient','Recipient','-',25001,0,1,1),(502,'other','Other','-',25002,0,1,1);
-            INSERT INTO user_app_grants VALUES(501,'harbor-photos',1,1),(502,'harbor-photos',1,1);
+            INSERT INTO user_app_grants VALUES(501,'mistyberry-photos',1,1),(502,'mistyberry-photos',1,1);
             """);
-        const string app = "apps/harbor-photos/";
+        const string app = "apps/mistyberry-photos/";
         var gallery = await SendJsonAsync(app + "gallery");
         var item = gallery.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("path").GetString() == Path.GetFileName(original));
         var key = item.GetProperty("key").GetString();
@@ -618,8 +618,8 @@ public sealed partial class M3PackageRuntimeTests
         var entry = Assert.Single((await SendJsonAsync(app + "shares")).EnumerateArray());
         Assert.True(entry.GetProperty("sent").GetBoolean());
         var id = entry.GetProperty("id").GetString();
-        var recipient = new HarborCallerIdentity(501, "recipient", 25001, false, false, "recipient");
-        var other = new HarborCallerIdentity(502, "other", 25002, false, false, "other");
+        var recipient = new MistyBerryCallerIdentity(501, "recipient", 25001, false, false, "recipient");
+        var other = new MistyBerryCallerIdentity(502, "other", 25002, false, false, "other");
         var path = $"shares/{id}/0";
         Assert.Equal("[]", await ReadPhotoAsAsync(other, "shares", 200));
         Assert.Contains(id!, await ReadPhotoAsAsync(recipient, "shares", 200));
@@ -730,7 +730,7 @@ public sealed partial class M3PackageRuntimeTests
             $$"""{"source":"{{source}}","key":"{{key}}","recipient":"recipient","download":true}""", 204);
         var finalId = Assert.Single((await SendJsonAsync(app + "shares")).EnumerateArray()).GetProperty("id").GetString();
         var proof = new string('a', 64);
-        if (Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_VAULT_BROWSER") == "1")
+        if (Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_VAULT_BROWSER") == "1")
         {
             await SendJsonAsync(app + "privacy", $$"""{"decision":"manual","items":[{{reference}}]}""");
             await VerifyBrowserVaultAsync(source, key!, checksum.GetProperty("digest").GetString()!);
@@ -772,9 +772,9 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="fixture">测试图片</param>
     /// <param name="folder">隔离的用户测试目录</param>
     /// <returns>异步测试任务</returns>
-    private async Task VerifyExternalTransfersAsync(SqliteDatabase db, HarborCallerIdentity other, string source, string key, byte[] fixture, string folder)
+    private async Task VerifyExternalTransfersAsync(SqliteDatabase db, MistyBerryCallerIdentity other, string source, string key, byte[] fixture, string folder)
     {
-        const string links = "apps/harbor-photos/links";
+        const string links = "apps/mistyberry-photos/links";
         var options = _app!.Services.GetRequiredService<KernelOptions>();
         var oldOrigin = options.ExternalShareOrigin;
         var view = $$"""{"kind":"view","source":"{{source}}","key":"{{key}}","days":1,"code":true}""";
@@ -786,20 +786,20 @@ public sealed partial class M3PackageRuntimeTests
             options.ExternalShareOrigin = "https://transfers.test";
             using var privateFolder = await SendRawAsync(links, view, 403);
             await db.ExecuteWriteAsync("UPDATE source_grants SET allow_publish=1 WHERE id=$id", p => p.AddWithValue("$id", source));
-            var browser = Environment.GetEnvironmentVariable("HARBOR_PHOTO_TEST_TLS") == "1";
+            var browser = Environment.GetEnvironmentVariable("MISTYBERRY_PHOTO_TEST_TLS") == "1";
             var opened = await SendJsonAsync(links, view);
             Assert.Equal("/public-transfer", new Uri(opened.GetProperty("url").GetString()!).AbsolutePath);
             var secret = new Uri(opened.GetProperty("url").GetString()!).Fragment.Split('/')[1];
             var code = opened.GetProperty("code").GetString()!;
             Assert.Equal(12, code.Length);
-            var ticket = _app.Services.GetRequiredService<OneTimeTicketStore>().IssueTicket("external-transfer/harbor-photos",
+            var ticket = _app.Services.GetRequiredService<OneTimeTicketStore>().IssueTicket("external-transfer/mistyberry-photos",
                 opened.GetProperty("id").GetString()!, TimeSpan.FromSeconds(10));
             var proxy = _app.Services.GetRequiredService<AppProcessSupervisor>();
-            using var preview = await proxy.TransferAsync("harbor-photos", ticket, [], default);
+            using var preview = await proxy.TransferAsync("mistyberry-photos", ticket, [], default);
             Assert.NotNull(preview);
             Assert.Equal(System.Net.HttpStatusCode.OK, preview.StatusCode);
             Assert.Equal("image/jpeg", preview.Content.Headers.ContentType!.MediaType);
-            using var replay = await proxy.TransferAsync("harbor-photos", ticket, [], default);
+            using var replay = await proxy.TransferAsync("mistyberry-photos", ticket, [], default);
             Assert.Equal(System.Net.HttpStatusCode.Forbidden, replay!.StatusCode);
             await TransferForTestAsync(options, secret, [], 404);
             await TransferForTestAsync(options, secret + code, [], 404, "https://other.test");
@@ -829,17 +829,17 @@ public sealed partial class M3PackageRuntimeTests
             var entry = Assert.Single((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
             var incoming = "inbox/" + entry.GetProperty("id").GetString();
             await ReadPhotoAsAsync(other, incoming, 403);
-            using var image = await SendRawAsync("apps/harbor-photos/" + incoming, null, 200);
+            using var image = await SendRawAsync("apps/mistyberry-photos/" + incoming, null, 200);
             Assert.Equal("image/jpeg", image.Content.Headers.ContentType!.MediaType);
-            using var rejected = await SendRawAsync("apps/harbor-photos/" + incoming, null, 204, "DELETE");
+            using var rejected = await SendRawAsync("apps/mistyberry-photos/" + incoming, null, 204, "DELETE");
             Assert.Empty((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
             var target = Path.Combine(folder, "approved.jpg");
             await TransferForTestAsync(options, upload, fixture, 204);
             var accepted = Assert.Single((await SendJsonAsync(links)).GetProperty("inbox").EnumerateArray());
-            var review = "apps/harbor-photos/inbox/" + accepted.GetProperty("id").GetString();
+            var review = "apps/mistyberry-photos/inbox/" + accepted.GetProperty("id").GetString();
             Assert.False(File.Exists(target));
             var save = await SendJsonAsync("system/file-grants",
-                $$"""{"appId":"harbor-photos","path":"{{target}}","writable":true}""");
+                $$"""{"appId":"mistyberry-photos","path":"{{target}}","writable":true}""");
             var write = save.GetProperty("grantToken").GetString();
             using var approved = await SendRawAsync(review, $$"""{"grantToken":"{{write}}"}""", 204);
             Assert.Equal(await image.Content.ReadAsByteArrayAsync(), await File.ReadAllBytesAsync(target));
@@ -924,7 +924,7 @@ public sealed partial class M3PackageRuntimeTests
         });
         await proxy.StartAsync();
         var mobile = mode is "backup" or "backup-revoked";
-        var root = Path.GetFullPath("../../../../../apps/harbor-photos", AppContext.BaseDirectory);
+        var root = Path.GetFullPath("../../../../../apps/mistyberry-photos", AppContext.BaseDirectory);
         var start = new ProcessStartInfo(mobile ? "python3" : "node")
         {
             UseShellExecute = false, RedirectStandardInput = true
@@ -1008,7 +1008,7 @@ public sealed partial class M3PackageRuntimeTests
     /// <param name="status">期望状态</param>
     /// <param name="body">非空时提交在途账号的管理或讨论操作</param>
     /// <returns>响应正文</returns>
-    private async Task<string> ReadPhotoAsAsync(HarborCallerIdentity caller, string path, int status, string? body = null)
+    private async Task<string> ReadPhotoAsAsync(MistyBerryCallerIdentity caller, string path, int status, string? body = null)
     {
         var request = new DefaultHttpContext { RequestServices = _app!.Services };
         request.Request.Method = body is null ? "GET" : "POST";
@@ -1021,7 +1021,7 @@ public sealed partial class M3PackageRuntimeTests
         }
         using var result = new MemoryStream();
         request.Response.Body = result;
-        await _app.Services.GetRequiredService<AppProcessSupervisor>().ProxyHttpAsync(request, "harbor-photos", path, caller);
+        await _app.Services.GetRequiredService<AppProcessSupervisor>().ProxyHttpAsync(request, "mistyberry-photos", path, caller);
         Assert.Equal(status, request.Response.StatusCode);
         return System.Text.Encoding.UTF8.GetString(result.ToArray());
     }

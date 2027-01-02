@@ -25,7 +25,7 @@ public sealed class McpMediaModelsTests
     public void RequestUsesOnlyTheCurrentCaller(string name, string args)
     {
         var input = JsonNode.Parse(args)!.AsObject();
-        input["provider"] = "harbor-photos";
+        input["provider"] = "mistyberry-photos";
         var routed = KernelSdkSocketHost.PhotoToolInput(name, input, "agent");
         Assert.Equal("agent", routed["caller"]!.ToString());
         Assert.Null(routed["provider"]);
@@ -51,7 +51,7 @@ public sealed class McpMediaModelsTests
     public void InvalidTargetsNeverReachService(string name, string args)
     {
         var input = JsonNode.Parse(args)!.AsObject();
-        input["provider"] = "harbor-photos";
+        input["provider"] = "mistyberry-photos";
         Assert.Throws<ArgumentException>(() => KernelSdkSocketHost.PhotoToolInput(name, input, "agent"));
     }
 

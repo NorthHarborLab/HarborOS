@@ -96,7 +96,7 @@ internal sealed partial class CoreApi
     /// <param name="source">软件源配置</param>
     /// <param name="previous">同一地址和密钥的上次快照</param>
     /// <returns>校验和规范化后的快照</returns>
-    private async Task<HarborRepositoryIndexDto> ReadSourceIndex(PackageSourceDto source, HarborRepositoryIndexDto? previous = null)
+    private async Task<MistyBerryRepositoryIndexDto> ReadSourceIndex(PackageSourceDto source, MistyBerryRepositoryIndexDto? previous = null)
     {
         byte[] bytes;
         string? entityTag = null;
@@ -153,7 +153,7 @@ internal sealed partial class CoreApi
             }
         }
 
-        var index = JsonSerializer.Deserialize(bytes, KernelJsonContext.Default.HarborRepositoryIndexDto);
+        var index = JsonSerializer.Deserialize(bytes, KernelJsonContext.Default.MistyBerryRepositoryIndexDto);
         if (index is not { SchemaVersion: 1, Packages: not null })
         {
             throw new InvalidDataException();
@@ -219,7 +219,7 @@ internal sealed partial class CoreApi
     /// <param name="source">已启用的软件源</param>
     /// <param name="item">当前仓库条目</param>
     /// <returns>同源地址或空值</returns>
-    private static string? CatalogIcon(PackageSourceDto source, HarborRepositoryPackageItemDto item) =>
+    private static string? CatalogIcon(PackageSourceDto source, MistyBerryRepositoryPackageItemDto item) =>
         item.IconUrl == null ? null : source.IsBuiltin ? item.IconUrl :
         $"/api/system/apps/sources/{source.Id}/icon/{item.AppId}?version={Uri.EscapeDataString(item.Version)}";
 

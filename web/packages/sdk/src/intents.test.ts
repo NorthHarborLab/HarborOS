@@ -91,7 +91,7 @@ describe("cross-app intent SDK helpers and window bridge", () => {
 
     await openAppIntent(client, "code-studio", {
       intent: "open-workspace",
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       filePath: "src/index.ts",
       line: 18,
       column: 4,
@@ -102,7 +102,7 @@ describe("cross-app intent SDK helpers and window bridge", () => {
         appId: "code-studio",
         params: {
           intent: "open-workspace",
-          rootPath: "/srv/harbor",
+          rootPath: "/srv/mistyberry",
           filePath: "src/index.ts",
           line: 18,
           column: 4,

@@ -44,7 +44,7 @@ export async function foundationFixture(
     isOverridden: false,
     description: "示例权限说明",
     version: "0",
-    targetService: "harbor-identity",
+    targetService: "mistyberry-identity",
     type: "resource",
     group: null,
     parentResource: null,
@@ -158,7 +158,7 @@ export async function foundationFixture(
           ],
           endpoints: [
             {
-              serviceId: "harbor-identity",
+              serviceId: "mistyberry-identity",
               id: "fixture-admin-get",
               moduleKey: "fixture.module",
               name: "示例管理接口",
@@ -248,7 +248,7 @@ export async function foundationFixture(
         body: route.request().postData(),
       });
     return json(route, {
-      serviceId: "harbor-identity",
+      serviceId: "mistyberry-identity",
       endpointId: "fixture-admin-get",
       kind: "admin",
       policy: "admin",

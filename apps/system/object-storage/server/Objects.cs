@@ -23,7 +23,7 @@ internal sealed class Objects(StorageStore store, Bucket bucket, Provider provid
     /// <param name="cache">读取缓存</param>
     /// <param name="ct">取消信号</param>
     /// <returns>桶操作实例</returns>
-    internal static async Task<Objects> Open(StorageStore store, string key, IHarborKernelSdkClient sdk, BlobCache cache, CancellationToken ct)
+    internal static async Task<Objects> Open(StorageStore store, string key, IMistyBerryKernelSdkClient sdk, BlobCache cache, CancellationToken ct)
     {
         var bucket = store.Buckets(key: key).SingleOrDefault() ?? throw new StorageError(404, "bucket_missing");
         Require(bucket.CanRead || bucket.CanWrite);
@@ -415,7 +415,7 @@ internal sealed class Objects(StorageStore store, Bucket bucket, Provider provid
     /// <param name="rename">是否重命名</param>
     /// <param name="sdk">能力客户端</param>
     /// <returns>目标条目</returns>
-    internal async Task<Entry> Transfer(ObjectInput input, bool rename, IHarborKernelSdkClient sdk)
+    internal async Task<Entry> Transfer(ObjectInput input, bool rename, IMistyBerryKernelSdkClient sdk)
     {
         Require(bucket.CanRead && (!rename || bucket.CanDelete));
         var entry = await Stat(Source(input), input.Version);

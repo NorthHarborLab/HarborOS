@@ -25,7 +25,7 @@ public sealed partial class M3PackageRuntimeTests
         await db.ExecuteWriteAsync("""
             INSERT OR IGNORE INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,
                 manifest_json,installed_at_ms,updated_at_ms)
-            VALUES('harbor-store','store','1.0.0',1,0,'test','{}',1,1)
+            VALUES('mistyberry-store','store','1.0.0',1,0,'test','{}',1,1)
             """);
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         var (pub, key) = PackageSigner.GenerateKeyPair();

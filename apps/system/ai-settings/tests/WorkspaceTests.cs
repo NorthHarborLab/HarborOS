@@ -45,12 +45,12 @@ public sealed class WorkspaceTests : IDisposable
     /// <summary>
     /// 有授权的在途用户
     /// </summary>
-    private readonly HarborCallerIdentity actor = new(1, "demo", 1234, true, true, "request");
+    private readonly MistyBerryCallerIdentity actor = new(1, "demo", 1234, true, true, "request");
 
     /// <summary>
     /// 可撤销的应用权限
     /// </summary>
-    private readonly FakeHarborKernelSdkClient sdk = new()
+    private readonly FakeMistyBerryKernelSdkClient sdk = new()
     {
         Context = new("ai-settings", "1.3.0", ["ai.settings/read", "ai.settings/edit", "audit.write"], "/data")
     };
@@ -84,7 +84,7 @@ public sealed class WorkspaceTests : IDisposable
     /// <param name="user">测试身份</param>
     /// <returns>管理响应</returns>
     private Task<JsonObject> Run(string op, JsonObject? version = null, JsonObject? review = null,
-        string? body = null, HarborCallerIdentity? user = null) =>
+        string? body = null, MistyBerryCallerIdentity? user = null) =>
         workspace.ExecuteAsync(user ?? actor, sdk, 1234, root.FullName, op, new JsonObject
         {
             ["version"] = version?["version"]?.ToString(), ["reviewId"] = review?["reviewId"]?.ToString(),

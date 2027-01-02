@@ -1,6 +1,6 @@
 import {
   desktopFrameworkFeedback,
-  isHarborBackendError,
+  isMistyBerryBackendError,
   type DesktopFeedbackBinding,
   type DesktopMessageConfirmOptions,
 } from "@desktop/sdk";
@@ -23,7 +23,7 @@ export type AppFeedbackClientLike =
 
 export interface AppFeedbackController extends DesktopFeedbackBinding {
   /**
-   * 自动提取 HarborBackendError / Error 的本地化错误信息并通过宿主 `client.tip.error` 弹出提示，
+   * 自动提取 MistyBerryBackendError / Error 的本地化错误信息并通过宿主 `client.tip.error` 弹出提示，
    * 严禁在应用页面内手写错误提示条或调用 window.alert。
    */
   notifyError(error: unknown, fallbackMessage?: string): Promise<void>;
@@ -37,7 +37,7 @@ const defaultMessages = createTranslator({
 });
 
 function extractErrorMessage(error: unknown, fallbackMessage?: string): string {
-  if (isHarborBackendError(error) && error.message.trim()) {
+  if (isMistyBerryBackendError(error) && error.message.trim()) {
     return error.message.trim();
   }
   if (error instanceof Error && error.message.trim()) {
@@ -71,7 +71,7 @@ function requireFeedback(input?: AppFeedbackClientLike): DesktopFeedbackBinding 
   const resolved = unwrapClient(input);
   if (!resolved) {
     throw new Error(
-      "MistyBerry desktop client is not initialized; pass client to useAppFeedback(client) or initialize createAppClient() / useHarborDesktop() first.",
+      "MistyBerry desktop client is not initialized; pass client to useAppFeedback(client) or initialize createAppClient() / useMistyBerryDesktop() first.",
     );
   }
   return resolved;

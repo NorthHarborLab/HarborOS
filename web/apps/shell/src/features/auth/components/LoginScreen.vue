@@ -209,7 +209,7 @@ async function submitMfa(): Promise<void> {
   <main class="login-screen" :class="`login-screen--${appearance}`">
     <section class="auth-panel" aria-labelledby="login-title">
       <div class="brand">
-        <img src="/login-assets/mistyberry-mark.png" alt="" width="38" height="38" />
+        <img class="mistyberry-mark" src="/login-assets/mistyberry-mark.png" alt="" width="38" height="38" />
         <strong>MistyBerry</strong>
         <button
           class="icon-button"
@@ -497,8 +497,8 @@ async function submitMfa(): Promise<void> {
   background-image: url("/login-assets/quiet-console.png");
   background-position-x: 75%;
 }
-.login-screen--deep-harbor {
-  background-image: url("/login-assets/deep-harbor.png");
+.login-screen--deep-mistyberry {
+  background-image: url("/login-assets/deep-mistyberry.png");
   background-position-x: left;
   justify-items: end;
 }
@@ -524,17 +524,13 @@ async function submitMfa(): Promise<void> {
   gap: 9px;
 }
 .brand {
-  color: var(--text-strong);
+  color: var(--brand-ink);
   font-size: 18px;
   letter-spacing: -0.02em;
   margin-bottom: 30px;
 }
 .brand strong {
   font-weight: 600;
-}
-.brand img {
-  border-radius: 8px;
-  box-shadow: var(--shadow-soft);
 }
 .icon-button {
   margin-left: auto;

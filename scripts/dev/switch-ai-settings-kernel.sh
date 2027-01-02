@@ -3,26 +3,26 @@
 set -euo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-root=/opt/harbor/os
-data=/var/lib/harbor-os
+root=/opt/mistyberry/os
+data=/var/lib/mistyberry-os
 repo="$data/package-repo"
 name=ai-settings-1.2.0.mbpkg
 pending="$repo/pending-ai-settings-1.2.0"
-service=harbor-kernel.service
+service=mistyberry-kernel.service
 bundle="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$bundle"
 test -s release.sha256
 sha256sum --check --strict release.sha256
 test "$(systemctl show -p User --value "$service")" = hope
-[[ $(systemctl show -p ExecStart --value "$service") == "{ path=$root/harbor-kernel ;"* ]]
-for path in "$root" "$repo" "$pending" "$pending/$name" "$root/harbor-kernel" "$repo/$name"; do
+[[ $(systemctl show -p ExecStart --value "$service") == "{ path=$root/mistyberry-kernel ;"* ]]
+for path in "$root" "$repo" "$pending" "$pending/$name" "$root/mistyberry-kernel" "$repo/$name"; do
   test ! -L "$path"
 done
 test -f "$pending/$name"
-test -x "$root/harbor-kernel"
+test -x "$root/mistyberry-kernel"
 systemctl is-active --quiet "$service"
-systemctl is-active --quiet harbor-host-agent.service
-test -S /run/harbor/host-agent.sock
+systemctl is-active --quiet mistyberry-host-agent.service
+test -S /run/mistyberry/host-agent.sock
 health() {
   for attempt in {1..80}; do
     if systemctl is-active --quiet "$service" && curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:81/health/ready >/dev/null 2>&1; then
@@ -34,7 +34,7 @@ health() {
   return 1
 }
 health
-if [[ -f "$repo/$name" ]] && cmp -s "$pending/$name" "$repo/$name" && cmp -s harbor-kernel "$root/harbor-kernel"; then
+if [[ -f "$repo/$name" ]] && cmp -s "$pending/$name" "$repo/$name" && cmp -s mistyberry-kernel "$root/mistyberry-kernel"; then
   echo '兼容内核和软件中心候选已就绪'
   exit 0
 fi
@@ -48,7 +48,7 @@ check_app() {
 }
 check_app
 test "$(df -B1 --output=avail /var/backups | tail -1)" -gt 10737418240
-if ! cmp -s harbor-kernel "$root/harbor-kernel"; then
+if ! cmp -s mistyberry-kernel "$root/mistyberry-kernel"; then
   sha256sum --check --strict baseline.sha256 || { echo '本机内核基线已改变, 请重新核对版本'; exit 1; }
 fi
 if [[ ${1:-} == --check ]]; then
@@ -59,46 +59,46 @@ if [[ $EUID != 0 || $# != 0 ]]; then
   echo '请由管理员在维护窗口运行, 不接受额外参数' >&2
   exit 1
 fi
-exec 9>/run/lock/harbor-ai-kernel-deploy.lock
+exec 9>/run/lock/mistyberry-ai-kernel-deploy.lock
 flock -n 9
 check_running() {
   local pid
   pid="$(systemctl show -p MainPID --value "$service")"
   [[ $pid =~ ^[1-9][0-9]*$ ]]
-  cmp "/proc/$pid/exe" "$root/harbor-kernel"
+  cmp "/proc/$pid/exe" "$root/mistyberry-kernel"
 }
 check_running
-if ! cmp -s harbor-kernel "$root/harbor-kernel"; then
+if ! cmp -s mistyberry-kernel "$root/mistyberry-kernel"; then
   sha256sum --check --strict baseline.sha256
-  backup="$(mktemp -d /var/backups/harbor-ai-settings.XXXXXXXX)"
+  backup="$(mktemp -d /var/backups/mistyberry-ai-settings.XXXXXXXX)"
   echo "备份目录 $backup"
   stage="$(mktemp -d "$root/.ai-settings.XXXXXXXX")"
-  install -m 755 harbor-kernel "$stage/harbor-kernel"
-  cmp harbor-kernel "$stage/harbor-kernel"
-  cp -p "$root/harbor-kernel" "$backup/harbor-kernel"
-  cmp "$backup/harbor-kernel" "$root/harbor-kernel"
+  install -m 755 mistyberry-kernel "$stage/mistyberry-kernel"
+  cmp mistyberry-kernel "$stage/mistyberry-kernel"
+  cp -p "$root/mistyberry-kernel" "$backup/mistyberry-kernel"
+  cmp "$backup/mistyberry-kernel" "$root/mistyberry-kernel"
   rollback() {
     local rc=$?
     trap - EXIT
     echo "更新失败, 正在恢复旧内核。备份保留在 $backup" >&2
     systemctl stop "$service"
-    install -m 755 "$backup/harbor-kernel" "$stage/restore"
-    mv -fT "$stage/restore" "$root/harbor-kernel"
+    install -m 755 "$backup/mistyberry-kernel" "$stage/restore"
+    mv -fT "$stage/restore" "$root/mistyberry-kernel"
     systemctl start "$service"
     health
     exit "$rc"
   }
   trap rollback EXIT
   systemctl stop "$service"
-  files=(var/lib/harbor-os/{system,app-data,private-apps,public-packages} opt/harbor/os/system-packages etc/systemd/system/harbor-kernel.service)
+  files=(var/lib/mistyberry-os/{system,app-data,private-apps,public-packages} opt/mistyberry/os/system-packages etc/systemd/system/mistyberry-kernel.service)
   tar --acls --xattrs -cpf "$backup/state.tar" -C / "${files[@]}"
   tar --acls --xattrs -df "$backup/state.tar" -C /
-  mv -fT "$stage/harbor-kernel" "$root/harbor-kernel"
+  mv -fT "$stage/mistyberry-kernel" "$root/mistyberry-kernel"
   systemctl start "$service"
   health
   check_running
-  cmp "$root/harbor-kernel" harbor-kernel
-  systemctl is-active --quiet harbor-host-agent.service
+  cmp "$root/mistyberry-kernel" mistyberry-kernel
+  systemctl is-active --quiet mistyberry-host-agent.service
   trap - EXIT
   rmdir "$stage"
 fi

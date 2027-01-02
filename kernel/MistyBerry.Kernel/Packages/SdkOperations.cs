@@ -20,12 +20,12 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 宿主机操作代理
     /// </summary>
-    private readonly IHarborHostBridge? agent;
+    private readonly IMistyBerryHostBridge? agent;
 
     /// <summary>
     /// 共享的源生成契约
     /// </summary>
-    private static HarborAppSdkJsonContext Sdk => HarborAppSdkJsonContext.Default;
+    private static MistyBerryAppSdkJsonContext Sdk => MistyBerryAppSdkJsonContext.Default;
 
     /// <summary>
     /// 绑定扩展接口及所需的应用能力
@@ -87,18 +87,18 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> Events(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> Events(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         if (HttpMethods.IsPost(ctx.Request.Method))
         {
-            var input = await Input(ctx, Sdk.HarborSdkEventPublishRequest).ConfigureAwait(false);
+            var input = await Input(ctx, Sdk.MistyBerrySdkEventPublishRequest).ConfigureAwait(false);
             using var json = JsonDocument.Parse(input.PayloadJson);
             var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
             try
             {
                 var id = await bus.PublishAsync(identity.AppId, input, accountId, isKernelInternal: false, ct).ConfigureAwait(false);
-                return Results.Json(new HarborSdkEventPublishResponse(id), Sdk.HarborSdkEventPublishResponse);
+                return Results.Json(new MistyBerrySdkEventPublishResponse(id), Sdk.MistyBerrySdkEventPublishResponse);
             }
             catch (UnauthorizedAccessException)
             {
@@ -122,7 +122,7 @@ public sealed partial class KernelSdkSocketHost
         {
             return Error(ctx, 403, "capability_denied");
         }
-        return Results.Json(polled, Sdk.HarborSdkEventPollResponse);
+        return Results.Json(polled, Sdk.MistyBerrySdkEventPollResponse);
     }
 
     /// <summary>
@@ -137,7 +137,7 @@ public sealed partial class KernelSdkSocketHost
             cancellationToken: ctx.RequestAborted);
         if (!ctx.Response.HasStarted)
         {
-            ctx.Response.Headers["X-Harbor-First-Event"] = first.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ctx.Response.Headers["X-MistyBerry-First-Event"] = first.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         return after == 0 || after >= first - 1;
     }
@@ -147,11 +147,11 @@ public sealed partial class KernelSdkSocketHost
     /// </summary>
     /// <param name="ct">取消令牌</param>
     /// <returns>宿主机脉冲快照</returns>
-    internal async Task<HarborSdkHostPulseResponse> BuildHostPulseAsync(CancellationToken ct = default)
+    internal async Task<MistyBerrySdkHostPulseResponse> BuildHostPulseAsync(CancellationToken ct = default)
     {
         var sampled = LinuxProcSampler.Sample();
         var thermals = sampled.Sensors
-            .Select(sensor => new HarborSdkHostPulseThermal(sensor.Zone, sensor.Label, sensor.Celsius))
+            .Select(sensor => new MistyBerrySdkHostPulseThermal(sensor.Zone, sensor.Label, sensor.Celsius))
             .ToArray();
         double? maxThermal = thermals.Length > 0 ? thermals.Max(t => t.TemperatureC) : null;
 
@@ -160,7 +160,7 @@ public sealed partial class KernelSdkSocketHost
             FROM disk_assets
             ORDER BY current_device_path ASC
             LIMIT 64;
-            """, r => new HarborSdkHostPulseDisk(
+            """, r => new MistyBerrySdkHostPulseDisk(
                 r.GetString(0),
                 r.GetNullableString(1),
                 r.GetString(2),
@@ -188,7 +188,7 @@ public sealed partial class KernelSdkSocketHost
             ? Math.Round(100d * sampled.MemUsedBytes / sampled.MemTotalBytes, 2)
             : 0d;
 
-        return new HarborSdkHostPulseResponse(
+        return new MistyBerrySdkHostPulseResponse(
             sampled.LogicalCores,
             Math.Round(sampled.CpuPercent, 2),
             sampled.Load1,
@@ -216,11 +216,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>脉冲响应</returns>
-    private async Task<IResult> GetHostPulseAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetHostPulseAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         _ = identity;
         var pulse = await BuildHostPulseAsync(ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(pulse, Sdk.HarborSdkHostPulseResponse);
+        return Results.Json(pulse, Sdk.MistyBerrySdkHostPulseResponse);
     }
 
     /// <summary>
@@ -229,7 +229,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>签发结果</returns>
-    private async Task<IResult> IssueMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> IssueMcpTicketAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
@@ -237,11 +237,11 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpTicketIssueRequest).ConfigureAwait(false);
+        var input = await ReadMcpAsync(ctx, Sdk.MistyBerrySdkMcpTicketIssueRequest).ConfigureAwait(false);
         var scope = McpTicketManager.ParseScopeOrThrow(input.ScopeJson ?? "{}");
         var headers = ctx.Request.Headers;
         if (input.AllowedTools is not { Count: > 0 and <= 30 } ||
-            headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) &&
+            headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) &&
             (supervisor.BillingTask(identity.AppId, headers) is not { } batch || batch != input.BatchId))
         {
             return Error(ctx, 400, "invalid_request");
@@ -268,7 +268,7 @@ public sealed partial class KernelSdkSocketHost
             $"batch={issued.BatchId};maxCalls={issued.MaxCalls}",
             "unix",
             ct: ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(issued, Sdk.HarborSdkMcpTicketIssueResponse);
+        return Results.Json(issued, Sdk.MistyBerrySdkMcpTicketIssueResponse);
     }
 
     /// <summary>
@@ -277,7 +277,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>吊销结果</returns>
-    private async Task<IResult> RevokeMcpTicketBatchAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> RevokeMcpTicketBatchAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
@@ -285,7 +285,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpTicketRevokeBatchRequest).ConfigureAwait(false);
+        var input = await ReadMcpAsync(ctx, Sdk.MistyBerrySdkMcpTicketRevokeBatchRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.BatchId))
         {
             return Error(ctx, 400, "invalid_request");
@@ -302,7 +302,7 @@ public sealed partial class KernelSdkSocketHost
             $"revoked={count}",
             "unix",
             ct: ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new HarborSdkMcpTicketRevokeBatchResponse(input.BatchId.Trim(), count), Sdk.HarborSdkMcpTicketRevokeBatchResponse);
+        return Results.Json(new MistyBerrySdkMcpTicketRevokeBatchResponse(input.BatchId.Trim(), count), Sdk.MistyBerrySdkMcpTicketRevokeBatchResponse);
     }
 
     /// <summary>
@@ -311,7 +311,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>票据状态或 404</returns>
-    private async Task<IResult> GetMcpTicketStatusAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetMcpTicketStatusAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
@@ -321,7 +321,7 @@ public sealed partial class KernelSdkSocketHost
 
         var ticketId = ctx.Request.RouteValues["ticketId"]?.ToString() ?? string.Empty;
         var status = await mcpTickets.GetStatusAsync(ticketId, identity.AppId, ctx.RequestAborted, accountId).ConfigureAwait(false);
-        return status is null ? Error(ctx, 404, "ticket_not_found") : Results.Json(status, Sdk.HarborSdkMcpTicketStatusResponse);
+        return status is null ? Error(ctx, 404, "ticket_not_found") : Results.Json(status, Sdk.MistyBerrySdkMcpTicketStatusResponse);
     }
 
     /// <summary>
@@ -330,7 +330,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>无内容响应或 404</returns>
-    private async Task<IResult> RevokeMcpTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> RevokeMcpTicketAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.tickets"))
@@ -351,7 +351,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>JSON-RPC 2.0 响应</returns>
-    private async Task<IResult> HandleMcpRpcAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> HandleMcpRpcAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "mcp.invoke"))
@@ -360,16 +360,16 @@ public sealed partial class KernelSdkSocketHost
         }
 
         ctx.Response.Headers.CacheControl = "no-store";
-        var input = await ReadMcpAsync(ctx, Sdk.HarborSdkMcpRpcRequest);
+        var input = await ReadMcpAsync(ctx, Sdk.MistyBerrySdkMcpRpcRequest);
         var dispatch = new McpDispatch(McpBinding(ctx, identity),
             (tool, scope, ct) => AuthorizeMcpAsync(ctx, identity, accountId, tool, scope, ct),
             (call, ct) => DispatchMcpAsync(ctx, identity, call, ct),
             (call, execute, ct) => McpProxyWriteAsync(ctx, identity, call, execute, ct),
             McpTicketManager.ComputeSubdelegatedBinding(identity.AppId, identity.Version, accountId));
         var response = await mcpGateway.HandleRpcAsync(input,
-            ctx.Request.Headers[HarborAppHost.HeaderMcpTicket].ToString(), identity.AppId, BuildHostPulseAsync,
+            ctx.Request.Headers[MistyBerryAppHost.HeaderMcpTicket].ToString(), identity.AppId, BuildHostPulseAsync,
             options.WorkspaceDirectory, ctx.RequestAborted, dispatch, accountId);
-        return Results.Json(response, Sdk.HarborSdkMcpRpcResponse);
+        return Results.Json(response, Sdk.MistyBerrySdkMcpRpcResponse);
     }
 
     /// <summary>
@@ -378,10 +378,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>脱敏后的代理响应</returns>
-    private async Task<IResult> ProxySecretRequestAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ProxySecretRequestAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         ctx.Response.Headers.CacheControl = "no-store";
-        var input = await Input(ctx, Sdk.HarborSdkSecretProxyRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSecretProxyRequest).ConfigureAwait(false);
         if (input.Method?.Trim().ToUpperInvariant() is not ("GET" or "HEAD"))
         {
             await auditStore.RecordAsync("sdk", "secrets.proxy", $"app:{identity.AppId}", null,
@@ -391,7 +391,7 @@ public sealed partial class KernelSdkSocketHost
         try
         {
             var result = await secretProxy.ExecuteAsync(identity.AppId, input, scope: null, ctx.RequestAborted).ConfigureAwait(false);
-            return Results.Json(result, Sdk.HarborSdkSecretProxyResponse);
+            return Results.Json(result, Sdk.MistyBerrySdkSecretProxyResponse);
         }
         catch (SentinelProxyException ex)
         {
@@ -405,7 +405,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> SdkCron(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> SdkCron(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var app = identity.AppId;
@@ -422,7 +422,7 @@ public sealed partial class KernelSdkSocketHost
         string? key = null;
         if (HttpMethods.IsPost(ctx.Request.Method))
         {
-            var input = await Input(ctx, Sdk.HarborSdkCronJobRequest);
+            var input = await Input(ctx, Sdk.MistyBerrySdkCronJobRequest);
             key = input.JobKey;
             if (string.IsNullOrWhiteSpace(key) || key.Contains('/') || string.IsNullOrWhiteSpace(input.TargetEndpoint) ||
                 input.TargetEndpoint.Contains("..") || input.TargetEndpoint.Contains("://") ||
@@ -453,11 +453,11 @@ public sealed partial class KernelSdkSocketHost
         var jobs = await opsDb.QueryListAsync("""
             SELECT job_key,cron_expression,target_url,payload_json,enabled,name,next_run_ms,last_status
             FROM cron_jobs WHERE app_id=$app ORDER BY job_key
-            """, r => new HarborSdkCronJob(r.GetString(0), r.GetString(1), r.GetString(2)[(prefix.Length - 1)..],
+            """, r => new MistyBerrySdkCronJob(r.GetString(0), r.GetString(1), r.GetString(2)[(prefix.Length - 1)..],
                 r.GetNullableString(3), r.GetBoolean(4), r.GetNullableString(5), r.GetNullableInt64(6), r.GetNullableString(7)),
             p => p.AddWithValue("$app", app), ct);
-        return key == null ? Results.Json(new HarborSdkCronListResponse(jobs), Sdk.HarborSdkCronListResponse)
-            : Results.Json(jobs.Single(job => job.JobKey == key), Sdk.HarborSdkCronJob);
+        return key == null ? Results.Json(new MistyBerrySdkCronListResponse(jobs), Sdk.MistyBerrySdkCronListResponse)
+            : Results.Json(jobs.Single(job => job.JobKey == key), Sdk.MistyBerrySdkCronJob);
     }
 
     /// <summary>
@@ -480,11 +480,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    private async Task<IResult> GrantAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GrantAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         if (grant == null || caller != null && (caller.AccountId.ToString() != grant.AccountId ||
             caller.LinuxUid != null && caller.LinuxUid != grant.LinuxUid) ||
             await coreDb.QueryScalarInt64Async("""
@@ -518,23 +518,23 @@ public sealed partial class KernelSdkSocketHost
             {
                 size = 0;
             }
-            return Results.Json(new HarborSdkFileGrantInfo(Path.GetFileName(grant.TargetPath), grant.IsDirectory, grant.Writable, size,
-                grant.ExpiresAtMs), Sdk.HarborSdkFileGrantInfo);
+            return Results.Json(new MistyBerrySdkFileGrantInfo(Path.GetFileName(grant.TargetPath), grant.IsDirectory, grant.Writable, size,
+                grant.ExpiresAtMs), Sdk.MistyBerrySdkFileGrantInfo);
         }
         if (op == "list" && grant.IsDirectory)
         {
-            var entries = new List<HarborSdkWorkspaceEntry>();
+            var entries = new List<MistyBerrySdkWorkspaceEntry>();
             for (var page = 1; ; page++)
             {
                 var list = (await GrantedOp(input with { Operation = List, Page = page, PageSize = 1000, ShowHidden = true }, ct)).List!;
                 entries.AddRange(list.Items.Where(item => item.EntryKind != "symlink").Select(item =>
-                    new HarborSdkWorkspaceEntry(item.Name, Path.Combine(relative, item.Name), item.EntryKind == "directory", item.SizeBytes)));
+                    new MistyBerrySdkWorkspaceEntry(item.Name, Path.Combine(relative, item.Name), item.EntryKind == "directory", item.SizeBytes)));
                 if (page * 1000 >= list.Total)
                 {
                     break;
                 }
             }
-            return Results.Json(new HarborSdkFileGrantListResponse(relative, entries), Sdk.HarborSdkFileGrantListResponse);
+            return Results.Json(new MistyBerrySdkFileGrantListResponse(relative, entries), Sdk.MistyBerrySdkFileGrantListResponse);
         }
         if (op == "read")
         {
@@ -563,7 +563,7 @@ public sealed partial class KernelSdkSocketHost
             limit.MaxRequestBodySize = 134217728;
         }
         var parent = Path.GetDirectoryName(path)!;
-        var slot = ".harbor-grant-" + Guid.NewGuid().ToString("N");
+        var slot = ".mistyberry-grant-" + Guid.NewGuid().ToString("N");
         var directory = Path.Combine(parent, slot);
         var temp = Path.Combine(directory, Path.GetFileName(path));
         await GrantedOp(input with { Operation = CreateDirectory, Path = parent, Name = slot }, ct);

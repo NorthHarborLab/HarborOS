@@ -101,7 +101,7 @@ function submitIgnoreRules(rescan: boolean): void {
 <template>
   <FormModal
     :open="open"
-    :title="sudoMode ? '系统全局索引 (Sudo)' : '个人主目录索引 (~/.harbor)'"
+    :title="sudoMode ? '系统全局索引 (Sudo)' : '个人主目录索引 (~/.mistyberry)'"
     :busy="busy"
     :maximizable="false"
     :show-reset="false"
@@ -112,7 +112,7 @@ function submitIgnoreRules(rescan: boolean): void {
     <div class="lf-form-stack">
       <dl v-if="status" class="lf-kv-list">
         <dt>索引作用域</dt>
-        <dd>{{ sudoMode ? "系统全局索引 (Sudo)" : "个人主目录独立索引 (~/.harbor)" }}</dd>
+        <dd>{{ sudoMode ? "系统全局索引 (Sudo)" : "个人主目录独立索引 (~/.mistyberry)" }}</dd>
         <dt>索引库文件</dt>
         <dd class="lf-mono">{{ status.databasePath }}</dd>
         <dt>库文件体积</dt>
@@ -187,7 +187,7 @@ function submitIgnoreRules(rescan: boolean): void {
             data-testid="local-file-index-respect-gitignore"
             @change="ignoreDirty = true"
           />
-          <span>同时遵循被扫描目录内的 .gitignore / .harborignore 文件</span>
+          <span>同时遵循被扫描目录内的 .gitignore / .mistyberryignore 文件</span>
         </label>
         <div v-if="canManageIndex" class="lf-inline-row" style="justify-content: flex-end; gap: 8px">
           <button

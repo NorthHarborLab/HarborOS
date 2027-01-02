@@ -31,16 +31,16 @@
    - 将 `web/packages/ui/src/{useMotion.ts,pageTransition.ts,interaction.ts}` 与 `web/apps/shell/src/components/{WindowFrame.vue,MicaOverlayHost.vue}` 全部切换至内置引擎，对外 100% 保留 `useMotion`、`MotionTransition`、`AppPageTransition`、`vInteractive` 接口、时长与 `prefersReducedMotion()` 行为。
    - 从 `web/package.json`、`web/packages/module-sdk/package.json` 及工作区锁文件移除 `gsap`，后续禁止引入 `gsap` 或任何第二套第三方 JS 动画库。
 3. **发布 `@mistyberry/desktop-sdk 1.2.1` 并保留 `1.2.0` 归档不可变**：
-   - 将 `web/packages/module-sdk/package.json` 升级至 **`1.2.1`**，导出 `.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz`；历史归档 `harbor-desktop-sdk-1.2.0.tgz` 保持字节不变以保障既有已锁定包的可复现构建。
+   - 将 `web/packages/module-sdk/package.json` 升级至 **`1.2.1`**，导出 `.artifacts/sdk/npm/mistyberry-desktop-sdk-1.2.1.tgz`；历史归档 `mistyberry-desktop-sdk-1.2.0.tgz` 保持字节不变以保障既有已锁定包的可复现构建。
 
 ## 影响与验证
 
 - **受影响组件**：
-  - 源码与依赖：`web/packages/ui/src/{motionEngine.ts,useMotion.ts,pageTransition.ts,interaction.ts}`、`web/apps/shell/src/components/{WindowFrame.vue,MicaOverlayHost.vue}`、`web/package.json`、`web/packages/module-sdk/package.json`、`web/pnpm-lock.yaml`、`.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz`。
+  - 源码与依赖：`web/packages/ui/src/{motionEngine.ts,useMotion.ts,pageTransition.ts,interaction.ts}`、`web/apps/shell/src/components/{WindowFrame.vue,MicaOverlayHost.vue}`、`web/package.json`、`web/packages/module-sdk/package.json`、`web/pnpm-lock.yaml`、`.artifacts/sdk/npm/mistyberry-desktop-sdk-1.2.1.tgz`。
   - 规范与文档：[AGENT.md](../../AGENT.md)、[README.md](../../README.md)、[README.en.md](../../README.en.md)、[ui-design-system.md](../ui-design-system.md)、[frontend.md](../frontend.md)、[engineering.md](../engineering.md)、[sdk.md](../sdk.md)、[05-cortex-and-desktop.md](../blueprint/05-cortex-and-desktop.md) 与 [module-sdk README](../../web/packages/module-sdk/README.md)。
 - **迁移与回退**：
-  - `1.2.1` 对 `1.2.0` 公开 API 与行为 100% 向后兼容；独立 `.mbpkg` 应用升级时仅需同步 `web/vendor/harbor-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml`，无需修改业务组件代码。
-  - 若升级后发现动画兼容问题，既有应用可独立回退至保留的 `harbor-desktop-sdk-1.2.0.tgz` 归档与对应锁文件。
+  - `1.2.1` 对 `1.2.0` 公开 API 与行为 100% 向后兼容；独立 `.mbpkg` 应用升级时仅需同步 `web/vendor/mistyberry-desktop-sdk-1.2.1.tgz` 与 `pnpm-lock.yaml`，无需修改业务组件代码。
+  - 若升级后发现动画兼容问题，既有应用可独立回退至保留的 `mistyberry-desktop-sdk-1.2.0.tgz` 归档与对应锁文件。
 - **验证要求**：
   - 单元测试：`web/packages/ui/src/{motionEngine.test.ts,useMotion.test.ts,pageTransition.test.ts}` 与 `web/apps/shell/src/components/CompanionCapsule.test.ts`（基于真实内置引擎验证时长、缓动、中断、`clearProps`、`prefers-reduced-motion` 与 `Teleport` 卸载完成）。
   - 端到端与工程门禁：Playwright `web/tests/motion.spec.ts`，以及 `web/` 全量 `pnpm typecheck`、`pnpm lint`（`--max-warnings=0`）、`pnpm test`、`pnpm build:shell`、`node scripts/build-sdk.mjs` 与 `pnpm test:sdk`。

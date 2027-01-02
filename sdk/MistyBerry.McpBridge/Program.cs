@@ -23,7 +23,7 @@ internal static class Program
         var socketPath = ParseSocketPath(args);
         if (string.IsNullOrWhiteSpace(socketPath))
         {
-            await Console.Error.WriteLineAsync("Usage: harbor-mcp-bridge --socket <unix-socket-path>").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Usage: mistyberry-mcp-bridge --socket <unix-socket-path>").ConfigureAwait(false);
             return 2;
         }
 

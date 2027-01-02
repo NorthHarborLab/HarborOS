@@ -51,7 +51,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
     /// <summary>
     /// 当前测试实例独占的临时工作目录路径
     /// </summary>
-    private readonly string _tempRoot = Directory.CreateTempSubdirectory("harbor-sdk-overhaul-").FullName;
+    private readonly string _tempRoot = Directory.CreateTempSubdirectory("mistyberry-sdk-overhaul-").FullName;
 
     /// <summary>
     /// 清理当前测试实例创建的临时工作目录
@@ -80,39 +80,39 @@ public sealed class AppSdkOverhaulTests : IDisposable
         await WithEnvironmentAsync(
             new Dictionary<string, string?>
             {
-                [HarborAppHost.EnvAppSocket] = null,
-                [HarborAppHost.EnvInstanceToken] = null,
-                [HarborAppHost.EnvDevListenHttp] = null,
+                [MistyBerryAppHost.EnvAppSocket] = null,
+                [MistyBerryAppHost.EnvInstanceToken] = null,
+                [MistyBerryAppHost.EnvDevListenHttp] = null,
             },
             () =>
             {
-                Assert.Throws<InvalidOperationException>(() => HarborAppHost.CreateAppBuilder([]));
+                Assert.Throws<InvalidOperationException>(() => MistyBerryAppHost.CreateAppBuilder([]));
                 return Task.CompletedTask;
             });
 
         await WithEnvironmentAsync(
             new Dictionary<string, string?>
             {
-                [HarborAppHost.EnvAppSocket] = null,
-                [HarborAppHost.EnvInstanceToken] = "hosted-secret-token",
-                [HarborAppHost.EnvDevListenHttp] = "http://127.0.0.1:5099",
+                [MistyBerryAppHost.EnvAppSocket] = null,
+                [MistyBerryAppHost.EnvInstanceToken] = "hosted-secret-token",
+                [MistyBerryAppHost.EnvDevListenHttp] = "http://127.0.0.1:5099",
             },
             () =>
             {
-                Assert.Throws<InvalidOperationException>(() => HarborAppHost.CreateAppBuilder([]));
+                Assert.Throws<InvalidOperationException>(() => MistyBerryAppHost.CreateAppBuilder([]));
                 return Task.CompletedTask;
             });
 
         await WithEnvironmentAsync(
             new Dictionary<string, string?>
             {
-                [HarborAppHost.EnvAppSocket] = null,
-                [HarborAppHost.EnvInstanceToken] = null,
-                [HarborAppHost.EnvDevListenHttp] = "http://0.0.0.0:5099",
+                [MistyBerryAppHost.EnvAppSocket] = null,
+                [MistyBerryAppHost.EnvInstanceToken] = null,
+                [MistyBerryAppHost.EnvDevListenHttp] = "http://0.0.0.0:5099",
             },
             () =>
             {
-                Assert.Throws<InvalidOperationException>(() => HarborAppHost.CreateAppBuilder([]));
+                Assert.Throws<InvalidOperationException>(() => MistyBerryAppHost.CreateAppBuilder([]));
                 return Task.CompletedTask;
             });
 
@@ -120,55 +120,55 @@ public sealed class AppSdkOverhaulTests : IDisposable
         await WithEnvironmentAsync(
             new Dictionary<string, string?>
             {
-                [HarborAppHost.EnvAppSocket] = null,
-                [HarborAppHost.EnvInstanceToken] = null,
-                [HarborAppHost.EnvDevListenHttp] = "http://127.0.0.1:0",
-                [HarborAppHost.EnvAppDataDir] = dataDir,
-                [HarborAppHost.EnvMaxMemoryMb] = "384",
-                [HarborAppHost.EnvResourceQuotaMode] = "systemd-cgroup",
+                [MistyBerryAppHost.EnvAppSocket] = null,
+                [MistyBerryAppHost.EnvInstanceToken] = null,
+                [MistyBerryAppHost.EnvDevListenHttp] = "http://127.0.0.1:0",
+                [MistyBerryAppHost.EnvAppDataDir] = dataDir,
+                [MistyBerryAppHost.EnvMaxMemoryMb] = "384",
+                [MistyBerryAppHost.EnvResourceQuotaMode] = "systemd-cgroup",
             },
             async () =>
             {
-                var builder = HarborAppHost.CreateAppBuilder([]);
-                builder.AddHarborApp(OverhaulTestJsonContext.Default);
+                var builder = MistyBerryAppHost.CreateAppBuilder([]);
+                builder.AddMistyBerryApp(OverhaulTestJsonContext.Default);
                 await using (var app = builder.Build())
                 {
-                    var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
+                    var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
                     Assert.False(runtime.IsKernelHosted);
                     Assert.Equal(Path.GetFullPath(dataDir), runtime.DataDir);
                     Assert.Equal(384, runtime.MaxMemoryMb);
                     Assert.Equal("systemd-cgroup", runtime.ResourceQuotaMode);
-                    Assert.IsType<FakeHarborKernelSdkClient>(app.Services.GetRequiredService<IHarborKernelSdkClient>());
+                    Assert.IsType<FakeMistyBerryKernelSdkClient>(app.Services.GetRequiredService<IMistyBerryKernelSdkClient>());
                 }
             });
     }
 
     /// <summary>
-    /// 验证 UseHarborGateway 身份提取, 双语异常映射, RequireHarborAdmin, RequireHarborSudo, 生命周期钩子与文件库挂载
+    /// 验证 UseMistyBerryGateway 身份提取, 双语异常映射, RequireMistyBerryAdmin, RequireMistyBerrySudo, 生命周期钩子与文件库挂载
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
-    public async Task UseHarborGatewayExtractsCallerMapsBilingualErrorsAndGuardsAdminSudoHooksAndLibraries()
+    public async Task UseMistyBerryGatewayExtractsCallerMapsBilingualErrorsAndGuardsAdminSudoHooksAndLibraries()
     {
         var installedCalled = 0;
         var shutdownCalled = 0;
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
-        builder.AddHarborApp(OverhaulTestJsonContext.Default);
+        builder.AddMistyBerryApp(OverhaulTestJsonContext.Default);
 
         await using (var app = builder.Build())
         {
-            var fakeSdk = app.Services.GetRequiredService<FakeHarborKernelSdkClient>();
-            fakeSdk.Context = new HarborSdkContextResponse("demo-notes", "1.1.0", ["workspace.read"], _tempRoot);
+            var fakeSdk = app.Services.GetRequiredService<FakeMistyBerryKernelSdkClient>();
+            fakeSdk.Context = new MistyBerrySdkContextResponse("demo-notes", "1.1.0", ["workspace.read"], _tempRoot);
 
-            app.UseHarborGateway();
+            app.UseMistyBerryGateway();
 
             app.MapGet("/echo", (RequestDelegate)(async ctx =>
             {
-                var caller = ctx.GetHarborCaller();
-                var sdk = ctx.RequestServices.GetRequiredService<IHarborKernelSdkClient>();
-                var runtime = ctx.RequestServices.GetRequiredService<HarborAppRuntime>();
+                var caller = ctx.GetMistyBerryCaller();
+                var sdk = ctx.RequestServices.GetRequiredService<IMistyBerryKernelSdkClient>();
+                var runtime = ctx.RequestServices.GetRequiredService<MistyBerryAppRuntime>();
                 var sdkCtx = await sdk.GetContextAsync(ctx.RequestAborted);
                 await Results.Json(
                     new OverhaulGatewayEchoDto(caller.Username, caller.AccountId, sdkCtx.AppId, runtime.IsKernelHosted),
@@ -176,7 +176,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
             }));
 
             app.MapGet("/err/sdk", (RequestDelegate)(_ =>
-                throw new HarborSdkException(429, "ai_budget_exceeded", "Daily AI budget exceeded")));
+                throw new MistyBerrySdkException(429, "ai_budget_exceeded", "Daily AI budget exceeded")));
 
             app.MapGet("/err/unavailable", (RequestDelegate)(_ =>
                 throw new HttpRequestException("UDS refused")));
@@ -188,15 +188,15 @@ public sealed class AppSdkOverhaulTests : IDisposable
             {
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
                 return Task.CompletedTask;
-            })).RequireHarborAdmin();
+            })).RequireMistyBerryAdmin();
 
             app.MapPost("/sudo-only", (RequestDelegate)(ctx =>
             {
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
                 return Task.CompletedTask;
-            })).RequireHarborSudo();
+            })).RequireMistyBerrySudo();
 
-            app.MapHarborLifecycleHooks(
+            app.MapMistyBerryLifecycleHooks(
                 onInstall: (_, _) =>
                 {
                     Interlocked.Increment(ref installedCalled);
@@ -208,11 +208,11 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     return Task.CompletedTask;
                 });
 
-            app.MapHarborFileLibrary("/libraries/notes", (_, caller, _) =>
+            app.MapMistyBerryFileLibrary("/libraries/notes", (_, caller, _) =>
             {
-                IReadOnlyList<HarborFileLibraryRoot> roots =
+                IReadOnlyList<MistyBerryFileLibraryRoot> roots =
                 [
-                    new HarborFileLibraryRoot($"notes-{caller.AccountId}", $"/home/{caller.Username}/Notes", 1893456000000L),
+                    new MistyBerryFileLibraryRoot($"notes-{caller.AccountId}", $"/home/{caller.Username}/Notes", 1893456000000L),
                 ];
                 return Task.FromResult(roots);
             });
@@ -223,7 +223,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
                 using (var unauthZh = await client.GetAsync("/echo"))
                 {
                     Assert.Equal(HttpStatusCode.Unauthorized, unauthZh.StatusCode);
-                    var err = await unauthZh.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                    var err = await unauthZh.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                     Assert.NotNull(err);
                     Assert.Equal("caller_required", err.Code);
                     Assert.Contains("身份", err.Message, StringComparison.Ordinal);
@@ -235,15 +235,15 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     using (var unauthEn = await client.SendAsync(unauthEnReq))
                     {
                         Assert.Equal(HttpStatusCode.Unauthorized, unauthEn.StatusCode);
-                        var err = await unauthEn.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await unauthEn.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("caller_required", err.Code);
                         Assert.Contains("identity", err.Message, StringComparison.OrdinalIgnoreCase);
                     }
                 }
 
-                var normalCaller = HarborTestCallerHeaders.CreateCaller(2002, "alice", 1002);
-                using (var echoReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/echo"), normalCaller))
+                var normalCaller = MistyBerryTestCallerHeaders.CreateCaller(2002, "alice", 1002);
+                using (var echoReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/echo"), normalCaller))
                 {
                     using (var echoResp = await client.SendAsync(echoReq))
                     {
@@ -257,54 +257,54 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     }
                 }
 
-                using (var sdkErrReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/sdk"), normalCaller))
+                using (var sdkErrReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/sdk"), normalCaller))
                 {
                     using (var sdkErrResp = await client.SendAsync(sdkErrReq))
                     {
                         Assert.Equal((HttpStatusCode)429, sdkErrResp.StatusCode);
-                        var err = await sdkErrResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await sdkErrResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("ai_budget_exceeded", err.Code);
                     }
                 }
 
-                using (var netErrReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/unavailable"), normalCaller))
+                using (var netErrReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/unavailable"), normalCaller))
                 {
                     using (var netErrResp = await client.SendAsync(netErrReq))
                     {
                         Assert.Equal(HttpStatusCode.BadGateway, netErrResp.StatusCode);
-                        var err = await netErrResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await netErrResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("sdk_unavailable", err.Code);
                     }
                 }
 
-                using (var timeoutReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/timeout"), normalCaller))
+                using (var timeoutReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/err/timeout"), normalCaller))
                 {
                     timeoutReq.Headers.TryAddWithoutValidation("Accept-Language", "en-US");
                     using (var timeoutResp = await client.SendAsync(timeoutReq))
                     {
                         Assert.Equal(HttpStatusCode.GatewayTimeout, timeoutResp.StatusCode);
-                        var err = await timeoutResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await timeoutResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("sdk_timeout", err.Code);
                         Assert.Contains("timed out", err.Message, StringComparison.OrdinalIgnoreCase);
                     }
                 }
 
-                using (var nonAdminReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/admin-only"), normalCaller))
+                using (var nonAdminReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/admin-only"), normalCaller))
                 {
                     using (var nonAdminResp = await client.SendAsync(nonAdminReq))
                     {
                         Assert.Equal(HttpStatusCode.Forbidden, nonAdminResp.StatusCode);
-                        var err = await nonAdminResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await nonAdminResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("auth_admin_required", err.Code);
                     }
                 }
 
-                var adminNoSudo = HarborTestCallerHeaders.CreateAdminCaller(sudoActive: false);
-                using (var adminOkReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/admin-only"), adminNoSudo))
+                var adminNoSudo = MistyBerryTestCallerHeaders.CreateAdminCaller(sudoActive: false);
+                using (var adminOkReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/admin-only"), adminNoSudo))
                 {
                     using (var adminOkResp = await client.SendAsync(adminOkReq))
                     {
@@ -312,19 +312,19 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     }
                 }
 
-                using (var noSudoReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/sudo-only"), adminNoSudo))
+                using (var noSudoReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/sudo-only"), adminNoSudo))
                 {
                     using (var noSudoResp = await client.SendAsync(noSudoReq))
                     {
                         Assert.Equal(HttpStatusCode.Forbidden, noSudoResp.StatusCode);
-                        var err = await noSudoResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await noSudoResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("sudo_elevation_required", err.Code);
                     }
                 }
 
-                var adminWithSudo = HarborTestCallerHeaders.CreateAdminCaller(sudoActive: true);
-                using (var sudoOkReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/sudo-only"), adminWithSudo))
+                var adminWithSudo = MistyBerryTestCallerHeaders.CreateAdminCaller(sudoActive: true);
+                using (var sudoOkReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Post, "/sudo-only"), adminWithSudo))
                 {
                     using (var sudoOkResp = await client.SendAsync(sudoOkReq))
                     {
@@ -332,25 +332,25 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     }
                 }
 
-                using (var hookInstallResp = await client.PostAsync("/_harbor/hooks/install", new StringContent("{}", Encoding.UTF8, "application/json")))
+                using (var hookInstallResp = await client.PostAsync("/_mistyberry/hooks/install", new StringContent("{}", Encoding.UTF8, "application/json")))
                 {
                     Assert.Equal(HttpStatusCode.NoContent, hookInstallResp.StatusCode);
                     Assert.Equal(1, installedCalled);
                 }
 
-                using (var hookShutdownResp = await client.PostAsync("/_harbor/hooks/shutdown", new StringContent("{}", Encoding.UTF8, "application/json")))
+                using (var hookShutdownResp = await client.PostAsync("/_mistyberry/hooks/shutdown", new StringContent("{}", Encoding.UTF8, "application/json")))
                 {
                     Assert.Equal(HttpStatusCode.NoContent, hookShutdownResp.StatusCode);
                     Assert.Equal(1, shutdownCalled);
                 }
 
-                using (var libReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/libraries/notes/roots"), normalCaller))
+                using (var libReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/libraries/notes/roots"), normalCaller))
                 {
                     using (var libResp = await client.SendAsync(libReq))
                     {
                         Assert.Equal(HttpStatusCode.OK, libResp.StatusCode);
                         Assert.Equal("no-store", libResp.Headers.CacheControl?.ToString());
-                        var roots = await libResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborFileLibraryRootArray);
+                        var roots = await libResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerryFileLibraryRootArray);
                         Assert.NotNull(roots);
                         var root = Assert.Single(roots);
                         Assert.Equal("notes-2002", root.Id);
@@ -359,13 +359,13 @@ public sealed class AppSdkOverhaulTests : IDisposable
                     }
                 }
 
-                using (var delegatedLibReq = HarborTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/libraries/notes/roots"), normalCaller))
+                using (var delegatedLibReq = MistyBerryTestCallerHeaders.ApplyCallerHeaders(new HttpRequestMessage(HttpMethod.Get, "/libraries/notes/roots"), normalCaller))
                 {
-                    delegatedLibReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, "bg-task-1");
+                    delegatedLibReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, "bg-task-1");
                     using (var delegatedLibResp = await client.SendAsync(delegatedLibReq))
                     {
                         Assert.Equal(HttpStatusCode.Forbidden, delegatedLibResp.StatusCode);
-                        var err = await delegatedLibResp.Content.ReadFromJsonAsync(HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                        var err = await delegatedLibResp.Content.ReadFromJsonAsync(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
                         Assert.NotNull(err);
                         Assert.Equal("foreground_caller_required", err.Code);
                     }
@@ -399,36 +399,36 @@ public sealed class AppSdkOverhaulTests : IDisposable
                 {
                     capturedHeaders.Add((
                         ctx.Request.Path.Value ?? string.Empty,
-                        ctx.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken].FirstOrDefault(),
-                        ctx.Request.Headers[HarborAppHost.HeaderTraceId].FirstOrDefault(),
+                        ctx.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken].FirstOrDefault(),
+                        ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId].FirstOrDefault(),
                         ctx.Request.Headers.Authorization.FirstOrDefault(),
                         ctx.Request.ContentLength));
                 }
 
                 await Results.Json(
-                    new HarborSdkContextResponse("uds-app", "0.3.0", [], _tempRoot),
-                    HarborAppSdkJsonContext.Default.HarborSdkContextResponse).ExecuteAsync(ctx);
+                    new MistyBerrySdkContextResponse("uds-app", "0.3.0", [], _tempRoot),
+                    MistyBerryAppSdkJsonContext.Default.MistyBerrySdkContextResponse).ExecuteAsync(ctx);
             }));
             stubApp.MapPut("/sdk/v1/secrets/{key}", (RequestDelegate)(async ctx =>
             {
                 var key = ctx.Request.RouteValues["key"]?.ToString() ?? "unknown";
                 var putReq = await JsonSerializer.DeserializeAsync(
                     ctx.Request.Body,
-                    HarborAppSdkJsonContext.Default.HarborSdkSecretPutRequest,
+                    MistyBerryAppSdkJsonContext.Default.MistyBerrySdkSecretPutRequest,
                     ctx.RequestAborted);
                 lock (sync)
                 {
                     capturedHeaders.Add((
                         ctx.Request.Path.Value ?? string.Empty,
-                        ctx.Request.Headers[HarborAppHost.HeaderDelegatedTaskToken].FirstOrDefault(),
-                        ctx.Request.Headers[HarborAppHost.HeaderTraceId].FirstOrDefault(),
+                        ctx.Request.Headers[MistyBerryAppHost.HeaderDelegatedTaskToken].FirstOrDefault(),
+                        ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId].FirstOrDefault(),
                         ctx.Request.Headers.Authorization.FirstOrDefault(),
                         ctx.Request.ContentLength));
                 }
 
                 await Results.Json(
-                    new HarborSdkSecretMetadata(key, putReq?.Name ?? key, "app", string.Empty, 100L),
-                    HarborAppSdkJsonContext.Default.HarborSdkSecretMetadata).ExecuteAsync(ctx);
+                    new MistyBerrySdkSecretMetadata(key, putReq?.Name ?? key, "app", string.Empty, 100L),
+                    MistyBerryAppSdkJsonContext.Default.MistyBerrySdkSecretMetadata).ExecuteAsync(ctx);
             }));
             return stubApp;
         }
@@ -437,7 +437,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         {
             await stub.StartAsync();
 
-            using (var rootClient = new HarborKernelSdkClient(udsPath, "inst-token-xyz"))
+            using (var rootClient = new MistyBerryKernelSdkClient(udsPath, "inst-token-xyz"))
             {
                 var channel = Channel.CreateUnbounded<Func<Task>>();
                 var consumer = Task.Run(async () =>
@@ -459,7 +459,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
 
                 await channel.Writer.WriteAsync(async () =>
                 {
-                    var meta = await traceView.PutSecretAsync("api_key", new HarborSdkSecretPutRequest("API Key", "secret-val"));
+                    var meta = await traceView.PutSecretAsync("api_key", new MistyBerrySdkSecretPutRequest("API Key", "secret-val"));
                     Assert.Equal("api_key", meta.SecretKey);
                 });
 
@@ -481,7 +481,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         var delayedUdsPath = Path.Combine(_tempRoot, "delayed-wakeup.sock");
         await using (var delayedStub = BuildUdsStubServer(delayedUdsPath))
         {
-            using (var wakeupClient = new HarborKernelSdkClient(delayedUdsPath, "inst-wakeup"))
+            using (var wakeupClient = new MistyBerryKernelSdkClient(delayedUdsPath, "inst-wakeup"))
             {
                 var delayedStartTask = Task.Run(async () =>
                 {
@@ -496,15 +496,15 @@ public sealed class AppSdkOverhaulTests : IDisposable
         }
 
         var missingPostUdsPath = Path.Combine(_tempRoot, "never-bound.sock");
-        using (var postClient = new HarborKernelSdkClient(missingPostUdsPath, "inst-post"))
+        using (var postClient = new MistyBerryKernelSdkClient(missingPostUdsPath, "inst-post"))
         {
             await Assert.ThrowsAsync<HttpRequestException>(() =>
-                postClient.SendNotificationAsync(new HarborSdkNotificationRequest("T", "B")));
+                postClient.SendNotificationAsync(new MistyBerrySdkNotificationRequest("T", "B")));
         }
     }
 
     /// <summary>
-    /// 验证 HarborMcpCanonicalizer 递归字典序摘要稳定性以及 FakeHarborKernelSdkClient 全套内存桩与 CallSingleTicketMcpToolAsync 闭环
+    /// 验证 MistyBerryMcpCanonicalizer 递归字典序摘要稳定性以及 FakeMistyBerryKernelSdkClient 全套内存桩与 CallSingleTicketMcpToolAsync 闭环
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -513,7 +513,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         var argsOrderA = new JsonObject
         {
             ["query"] = "海港 落日",
-            ["provider"] = "harbor-photos",
+            ["provider"] = "mistyberry-photos",
             ["filters"] = new JsonObject
             {
                 ["zKey"] = true,
@@ -534,43 +534,43 @@ public sealed class AppSdkOverhaulTests : IDisposable
                 ["aKey"] = 42,
                 ["zKey"] = true,
             },
-            ["provider"] = "harbor-photos",
+            ["provider"] = "mistyberry-photos",
             ["query"] = "海港 落日",
         };
 
-        var digestA = HarborMcpCanonicalizer.ComputeArgumentDigest(argsOrderA);
-        var digestB = HarborMcpCanonicalizer.ComputeArgumentDigest(argsOrderB);
+        var digestA = MistyBerryMcpCanonicalizer.ComputeArgumentDigest(argsOrderA);
+        var digestB = MistyBerryMcpCanonicalizer.ComputeArgumentDigest(argsOrderB);
         var kernelDigest = MistyBerry.Kernel.Packages.McpArgumentDigest.Compute(argsOrderA);
         Assert.Equal(64, digestA.Length);
         Assert.Equal(digestA, digestB);
         Assert.Equal(kernelDigest, digestA);
 
-        var scopeJson = HarborMcpCanonicalizer.BuildSingleToolScopeJson("media.search", argsOrderA);
+        var scopeJson = MistyBerryMcpCanonicalizer.BuildSingleToolScopeJson("media.search", argsOrderA);
         Assert.Equal($"{{\"argumentDigest\":\"{digestA}\",\"purpose\":\"media.search\"}}", scopeJson);
 
-        var fake = new FakeHarborKernelSdkClient();
+        var fake = new FakeMistyBerryKernelSdkClient();
         fake.SetSecret("db_password", "s3cr3t");
         var secret = await fake.GetSecretAsync("db_password");
         Assert.Equal("s3cr3t", secret.Plaintext);
 
-        await fake.SendNotificationAsync(new HarborSdkNotificationRequest("Backup", "Completed"));
+        await fake.SendNotificationAsync(new MistyBerrySdkNotificationRequest("Backup", "Completed"));
         Assert.Single(fake.SentNotifications);
 
-        await fake.WriteWorkspaceTextAsync(new HarborSdkWorkspaceTextPayload("docs/readme.md", "# Hello"));
+        await fake.WriteWorkspaceTextAsync(new MistyBerrySdkWorkspaceTextPayload("docs/readme.md", "# Hello"));
         var wsList = await fake.ListWorkspaceAsync("docs");
         Assert.Single(wsList.Items);
         Assert.Equal("readme.md", wsList.Items[0].Name);
         var wsRead = await fake.ReadWorkspaceTextAsync("docs/readme.md");
         Assert.Equal("# Hello", wsRead.Content);
 
-        var pub = await fake.PublishEventAsync(new HarborSdkEventPublishRequest("notes.updated", "{\"id\":1}"));
+        var pub = await fake.PublishEventAsync(new MistyBerrySdkEventPublishRequest("notes.updated", "{\"id\":1}"));
         Assert.True(pub.Id > 0);
         var polled = await fake.PollEventsAsync("notes.*");
         Assert.Single(polled.Items);
-        await Assert.ThrowsAsync<HarborSdkException>(() =>
-            fake.PublishEventAsync(new HarborSdkEventPublishRequest("os.spoof", "{}")));
+        await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+            fake.PublishEventAsync(new MistyBerrySdkEventPublishRequest("os.spoof", "{}")));
 
-        await fake.UpsertTaskAsync(new HarborSdkTaskUpsertRequest("t-1", "Indexing", "running", 50.0));
+        await fake.UpsertTaskAsync(new MistyBerrySdkTaskUpsertRequest("t-1", "Indexing", "running", 50.0));
         Assert.Single((await fake.ListTasksAsync()).Items);
         await fake.DeleteTaskAsync("t-1");
         Assert.Empty((await fake.ListTasksAsync()).Items);
@@ -580,25 +580,25 @@ public sealed class AppSdkOverhaulTests : IDisposable
         var mcpResult = await scopedFake.CallSingleTicketMcpToolAsync(
             "batch-photos-1",
             "media.search",
-            new JsonObject { ["query"] = "海港 落日", ["provider"] = "harbor-photos" },
+            new JsonObject { ["query"] = "海港 落日", ["provider"] = "mistyberry-photos" },
             ttlSeconds: 60);
         Assert.False(mcpResult.IsError);
-        Assert.Contains("ref-for-harbor-photos", mcpResult.Content[0].Text, StringComparison.Ordinal);
+        Assert.Contains("ref-for-mistyberry-photos", mcpResult.Content[0].Text, StringComparison.Ordinal);
 
         Assert.Contains(
             fake.RecordedCalls,
-            call => call.Operation == nameof(IHarborKernelSdkClient.IssueMcpTicketAsync) &&
+            call => call.Operation == nameof(IMistyBerryKernelSdkClient.IssueMcpTicketAsync) &&
                     call.DelegatedTaskToken == "task-mcp-01");
 
-        var singleTicket = await fake.IssueMcpTicketAsync(new HarborSdkMcpTicketIssueRequest(
+        var singleTicket = await fake.IssueMcpTicketAsync(new MistyBerrySdkMcpTicketIssueRequest(
             "batch-tamper",
             ["media.search"],
-            HarborMcpCanonicalizer.BuildSingleToolScopeJson("media.search", new JsonObject { ["provider"] = "harbor-photos", ["query"] = "A" }),
+            MistyBerryMcpCanonicalizer.BuildSingleToolScopeJson("media.search", new JsonObject { ["provider"] = "mistyberry-photos", ["query"] = "A" }),
             MaxCalls: 1,
             TtlSeconds: 60));
 
-        var mismatchEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
-            fake.CallMcpToolAsync(singleTicket.SignedToken, "media.search", new JsonObject { ["provider"] = "harbor-photos", ["query"] = "B" }));
+        var mismatchEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+            fake.CallMcpToolAsync(singleTicket.SignedToken, "media.search", new JsonObject { ["provider"] = "mistyberry-photos", ["query"] = "B" }));
         Assert.Equal("mcp_scope_mismatch", mismatchEx.ErrorCode);
     }
 
@@ -629,7 +629,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         await WithEnvironmentAsync(
             new Dictionary<string, string?>
             {
-                ["HARBOR_SDK_DIR"] = fakeSdkDir,
+                ["MISTYBERRY_SDK_DIR"] = fakeSdkDir,
             },
             () =>
             {
@@ -652,13 +652,13 @@ public sealed class AppSdkOverhaulTests : IDisposable
         Assert.True(File.Exists(Path.Combine(fullDir, "web", "vendor", "mistyberry-desktop-sdk-1.2.0.tgz")));
 
         var fullProgramCs = await File.ReadAllTextAsync(Path.Combine(fullDir, "server", "Program.cs"));
-        Assert.Contains("AddHarborApp", fullProgramCs, StringComparison.Ordinal);
-        Assert.Contains("UseHarborGateway", fullProgramCs, StringComparison.Ordinal);
+        Assert.Contains("AddMistyBerryApp", fullProgramCs, StringComparison.Ordinal);
+        Assert.Contains("UseMistyBerryGateway", fullProgramCs, StringComparison.Ordinal);
 
         var fullAppVue = await File.ReadAllTextAsync(Path.Combine(fullDir, "web", "src", "App.vue"));
         Assert.Contains("AppSidebarLayout", fullAppVue, StringComparison.Ordinal);
         Assert.Contains("useAppLoading", fullAppVue, StringComparison.Ordinal);
-        Assert.Contains("useHarborDesktop", fullAppVue, StringComparison.Ordinal);
+        Assert.Contains("useMistyBerryDesktop", fullAppVue, StringComparison.Ordinal);
         Assert.Contains("useAppFeedback", fullAppVue, StringComparison.Ordinal);
         Assert.Contains("createTranslator", fullAppVue, StringComparison.Ordinal);
         Assert.DoesNotContain("<h1", fullAppVue, StringComparison.OrdinalIgnoreCase);
@@ -671,7 +671,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(webOnlyDir, "server")));
         var webManifest = JsonSerializer.Deserialize(
             await File.ReadAllBytesAsync(Path.Combine(webOnlyDir, "manifest.json")),
-            HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         Assert.NotNull(webManifest);
         Assert.Null(webManifest.Backend);
 
@@ -685,7 +685,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(headlessDir, "web")));
         var headlessManifest = JsonSerializer.Deserialize(
             await File.ReadAllBytesAsync(Path.Combine(headlessDir, "manifest.json")),
-            HarborAppSdkJsonContext.Default.HarborPackageManifest);
+            MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         Assert.NotNull(headlessManifest);
         Assert.Equal("daemon", headlessManifest.Backend?.Lifecycle);
         Assert.True(headlessManifest.Backend?.Headless);
@@ -723,7 +723,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         var badFrontendManifest = webManifest with { Capabilities = ["host.docker"] };
         await File.WriteAllBytesAsync(
             Path.Combine(webOnlyDir, "manifest.json"),
-            JsonSerializer.SerializeToUtf8Bytes(badFrontendManifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
+            JsonSerializer.SerializeToUtf8Bytes(badFrontendManifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest));
         var capFailure = PackageProjectChecker.Check(webOnlyDir);
         Assert.False(capFailure.Passed);
         Assert.Contains(capFailure.Errors, e => e.Contains("host.docker", StringComparison.Ordinal));

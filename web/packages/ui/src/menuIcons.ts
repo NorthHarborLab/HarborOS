@@ -1,5 +1,5 @@
 import { isVNode, type Component } from "vue";
-import { harborIconComponents } from "./appIcons";
+import { mistyberryIconComponents } from "./appIcons";
 
 let icons: Promise<Map<string, Component>> | undefined;
 
@@ -13,7 +13,7 @@ function loadIcons(): Promise<Map<string, Component>> {
   if (!icons)
     icons = import("lucide-vue-next")
       .then((library) => {
-        const result = new Map<string, Component>(Object.entries(harborIconComponents));
+        const result = new Map<string, Component>(Object.entries(mistyberryIconComponents));
         for (const [name, icon] of Object.entries(library.icons)) {
           // Lucide exposes its canonical kebab name in the vnode, including special digit names.
           const vnode = icon({}, { attrs: {}, slots: {}, emit: () => {} });
@@ -41,12 +41,12 @@ export async function loadMenuIconOptions(): Promise<MenuIconOption[]> {
   return [...(await loadIcons()).entries()]
     .filter(
       ([name]) =>
-        name.startsWith("harbor:") || (name.startsWith("lucide:") && name === name.toLowerCase()),
+        name.startsWith("mistyberry:") || (name.startsWith("lucide:") && name === name.toLowerCase()),
     )
     .sort(([left], [right]) => {
-      const leftHarbor = left.startsWith("harbor:") ? 0 : 1;
-      const rightHarbor = right.startsWith("harbor:") ? 0 : 1;
-      return leftHarbor - rightHarbor || left.localeCompare(right);
+      const leftMistyBerry = left.startsWith("mistyberry:") ? 0 : 1;
+      const rightMistyBerry = right.startsWith("mistyberry:") ? 0 : 1;
+      return leftMistyBerry - rightMistyBerry || left.localeCompare(right);
     })
     .map(([name, component]) => ({ component, name }));
 }

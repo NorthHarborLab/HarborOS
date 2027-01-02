@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>harbor-packager</AssemblyName>
+    <AssemblyName>mistyberry-packager</AssemblyName>
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>

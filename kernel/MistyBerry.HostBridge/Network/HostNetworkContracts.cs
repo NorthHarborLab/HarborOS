@@ -245,9 +245,9 @@ public sealed record HostWireGuardPeerSpec(
 /// <param name="Mtu">可选接口 MTU 字节数, 范围 1280 至 9000</param>
 /// <param name="DnsServers">可选关联到该隧道接口的 DNS 服务器 IP 数组</param>
 /// <param name="Peers">待同步到内核的对端节点配置列表</param>
-/// <param name="EnableNatMasquerade">是否启用 IPv4 转发并在 HARBOR-WG-NAT 自定义链对隧道网段执行出站源地址伪装</param>
+/// <param name="EnableNatMasquerade">是否启用 IPv4 转发并在 MISTYBERRY-WG-NAT 自定义链对隧道网段执行出站源地址伪装</param>
 /// <param name="NatOutInterface">可选指定 NAT 伪装的出站物理网卡名, 为空时匹配非本隧道接口的所有出站流量</param>
-/// <param name="AllowLanForwarding">是否在 HARBOR-WG-FWD 自定义链允许隧道与宿主机局域网双向转发</param>
+/// <param name="AllowLanForwarding">是否在 MISTYBERRY-WG-FWD 自定义链允许隧道与宿主机局域网双向转发</param>
 /// <param name="TableMode">路由下发策略, 支持 auto, off 或 custom</param>
 /// <param name="CustomTable">当 TableMode 为 custom 时使用的自定义策略路由表编号</param>
 /// <param name="ClientIp">可选当前管理会话的客户端源 IP, 用于全局路由下保护原路回包</param>

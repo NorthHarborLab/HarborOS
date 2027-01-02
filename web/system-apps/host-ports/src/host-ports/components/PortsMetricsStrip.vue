@@ -74,7 +74,7 @@ const emit = defineEmits<{
       <span class="hp-status-badge" :data-tone="hostAgentConnected ? 'success' : 'warning'">
         <ServerCog :size="14" />
         <span>{{
-          hostAgentConnected ? "harbor-host-agent 已连接" : "未连接 harbor-host-agent"
+          hostAgentConnected ? "mistyberry-host-agent 已连接" : "未连接 mistyberry-host-agent"
         }}</span>
       </span>
 

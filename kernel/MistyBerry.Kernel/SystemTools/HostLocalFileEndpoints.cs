@@ -114,7 +114,7 @@ internal sealed partial class CoreApi
         var paths = (request.Paths ?? []).Append(request.Path).Append(request.TargetDirectory);
         var sudo = FileSudo(request.Sudo, paths);
         var sourcePaths = (request.Paths ?? []).Append(request.Path).OfType<string>();
-        var index = Path.Combine(AccountHome, ".harbor", "local-file-index.db");
+        var index = Path.Combine(AccountHome, ".mistyberry", "local-file-index.db");
         if ((request.Operation is WriteContent or WriteRange or Rename or Move or Delete or SetPermissions) &&
             sourcePaths.Any(path => ProtectedDatabase(path) ||
                 (request.Operation is Rename or Delete or Move) && File.Exists(index) &&

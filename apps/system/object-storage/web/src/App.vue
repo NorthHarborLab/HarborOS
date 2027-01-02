@@ -8,7 +8,7 @@ import {
   formatBytes,
   useAppFeedback,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   useNavigationHistory,
   type AppNavItem,
   type DesktopStorageBucket,
@@ -34,7 +34,7 @@ import { defaultAccessLabel, providerLocationSummary } from "./format";
 type StorageTab = "buckets" | "providers";
 
 const client = createDesktopClient();
-const desktop = useHarborDesktop({ client, destroyOnDispose: true });
+const desktop = useMistyBerryDesktop({ client, destroyOnDispose: true });
 const feedback = useAppFeedback(client);
 const loading = useAppLoading({ delayMs: 100 });
 

@@ -10,7 +10,7 @@ const raw = new URLSearchParams(location.hash.slice(1)).get("desktop");
 const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
 const boot = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
 const base = {
-  channel: "harbor.desktop.v1",
+  channel: "mistyberry.desktop.v1",
   instanceId: boot.instanceId,
   sessionId: boot.sessionId,
   generation: boot.generation,
@@ -37,7 +37,7 @@ ${handshake}
 let open = false;
 window.addEventListener("message", (event) => {
   const msg = event.data;
-  if (!msg || msg.channel !== "harbor.desktop.v1") return;
+  if (!msg || msg.channel !== "mistyberry.desktop.v1") return;
   if (!handshaken && msg.kind === "response" && readyIds.has(msg.requestId) && msg.ok) {
     handshaken = true;
     document.body.dataset.ready = "true";
@@ -59,7 +59,7 @@ document.getElementById("disable").addEventListener("click", () => {
 ${handshake}
 window.addEventListener("message", (event) => {
   const msg = event.data;
-  if (!msg || msg.channel !== "harbor.desktop.v1") return;
+  if (!msg || msg.channel !== "mistyberry.desktop.v1") return;
   if (!handshaken && msg.kind === "response" && readyIds.has(msg.requestId) && msg.ok) {
     handshaken = true;
     document.body.dataset.ready = "true";

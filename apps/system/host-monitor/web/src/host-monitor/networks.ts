@@ -11,7 +11,7 @@ export function filterNetworks<T extends NetworkRate>(
   return networks.filter((net) => showVirtual || (net.isPhysical && !net.isLoopback));
 }
 
-const key = "harbor:host-monitor:show-virtual";
+const key = "mistyberry:host-monitor:show-virtual";
 export function useVirtualNetworks(client: HostDesktopClient) {
   const enabled = ref(false);
   let channel: BroadcastChannel | undefined;

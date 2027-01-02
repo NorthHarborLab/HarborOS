@@ -85,7 +85,7 @@ internal sealed partial class RuntimeSession
     private async Task<JsonObject> AcpCatalogAsync(JsonObject command, CancellationToken ct)
     {
         var cwd = command["cwd"]!.ToString();
-        var input = command["request"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkCodexRequest) ?? throw new ArgumentException();
+        var input = command["request"].Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkCodexRequest) ?? throw new ArgumentException();
         var rows = new JsonArray();
         var remaining = 262144;
         var truncated = false;

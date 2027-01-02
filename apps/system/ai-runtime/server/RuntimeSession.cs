@@ -56,7 +56,7 @@ internal sealed partial class RuntimeSession(WebSocket socket)
     /// <returns>发送完成任务</returns>
     internal async Task SendAsync(JsonObject frame, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, HarborAppSdkJsonContext.Default.JsonObject);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, MistyBerryAppSdkJsonContext.Default.JsonObject);
         if (bytes.Length > 32 * 1024 * 1024)
         {
             throw new InvalidDataException();

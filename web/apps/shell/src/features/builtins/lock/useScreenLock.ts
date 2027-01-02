@@ -39,7 +39,7 @@ export interface ScreenLock {
   reset(): void;
 }
 
-const SESSION_PREFIX = "harbor:screen-lock:active:v2:";
+const SESSION_PREFIX = "mistyberry:screen-lock:active:v2:";
 const VERIFIER_KEY = "lock-verifier:v1";
 const ITERATIONS = 210_000;
 const SALT_BYTES = 16;

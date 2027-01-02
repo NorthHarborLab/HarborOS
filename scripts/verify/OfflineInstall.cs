@@ -24,7 +24,7 @@ public sealed class OfflineInstall(ITestOutputHelper log)
     [Fact]
     public async Task InstallAndRestartFactorySet()
     {
-        var stage = Environment.GetEnvironmentVariable("HARBOR_OFFLINE_STAGE")!;
+        var stage = Environment.GetEnvironmentVariable("MISTYBERRY_OFFLINE_STAGE")!;
         var root = Directory.CreateTempSubdirectory();
         try
         {
@@ -62,7 +62,7 @@ public sealed class OfflineInstall(ITestOutputHelper log)
                     var verify = await app.Services.GetRequiredService<SystemPackageSeeder>().SeedAsync();
                     Assert.Empty(verify.RejectedFiles);
                     Assert.Equal(SystemPackageWhitelist.AllowedIds.Count, verify.SkippedCount);
-                    Assert.False(File.Exists(Path.Combine(data, "app-data", "harbor-photos", "photos.db")));
+                    Assert.False(File.Exists(Path.Combine(data, "app-data", "mistyberry-photos", "photos.db")));
                     log.WriteLine($"boot={boot} verified={ids.Count} skipped={verify.SkippedCount}");
                 }
                 finally

@@ -53,8 +53,8 @@ public sealed record InstalledAppDto(
     HostAptDependencyStatus[] AptDependencies,
     long InstalledAtMs,
     long UpdatedAtMs,
-    HarborWidgetDefinition[] Widgets,
-    HarborFileHandlerDefinition[] FileHandlers,
+    MistyBerryWidgetDefinition[] Widgets,
+    MistyBerryFileHandlerDefinition[] FileHandlers,
     string? AptInstallLog = null,
     bool IsSystemPackage = false,
     bool CanUninstall = true,
@@ -103,8 +103,8 @@ public sealed record StoreCatalogPackageDto(
     string? DownloadUrl,
     long SizeBytes,
     string? Sha256,
-    HarborWidgetDefinition[] Widgets,
-    HarborFileHandlerDefinition[] FileHandlers,
+    MistyBerryWidgetDefinition[] Widgets,
+    MistyBerryFileHandlerDefinition[] FileHandlers,
     bool IsSystemPackage = false,
     string? IconUrl = null,
     bool SignatureVerified = false);
@@ -297,7 +297,7 @@ public sealed record UpsertPackageSourceInput(
 /// <param name="Locales">多语言文本</param>
 /// <param name="Category">分类</param>
 /// <param name="IconUrl">图标地址, 相对路径以索引所在目录为基准</param>
-public sealed record HarborRepositoryPackageItemDto(
+public sealed record MistyBerryRepositoryPackageItemDto(
     string AppId,
     string Name,
     string Description,
@@ -310,10 +310,10 @@ public sealed record HarborRepositoryPackageItemDto(
     string? Sha256,
     string PublisherKeyId,
     string[] Capabilities,
-    HarborAptDependency[] AptDependencies,
-    HarborWidgetDefinition[] Widgets,
-    HarborFileHandlerDefinition[] FileHandlers,
-    IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales,
+    MistyBerryAptDependency[] AptDependencies,
+    MistyBerryWidgetDefinition[] Widgets,
+    MistyBerryFileHandlerDefinition[] FileHandlers,
+    IReadOnlyDictionary<string, MistyBerryPackageLocalizedText>? Locales,
     string? Category,
     string? IconUrl = null);
 
@@ -328,12 +328,12 @@ public sealed record HarborRepositoryPackageItemDto(
 /// <param name="ExpiresAtMs">索引有效期截止时间</param>
 /// <param name="EntityTag">内核保存的 HTTP 实体标签</param>
 /// <param name="IndexDigest">内核计算的原始索引摘要</param>
-public sealed record HarborRepositoryIndexDto(
+public sealed record MistyBerryRepositoryIndexDto(
     int SchemaVersion,
     string Name,
     string Description,
     long UpdatedAtMs,
-    HarborRepositoryPackageItemDto[] Packages,
+    MistyBerryRepositoryPackageItemDto[] Packages,
     long? ExpiresAtMs = null,
     string? EntityTag = null,
     string? IndexDigest = null);

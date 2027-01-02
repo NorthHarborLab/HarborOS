@@ -156,13 +156,13 @@ function reset() {
             密钥库引用
             <input
               v-model="draft.dnsSecretReference"
-              list="harbor-gateway-secrets"
+              list="mistyberry-gateway-secrets"
               maxlength="256"
               required
               spellcheck="false"
               placeholder="secrets/dns/cloudflare"
             />
-            <datalist id="harbor-gateway-secrets">
+            <datalist id="mistyberry-gateway-secrets">
               <option v-for="item in secretOptions" :key="item.reference" :value="item.reference">
                 {{ item.label }}
               </option>

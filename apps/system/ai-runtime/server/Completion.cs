@@ -288,7 +288,7 @@ internal sealed partial class RuntimeSession
         {
             w.WriteStartObject();
             w.WriteStartObject("clientInfo");
-            w.WriteString("name", "harbor-os");
+            w.WriteString("name", "mistyberry-os");
             w.WriteString("version", "1.0.0");
             w.WriteEndObject();
             w.WriteStartObject("capabilities");

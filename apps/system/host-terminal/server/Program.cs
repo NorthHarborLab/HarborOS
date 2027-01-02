@@ -30,12 +30,12 @@ internal sealed class Fault(int status, string code, string? detail = null) : Ex
     /// <param name="ex">内部异常</param>
     /// <param name="english">使用英文</param>
     /// <returns>响应状态和错误</returns>
-    internal static (int Status, HarborSdkErrorResponse Body) Describe(Exception ex, bool english)
+    internal static (int Status, MistyBerrySdkErrorResponse Body) Describe(Exception ex, bool english)
     {
         var (status, code) = ex switch
         {
             Fault f => (f.Status, f.Message),
-            HarborSdkException e => (e.StatusCode, e.ErrorCode),
+            MistyBerrySdkException e => (e.StatusCode, e.ErrorCode),
             UnauthorizedAccessException => (403, "access_denied"),
             ArgumentException or BadHttpRequestException or JsonException or FormatException or OverflowException => (400, "invalid_request"),
             FileNotFoundException or DirectoryNotFoundException => (404, "not_found"),
@@ -77,7 +77,7 @@ internal static class Program
     /// </summary>
     /// <param name="ctx">当前 HTTP 请求上下文</param>
     /// <returns>已认证的调用方账号身份</returns>
-    internal static HarborCallerIdentity Caller(HttpContext ctx) => ctx.GetHarborCaller();
+    internal static MistyBerryCallerIdentity Caller(HttpContext ctx) => ctx.GetMistyBerryCaller();
 
     /// <summary>
     /// 判断桌面请求语言偏好是否为英文
@@ -93,7 +93,7 @@ internal static class Program
     /// <param name="sdk">内核 SDK 客户端抽象</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>密钥引用选项数组</returns>
-    private static async Task<SecretOption[]> Secrets(IHarborKernelSdkClient sdk, CancellationToken ct)
+    private static async Task<SecretOption[]> Secrets(IMistyBerryKernelSdkClient sdk, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(5));
@@ -103,7 +103,7 @@ internal static class Program
                 new SecretOption(x.SecretKey, string.IsNullOrWhiteSpace(x.Name) ? x.SecretKey : x.Name)).ToArray();
         }
         catch (Exception e) when (!ct.IsCancellationRequested &&
-            e is HarborSdkException or HttpRequestException or OperationCanceledException or JsonException)
+            e is MistyBerrySdkException or HttpRequestException or OperationCanceledException or JsonException)
         {
             return [];
         }
@@ -121,24 +121,24 @@ internal static class Program
             return;
         }
 
-        var builder = HarborAppHost.CreateAppBuilder(args);
-        builder.AddHarborApp(TerminalJson.Default);
+        var builder = MistyBerryAppHost.CreateAppBuilder(args);
+        builder.AddMistyBerryApp(TerminalJson.Default);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
         var app = builder.Build();
-        var runtime = app.Services.GetRequiredService<HarborAppRuntime>();
-        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HarborAppHost.EnvAppDataDir)))
+        var runtime = app.Services.GetRequiredService<MistyBerryAppRuntime>();
+        if (runtime.IsKernelHosted && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir)))
         {
-            throw new InvalidOperationException($"缺少必需环境变量 {HarborAppHost.EnvAppDataDir}");
+            throw new InvalidOperationException($"缺少必需环境变量 {MistyBerryAppHost.EnvAppDataDir}");
         }
 
         var directory = runtime.DataDir;
-        var sdk = app.Services.GetRequiredService<IHarborKernelSdkClient>();
+        var sdk = app.Services.GetRequiredService<IMistyBerryKernelSdkClient>();
         var store = new ProfileStore(directory);
         var ssh = new Ssh(store, sdk);
         var sessions = new Sessions(store, sdk, ssh, directory);
 
-        app.UseHarborGateway(new HarborGatewayOptions
+        app.UseMistyBerryGateway(new MistyBerryGatewayOptions
         {
             RequireCallerByDefault = false,
             EnableWebSockets = true,
@@ -147,14 +147,14 @@ internal static class Program
         {
             try
             {
-                _ = ctx.GetHarborCaller();
+                _ = ctx.GetMistyBerryCaller();
                 await next(ctx);
             }
             catch (Exception e) when (!ctx.Response.HasStarted && !ctx.RequestAborted.IsCancellationRequested)
             {
                 var error = Fault.Describe(e, English(ctx));
                 ctx.Response.StatusCode = error.Status;
-                await ctx.Response.WriteAsJsonAsync(error.Body, HarborAppSdkJsonContext.Default.HarborSdkErrorResponse);
+                await ctx.Response.WriteAsJsonAsync(error.Body, MistyBerryAppSdkJsonContext.Default.MistyBerrySdkErrorResponse);
             }
         });
 

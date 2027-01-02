@@ -44,7 +44,7 @@ public sealed class HostFirewallParityTests
     /// 验证系统软件包白名单包含 host-firewall 且中英文回退目录名称统一为 MistyBerry FW
     /// </summary>
     [Fact]
-    public void SystemPackageWhitelistUsesHarborFwInBothLocales()
+    public void SystemPackageWhitelistUsesMistyBerryFwInBothLocales()
     {
         Assert.True(SystemPackageWhitelist.IsSystemPackage("host-firewall"));
         var zh = SystemPackageWhitelist.FindLegacyFallback("host-firewall", "zh-CN");

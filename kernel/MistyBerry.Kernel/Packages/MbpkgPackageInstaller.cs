@@ -96,7 +96,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <summary>
     /// 宿主机特权守护桥接客户端
     /// </summary>
-    private readonly IHarborHostBridge _hostBridge;
+    private readonly IMistyBerryHostBridge _hostBridge;
 
     /// <summary>
     /// 初始化 .mbpkg 软件包安装器
@@ -111,7 +111,7 @@ public sealed partial class MbpkgPackageInstaller
         SqliteDatabase coreDb,
         [FromKeyedServices("Ops")] SqliteDatabase opsDb,
         AppProcessSupervisor supervisor,
-        IHarborHostBridge hostBridge)
+        IMistyBerryHostBridge hostBridge)
     {
         _options = options;
         _coreDb = coreDb;
@@ -127,7 +127,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="ct">取消令牌</param>
     /// <returns>逐项依赖满足状态数组</returns>
     public async Task<HostAptDependencyStatus[]> CheckAptDependenciesAsync(
-        IReadOnlyList<HarborAptDependency>? dependencies,
+        IReadOnlyList<MistyBerryAptDependency>? dependencies,
         CancellationToken ct = default)
     {
         if (dependencies is null || dependencies.Count == 0)
@@ -241,7 +241,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="Index">从实际归档生成的索引</param>
     /// <param name="Trusted">已经验签的文件名</param>
     private sealed record CatalogSnapshot((string Path, long Size, long Modified)[] Files, KeyValuePair<string, string>[] Publishers,
-        HarborRepositoryIndexDto Index, HashSet<string> Trusted);
+        MistyBerryRepositoryIndexDto Index, HashSet<string> Trusted);
 
     /// <summary>
     /// 当前内置仓库快照, 完整生成后整体替换
@@ -268,7 +268,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="ct">取消令牌</param>
     /// <param name="force">显式刷新时跳过进程内缓存</param>
     /// <returns>仓库索引和已验签的文件名</returns>
-    internal async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> ScanCatalogPackagesAsync(
+    internal async Task<(MistyBerryRepositoryIndexDto Index, HashSet<string> Trusted)> ScanCatalogPackagesAsync(
         string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct, bool force = false)
     {
         if (directory != null)
@@ -295,7 +295,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="ct">取消时不发布部分结果</param>
     /// <param name="force">是否强制重新核验所有文件</param>
     /// <returns>已核验的索引和可信文件集合</returns>
-    private async Task<(HarborRepositoryIndexDto Index, HashSet<string> Trusted)> BuildCatalogAsync(
+    private async Task<(MistyBerryRepositoryIndexDto Index, HashSet<string> Trusted)> BuildCatalogAsync(
         string? directory, IReadOnlyDictionary<string, string>? publishers, CancellationToken ct, bool force)
     {
         var root = directory ?? _options.PackagesCatalogDirectory;
@@ -317,7 +317,7 @@ public sealed partial class MbpkgPackageInstaller
             return (saved.Index, saved.Trusted);
         }
 
-        var items = new HarborRepositoryPackageItemDto?[files.Length];
+        var items = new MistyBerryRepositoryPackageItemDto?[files.Length];
         var verified = new bool[files.Length];
         var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(3, Environment.ProcessorCount), CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, files.Length), options, async (i, token) =>
@@ -361,10 +361,10 @@ public sealed partial class MbpkgPackageInstaller
             }
         });
         ct.ThrowIfCancellationRequested();
-        var packages = items.OfType<HarborRepositoryPackageItemDto>().ToArray();
+        var packages = items.OfType<MistyBerryRepositoryPackageItemDto>().ToArray();
         var trusted = items.Where((item, i) => item != null && verified[i])
             .Select(item => item!.FileName).ToHashSet(StringComparer.Ordinal);
-        var index = new HarborRepositoryIndexDto(1, "MistyBerry", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages);
+        var index = new MistyBerryRepositoryIndexDto(1, "MistyBerry", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), packages);
         if (directory == null)
         {
             var temp = Path.Combine(root, Path.GetRandomFileName());
@@ -372,7 +372,7 @@ public sealed partial class MbpkgPackageInstaller
             {
                 await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    await JsonSerializer.SerializeAsync(output, index, KernelJsonContext.Default.HarborRepositoryIndexDto, ct);
+                    await JsonSerializer.SerializeAsync(output, index, KernelJsonContext.Default.MistyBerryRepositoryIndexDto, ct);
                 }
 
                 ct.ThrowIfCancellationRequested();
@@ -441,7 +441,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="lookup">探测字典</param>
     /// <returns>应用对应的依赖状态数组</returns>
     public static HostAptDependencyStatus[] ResolveMappedAptStatuses(
-        IReadOnlyList<HarborAptDependency>? deps,
+        IReadOnlyList<MistyBerryAptDependency>? deps,
         IReadOnlyDictionary<string, HostAptDependencyStatus> lookup)
     {
         if (deps is null || deps.Count == 0)
@@ -527,14 +527,14 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="expectedUpdatedAtMs">批准时安装记录的版本</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
-    public Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
+    public Task<(MistyBerryPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallAsync(
         Stream mbpkgStream,
         string[] grantedCapabilities,
         bool autoInstallAptDependencies,
         long actorAccountId,
         string actorUsername,
         CancellationToken ct = default,
-        HarborRepositoryPackageItemDto? expected = null,
+        MistyBerryRepositoryPackageItemDto? expected = null,
         bool allowDowngrade = false,
         long? expectedUpdatedAtMs = null) =>
         InstallCoreAsync(mbpkgStream, grantedCapabilities, autoInstallAptDependencies, actorAccountId, actorUsername,
@@ -554,7 +554,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="ct">取消令牌</param>
     /// <param name="change">已认领并持有应用停机锁的审批变更</param>
     /// <returns>安装成功的软件清单, 发布者指纹与可选 APT 终端日志</returns>
-    private async Task<(HarborPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallCoreAsync(
+    private async Task<(MistyBerryPackageManifest Manifest, string PublisherKeyId, string? AptInstallLog)> InstallCoreAsync(
         Stream mbpkgStream,
         string[] grantedCapabilities,
         bool autoInstallAptDependencies,
@@ -562,7 +562,7 @@ public sealed partial class MbpkgPackageInstaller
         string actorUsername,
         ApprovedChange? change,
         CancellationToken ct,
-        HarborRepositoryPackageItemDto? expected = null,
+        MistyBerryRepositoryPackageItemDto? expected = null,
         bool allowDowngrade = false,
         long? expectedUpdatedAtMs = null)
     {
@@ -855,7 +855,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="ct">取消令牌</param>
     /// <param name="checkAptDependencies">是否在安装前强制核验宿主机 APT 依赖并拒绝缺失依赖的种子包</param>
     /// <returns>安装后的软件清单与发布者指纹</returns>
-    public async Task<(HarborPackageManifest Manifest, string PublisherKeyId)> InstallSystemSeedAsync(
+    public async Task<(MistyBerryPackageManifest Manifest, string PublisherKeyId)> InstallSystemSeedAsync(
         Stream mbpkgStream,
         CancellationToken ct = default,
         bool checkAptDependencies = false)
@@ -1176,7 +1176,7 @@ public sealed partial class MbpkgPackageInstaller
     /// </summary>
     /// <param name="mbpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象与清单对象元组</returns>
-    internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest)
+    internal static (SortedDictionary<string, byte[]> Entries, MistyBerryPackageSignature Sig, MistyBerryPackageManifest Manifest)
         ParseAndVerifyArchiveStructure(Stream mbpkgStream)
     {
         var (entries, sig, manifest, _) = ParseAndVerifyArchiveStructureWithMetadata(mbpkgStream);
@@ -1188,7 +1188,7 @@ public sealed partial class MbpkgPackageInstaller
     /// </summary>
     /// <param name="mbpkgStream">归档流</param>
     /// <returns>条目字典, 签名对象, 清单对象与无头服务标记元组</returns>
-    internal static (SortedDictionary<string, byte[]> Entries, HarborPackageSignature Sig, HarborPackageManifest Manifest, bool IsHeadless)
+    internal static (SortedDictionary<string, byte[]> Entries, MistyBerryPackageSignature Sig, MistyBerryPackageManifest Manifest, bool IsHeadless)
         ParseAndVerifyArchiveStructureWithMetadata(Stream mbpkgStream) =>
         VerifyArchive(mbpkgStream, true, CancellationToken.None);
 
@@ -1199,13 +1199,13 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="extract">安装时保留完整文件内容</param>
     /// <param name="ct">目录扫描取消信号</param>
     /// <returns>保留的文件, 签名, 清单与无头标记</returns>
-    private static (SortedDictionary<string, byte[]>, HarborPackageSignature, HarborPackageManifest, bool)
+    private static (SortedDictionary<string, byte[]>, MistyBerryPackageSignature, MistyBerryPackageManifest, bool)
         VerifyArchive(Stream mbpkgStream, bool extract, CancellationToken ct)
     {
         var digests = new Dictionary<string, (long Length, string Hash)>(StringComparer.Ordinal);
         SortedDictionary<string, byte[]> entries;
-        HarborPackageSignature sigDoc;
-        HarborPackageManifest manifest;
+        MistyBerryPackageSignature sigDoc;
+        MistyBerryPackageManifest manifest;
         bool isHeadless;
 
         try
@@ -1268,9 +1268,9 @@ public sealed partial class MbpkgPackageInstaller
                 throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Missing manifest.json or signature.json");
             }
 
-            sigDoc = JsonSerializer.Deserialize(sigBytes, HarborAppSdkJsonContext.Default.HarborPackageSignature)
+            sigDoc = JsonSerializer.Deserialize(sigBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageSignature)
                      ?? throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Malformed signature.json");
-            manifest = JsonSerializer.Deserialize(manifestBytes, HarborAppSdkJsonContext.Default.HarborPackageManifest)
+            manifest = JsonSerializer.Deserialize(manifestBytes, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest)
                        ?? throw new MbpkgInstallException(400, "mbpkg_invalid_package", "Malformed manifest.json");
             isHeadless = ReadHeadlessFlag(manifestBytes);
         }
@@ -1309,8 +1309,8 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="handlers">文件处理器列表</param>
     /// <param name="entries">安装时归档内容</param>
     /// <returns>扩展定义是否合法</returns>
-    internal static bool ValidExtensions(IReadOnlyList<HarborWidgetDefinition>? widgets,
-        IReadOnlyList<HarborFileHandlerDefinition>? handlers, IReadOnlyDictionary<string, (long Length, string Hash)>? entries = null)
+    internal static bool ValidExtensions(IReadOnlyList<MistyBerryWidgetDefinition>? widgets,
+        IReadOnlyList<MistyBerryFileHandlerDefinition>? handlers, IReadOnlyDictionary<string, (long Length, string Hash)>? entries = null)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var widget in widgets ?? [])
@@ -1322,8 +1322,8 @@ public sealed partial class MbpkgPackageInstaller
                 return false;
             }
 
-            var min = widget.MinSize ?? new HarborWidgetSize(1, 1);
-            var max = widget.MaxSize ?? new HarborWidgetSize(12, 12);
+            var min = widget.MinSize ?? new MistyBerryWidgetSize(1, 1);
+            var max = widget.MaxSize ?? new MistyBerryWidgetSize(12, 12);
             var size = widget.DefaultSize;
             if (min.Columns < 1 || min.Rows < 1 || max.Columns > 12 || max.Rows > 12 ||
                 size.Columns < min.Columns || size.Columns > max.Columns || size.Rows < min.Rows || size.Rows > max.Rows)
@@ -1363,7 +1363,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="entries">归档条目集合</param>
     /// <param name="isHeadless">是否声明为 headless 无界面后台服务包</param>
     private static void ValidateManifest(
-        HarborPackageManifest manifest,
+        MistyBerryPackageManifest manifest,
         IReadOnlyDictionary<string, (long Length, string Hash)> entries,
         bool isHeadless = false)
     {
@@ -1381,7 +1381,7 @@ public sealed partial class MbpkgPackageInstaller
         }
 
         if (manifest.Id == AppProcessSupervisor.RuntimeId &&
-            (!isHeadless || manifest.Backend is not { Entrypoint: "harbor-ai-runtime", Lifecycle: "daemon", Headless: true } ||
+            (!isHeadless || manifest.Backend is not { Entrypoint: "mistyberry-ai-runtime", Lifecycle: "daemon", Headless: true } ||
              !string.IsNullOrEmpty(manifest.WebEntry) || manifest.Capabilities.Count > 0 || manifest.Services is { Count: > 0 } ||
              manifest.AptDependencies is { Count: > 0 }))
         {
@@ -1539,7 +1539,7 @@ public sealed partial class MbpkgPackageInstaller
     /// </summary>
     /// <param name="digests">文件摘要列表</param>
     /// <returns>UTF-8 签名原文</returns>
-    internal static byte[] BuildCanonicalDigestPayload(IReadOnlyList<HarborPackageFileDigest> digests)
+    internal static byte[] BuildCanonicalDigestPayload(IReadOnlyList<MistyBerryPackageFileDigest> digests)
     {
         var sb = new StringBuilder();
         sb.Append("mistyberry-mbpkg-v1\n");
@@ -1592,12 +1592,12 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="manifest">清单对象</param>
     /// <param name="isHeadless">是否为无头后台服务</param>
     /// <returns>规范化 JSON 字符串</returns>
-    private static string SerializeCanonicalManifest(HarborPackageManifest manifest, bool isHeadless)
+    private static string SerializeCanonicalManifest(MistyBerryPackageManifest manifest, bool isHeadless)
     {
         var normalized = isHeadless && !manifest.Headless
             ? manifest with { Headless = true }
             : manifest;
-        return JsonSerializer.Serialize(normalized, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        return JsonSerializer.Serialize(normalized, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
     }
 
     /// <summary>
@@ -1609,7 +1609,7 @@ public sealed partial class MbpkgPackageInstaller
     /// <param name="privateServerDir">可选目标私有后端目录</param>
     private static void ExtractEntriesAtomically(
         SortedDictionary<string, byte[]> entries,
-        HarborPackageManifest manifest,
+        MistyBerryPackageManifest manifest,
         string publicWebDir,
         string? privateServerDir)
     {

@@ -127,7 +127,7 @@ for (const themeMode of ["light", "dark"]) {
       if (actions.length === 2)
         return json(route, { code: "journal_backup_failed", message: "备份失败" }, 503);
       return json(route, {
-        archivePath: "/var/backups/harbor-journal/test.export.gz",
+        archivePath: "/var/backups/mistyberry-journal/test.export.gz",
         sizeBytes: 215,
       });
     });

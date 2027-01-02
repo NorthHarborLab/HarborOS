@@ -51,7 +51,7 @@ MTU = 1420
 [Peer]
 PublicKey = ${SAMPLE_WG_PUBLIC_KEY}
 AllowedIPs = 0.0.0.0/0, ::/0
-Endpoint = vpn.harbor.example.com:51820
+Endpoint = vpn.mistyberry.example.com:51820
 PersistentKeepalive = 25
 `;
 
@@ -157,7 +157,7 @@ describe("IP, CIDR, WireGuard Key & Form Validation", () => {
 
   it("prevents shell metacharacters in diagnose targets and validates endpoints", () => {
     expect(isValidHostOrIp("10.66.66.2")).toBe(true);
-    expect(isValidHostOrIp("vpn.harbor.example.com")).toBe(true);
+    expect(isValidHostOrIp("vpn.mistyberry.example.com")).toBe(true);
     expect(isValidHostOrIp("127.0.0.1; id")).toBe(false);
     expect(isValidHostOrIp("$(whoami)")).toBe(false);
     expect(isValidHostOrIp("http://example.com")).toBe(false);

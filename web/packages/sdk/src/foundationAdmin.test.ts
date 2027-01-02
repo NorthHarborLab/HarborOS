@@ -77,7 +77,7 @@ it("preserves permission display overrides and string versions", async () => {
   };
   const target = {
     kind: "action" as const,
-    serviceId: "harbor-packages",
+    serviceId: "mistyberry-packages",
     parentKey: "desktop.package",
     key: "read",
   };
@@ -98,9 +98,9 @@ it("validates endpoint access policy writes before dispatch", async () => {
     permissions: [{ resource: "desktop.package", action: "read" }],
     expectedVersion: "v2",
   };
-  await client.updateEndpointAccess("harbor-packages", "package-get", input);
+  await client.updateEndpointAccess("mistyberry-packages", "package-get", input);
   expect(handler.updateEndpointAccess).toHaveBeenCalledWith(
-    "harbor-packages",
+    "mistyberry-packages",
     "package-get",
     input,
   );
@@ -108,7 +108,7 @@ it("validates endpoint access policy writes before dispatch", async () => {
     dispatchFoundationAdmin(
       "foundationAdmin.updateEndpointAccess",
       {
-        serviceId: "harbor-packages",
+        serviceId: "mistyberry-packages",
         endpointId: "package-get",
         input: { ...input, extra: 1 },
       },
@@ -125,7 +125,7 @@ it("rejects malformed permission display targets before invoking handlers", asyn
       {
         target: {
           kind: "action",
-          serviceId: "harbor-packages",
+          serviceId: "mistyberry-packages",
           key: "read",
         },
       },
@@ -138,7 +138,7 @@ it("rejects malformed permission display targets before invoking handlers", asyn
       {
         target: {
           kind: "endpoint",
-          serviceId: "harbor-packages",
+          serviceId: "mistyberry-packages",
           key: "package.list",
           parentKey: "desktop.package",
         },

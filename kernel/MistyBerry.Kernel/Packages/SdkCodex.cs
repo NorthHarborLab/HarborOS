@@ -14,15 +14,15 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">本次在途调用</param>
     /// <param name="identity">已认证的软件包</param>
     /// <returns>控制结果或稳定错误码</returns>
-    private async Task<IResult> CodexControlAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> CodexControlAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
-        if (aiCli is null || caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+        if (aiCli is null || caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
             !await HasCapabilityAsync(identity.AppId, "workspaces.read", ctx.RequestAborted))
         {
             return Error(ctx, 403, "capability_denied");
         }
-        var input = await Input(ctx, Sdk.HarborSdkCodexRequest);
+        var input = await Input(ctx, Sdk.MistyBerrySdkCodexRequest);
         if (!SystemTools.AiCliService.IsEngine(input.Engine) ||
             input.Engine != "codex" && input.Action is not ("list" or "read" or "fork" or "interrupt" or "approve" or "decline"))
         {
@@ -54,7 +54,7 @@ public sealed partial class KernelSdkSocketHost
                         return Error(ctx, 403, "capability_denied");
                     }
                     var prepared = await aiCli.PrepareTurnAsync(caller.AccountId, caller.LinuxUid, false,
-                        new HarborSdkAiCliTurnRequest(input.Engine, input.Action, WorkspaceId: workspace.Id), ct);
+                        new MistyBerrySdkAiCliTurnRequest(input.Engine, input.Action, WorkspaceId: workspace.Id), ct);
                     if (!prepared.Ok)
                     {
                         return Error(ctx, prepared.ErrorStatus, prepared.ErrorCode ?? "invalid_request");
@@ -65,7 +65,7 @@ public sealed partial class KernelSdkSocketHost
                 {
                     return Error(ctx, 400, "invalid_request");
                 }
-                return Results.Json(new HarborSdkCodexResponse(data), Sdk.HarborSdkCodexResponse);
+                return Results.Json(new MistyBerrySdkCodexResponse(data), Sdk.MistyBerrySdkCodexResponse);
             }
             catch (UnauthorizedAccessException)
             {

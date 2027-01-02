@@ -96,7 +96,7 @@ function download(value: string) {
   const url = URL.createObjectURL(new Blob([value], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "Harbor-" + new Date().toISOString().slice(0, 10) + ".harborvault";
+  link.download = "MistyBerry-" + new Date().toISOString().slice(0, 10) + ".mistyberryvault";
   document.body.append(link);
   link.click();
   link.remove();
@@ -150,7 +150,7 @@ async function submit() {
       if (!file.value || file.value.size > 1572864) throw new Error(t("vaultModal.fileTooLarge"));
       const archive = (await file.value.text()).trim();
       if (disposed) return;
-      if (!archive.startsWith("harbor")) throw new Error(t("vaultModal.unrecognizedArchive"));
+      if (!archive.startsWith("mistyberry")) throw new Error(t("vaultModal.unrecognizedArchive"));
       const count = await secrets.restoreRecovery({
         ...auth,
         password: password.value,
@@ -216,7 +216,7 @@ async function submit() {
         <input
           :key="generation"
           type="file"
-          accept=".harborvault"
+          accept=".mistyberryvault"
           :disabled="busy"
           @change="file = ($event.target as HTMLInputElement).files?.[0]"
         />

@@ -11,7 +11,7 @@ namespace MistyBerry.Kernel.Packages;
 /// <param name="Candidates">候选编号和标签</param>
 /// <param name="Limit">返回上限</param>
 /// <param name="LocalAccount">仅本地进程池可用的分区键, 其他渠道为零</param>
-internal sealed record CandidateInput(string Query, HarborAiCandidate[] Candidates, int Limit, long LocalAccount = 0);
+internal sealed record CandidateInput(string Query, MistyBerryAiCandidate[] Candidates, int Limit, long LocalAccount = 0);
 
 /// <summary>
 /// 可信适配器的有限回执, 不允许回传自由文本或工具动作
@@ -116,7 +116,7 @@ internal static class AiCandidateRouter
     /// </summary>
     /// <param name="r">解码后的请求</param>
     /// <returns>输入是否符合契约</returns>
-    internal static bool Valid(HarborAiCandidateRequest r) =>
+    internal static bool Valid(MistyBerryAiCandidateRequest r) =>
         r.RequestId != Guid.Empty && r.Capability is "decision" or "rerank" && Key(r.Purpose) &&
         r.Query is { Length: > 0 and <= 2048 } && !string.IsNullOrWhiteSpace(r.Query) &&
         r.TimeoutMs is >= 50 and <= 30000 && r.MaximumUsd is >= 0 and <= 1000 &&
@@ -131,7 +131,7 @@ internal static class AiCandidateRouter
     /// <param name="channel">受信渠道</param>
     /// <param name="r">已验证输入</param>
     /// <returns>最高费用</returns>
-    internal static decimal Ceiling(AiCandidateChannel channel, HarborAiCandidateRequest r) =>
+    internal static decimal Ceiling(AiCandidateChannel channel, MistyBerryAiCandidateRequest r) =>
         channel.PriceUsd * (channel.Unit == "candidate" ? r.Candidates.Length : 1);
 
     /// <summary>
@@ -141,7 +141,7 @@ internal static class AiCandidateRouter
     /// <param name="reply">适配器回执</param>
     /// <param name="ceiling">本次费用上限</param>
     /// <returns>回执是否可采纳</returns>
-    internal static bool Accept(HarborAiCandidateRequest r, CandidateReceipt reply, decimal ceiling) =>
+    internal static bool Accept(MistyBerryAiCandidateRequest r, CandidateReceipt reply, decimal ceiling) =>
         reply.Ids is not null && reply.Ids.Length <= r.Limit && reply.CostUsd >= 0 && reply.CostUsd <= ceiling &&
         (reply.Abstained ? reply.Ids.Length == 0 : r.Capability != "decision" || reply.Ids.Length == 1) &&
         reply.Ids.Distinct(StringComparer.Ordinal).Count() == reply.Ids.Length &&
@@ -158,7 +158,7 @@ internal static class AiCandidateRouter
     /// <param name="pressure">本机是否在退让</param>
     /// <returns>选中渠道和优先项跳过原因</returns>
     internal static (IAiCandidateAdapter? Adapter, string? Reason) Select(AiCandidatePolicy policy,
-        HarborAiCandidateRequest request, IReadOnlyDictionary<string, IAiCandidateAdapter> adapters, bool pressure)
+        MistyBerryAiCandidateRequest request, IReadOnlyDictionary<string, IAiCandidateAdapter> adapters, bool pressure)
     {
         var eligible = new List<IAiCandidateAdapter>();
         string? reason = null;

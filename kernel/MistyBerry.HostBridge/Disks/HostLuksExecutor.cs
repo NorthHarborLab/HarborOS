@@ -142,7 +142,7 @@ internal sealed class HostLuksExecutor(DiskExecution context)
         var mapperPath = "/dev/mapper/" + name;
         if (kind is Kind.LuksClose or Kind.LuksOpen)
         {
-            Require(Regex.IsMatch(name, @"\Aharbor_crypt_[a-z0-9_]{1,40}\z"), "luks_invalid_mapper");
+            Require(Regex.IsMatch(name, @"\Amistyberry_crypt_[a-z0-9_]{1,40}\z"), "luks_invalid_mapper");
             var mapper = env.Graph.FindNode(mapperPath);
             if (kind == Kind.LuksClose)
             {

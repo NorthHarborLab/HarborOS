@@ -95,7 +95,7 @@ internal sealed partial class CoreApi
         {
             return Error(403, "forbidden");
         }
-        var request = await Read(HarborAppSdkJsonContext.Default.HarborAiCandidateRequest);
+        var request = await Read(MistyBerryAppSdkJsonContext.Default.MistyBerryAiCandidateRequest);
         if (request.Purpose != "playground")
         {
             return Error();
@@ -104,7 +104,7 @@ internal sealed partial class CoreApi
         var result = await CandidateHost.RouteCandidatesAsync("ai-playground", CurrentAccountId, null, request, true,
             () => Task.FromResult(User.Profile.IsAdmin && (preview || request.LocalOnly && request.MaximumUsd == 0 ||
                 (User.Until ?? 0) > Now)), Ct, preview);
-        return Results.Json(result, HarborAppSdkJsonContext.Default.HarborAiCandidateResult);
+        return Results.Json(result, MistyBerryAppSdkJsonContext.Default.MistyBerryAiCandidateResult);
     }
 
     /// <summary>

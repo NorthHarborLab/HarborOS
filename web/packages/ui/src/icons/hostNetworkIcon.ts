@@ -1,8 +1,8 @@
 import { h } from "vue";
-import type { HarborIconDefinition } from "./harborIconFactory";
+import type { MistyBerryIconDefinition } from "./mistyberryIconFactory";
 
-export const hostNetworkIconDefinition: HarborIconDefinition = {
-  id: "harbor:host-network",
+export const hostNetworkIconDefinition: MistyBerryIconDefinition = {
+  id: "mistyberry:host-network",
   appId: "host-network",
   label: "MistyBerry NIC",
   menuKey: "host.network",

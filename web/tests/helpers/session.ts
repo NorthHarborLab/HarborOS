@@ -12,9 +12,9 @@ export const fixtureCatalog = JSON.parse(
 const desktopConfig = JSON.parse(
   readFileSync(new URL("../../apps/shell/public/desktop-config.json", import.meta.url), "utf8"),
 ) as { allowedAppOrigins: string[] } & Record<string, unknown>;
-const modulePortOffset = Number.parseInt(process.env.HARBOR_TEST_MODULE_PORT_OFFSET ?? "0", 10);
+const modulePortOffset = Number.parseInt(process.env.MISTYBERRY_TEST_MODULE_PORT_OFFSET ?? "0", 10);
 if (!Number.isSafeInteger(modulePortOffset) || modulePortOffset < 0)
-  throw new Error("HARBOR_TEST_MODULE_PORT_OFFSET 必须是非负整数");
+  throw new Error("MISTYBERRY_TEST_MODULE_PORT_OFFSET 必须是非负整数");
 
 export function modulePort(port: number): number {
   return port + modulePortOffset;
@@ -50,7 +50,7 @@ export async function installSession(
     sessionStorageByAccount.set(page, accounts);
   }
   await page.addInitScript(() =>
-    sessionStorage.setItem("harbor-desktop-session", "browser-fixture"),
+    sessionStorage.setItem("mistyberry-desktop-session", "browser-fixture"),
   );
   await installSessionRoutes(page, account);
 }
@@ -117,11 +117,11 @@ export async function installSessionRoutes(
   await page.route("**/api/identity/auth/avatar", (route) => route.fulfill({ status: 404 }));
   await page.route("**/desktop-config.json", (route) => {
     const config = structuredClone(desktopConfig);
-    const fileManagementUrl = process.env.HARBOR_TEST_FILE_MANAGEMENT_URL;
+    const fileManagementUrl = process.env.MISTYBERRY_TEST_FILE_MANAGEMENT_URL;
     if (fileManagementUrl) config.allowedAppOrigins.push(new URL(fileManagementUrl).origin);
-    const secretManagementUrl = process.env.HARBOR_SECRET_MANAGEMENT_URL;
+    const secretManagementUrl = process.env.MISTYBERRY_SECRET_MANAGEMENT_URL;
     if (secretManagementUrl) config.allowedAppOrigins.push(new URL(secretManagementUrl).origin);
-    const notificationOrigin = process.env.HARBOR_TEST_NOTIFICATION_CHANNELS_ORIGIN;
+    const notificationOrigin = process.env.MISTYBERRY_TEST_NOTIFICATION_CHANNELS_ORIGIN;
     if (notificationOrigin) config.allowedAppOrigins.push(new URL(notificationOrigin).origin);
     if (modulePortOffset) config.allowedAppOrigins = config.allowedAppOrigins.map(shiftedModuleUrl);
     return json(route, config);

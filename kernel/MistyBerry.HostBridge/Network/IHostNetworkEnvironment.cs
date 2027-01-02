@@ -313,7 +313,7 @@ public sealed class LinuxHostNetworkEnvironment : IHostNetworkEnvironment
         }
 
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var tempPath = $"{fullPath}.harbor-tmp-{Guid.NewGuid():N}";
+        var tempPath = $"{fullPath}.mistyberry-tmp-{Guid.NewGuid():N}";
         try
         {
             if (OperatingSystem.IsLinux() && fileMode.HasValue)

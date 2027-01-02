@@ -6,7 +6,7 @@ export const trustedDeviceId = "257324193587204102";
 
 export async function personalSecurityFixture(page: Page) {
   await installSession(page);
-  const personalOrigin = process.env.HARBOR_TEST_PERSONAL_ORIGIN;
+  const personalOrigin = process.env.MISTYBERRY_TEST_PERSONAL_ORIGIN;
   if (personalOrigin) {
     // Keep the fixture's public origin while testing this checkout's module,
     // without replacing a developer's existing server on port 5683.
@@ -138,7 +138,7 @@ export async function personalSecurityFixture(page: Page) {
       if (path.endsWith("/mfa/setup"))
         return json(route, {
           secret: "JBSWY3DPEHPK3PXP",
-          otpAuthUri: "otpauth://totp/Harbor:test?secret=JBSWY3DPEHPK3PXP",
+          otpAuthUri: "otpauth://totp/MistyBerry:test?secret=JBSWY3DPEHPK3PXP",
           recoveryCodes: ["recovery-1"],
         });
       if (path.endsWith("/mfa/disable")) account.mfaEnabled = false;

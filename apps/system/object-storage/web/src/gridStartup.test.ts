@@ -16,7 +16,7 @@ const providers = vi.fn(async () => ({ items: [{ id: "provider" }], total: 1 }))
 vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createDesktopClient: () => ({ permissions: { can }, storageAdmin: { buckets, providers } }),
-  useHarborDesktop: () => ({ readyPromise: Promise.resolve() }),
+  useMistyBerryDesktop: () => ({ readyPromise: Promise.resolve() }),
   useNavigationHistory: () => ({ reset() {} }),
   AppSinglePageLayout: () => null,
   useAppFeedback: () => ({ notifyError }),

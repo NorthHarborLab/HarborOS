@@ -24,19 +24,19 @@ public sealed partial class M3PackageRuntimeTests
         await StartKernelAsync(tidalGate: new TidalExecutionGate(telemetryOverride: () => (4, 40)));
         var account = (await SendJsonAsync("system/ai/routing")).GetProperty("accountId").GetString()!;
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
-        const string app = "harbor-mind";
+        const string app = "mistyberry-mind";
         var services = _app!.Services;
         var options = services.GetRequiredService<MistyBerry.Kernel.Configuration.KernelOptions>();
         var supervisor = services.GetRequiredService<AppProcessSupervisor>();
         var core = services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
         var token = await AiSpeechSdkTests.StartStubAppAsync(options, core, supervisor, app, ["ai.invoke"]);
-        using var client = new HarborKernelSdkClient(options.KernelSdkSocketPath, token);
-        var caller = new HarborCallerIdentity(long.Parse(account, CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
-        supervisor.RegisterDelegatedCaller(app, "wake-test", caller, TimeSpan.FromMinutes(1), "task:harbor-mind:digest");
+        using var client = new MistyBerryKernelSdkClient(options.KernelSdkSocketPath, token);
+        var caller = new MistyBerryCallerIdentity(long.Parse(account, CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
+        supervisor.RegisterDelegatedCaller(app, "wake-test", caller, TimeSpan.FromMinutes(1), "task:mistyberry-mind:digest");
         var bound = client.WithDelegatedTask("wake-test");
         var policy = await PutRouteAsync(new AiCandidatePolicy(app, account, "decision", "soma-wake",
             ["decision/local/local.wake/1"], "order", false, 0, true, 0));
-        var input = new HarborAiCandidateRequest(Guid.NewGuid(), "decision", "soma-wake", "110",
+        var input = new MistyBerryAiCandidateRequest(Guid.NewGuid(), "decision", "soma-wake", "110",
             [new("notify", "notify"), new("defer", "defer")], LogicalName: "local.wake", LocalOnly: true, MaximumUsd: 0, TimeoutMs: 350);
         Assert.Equal("no_route", (await bound.RouteCandidatesAsync(input)).Status);
         await PutRouteAsync(policy with { AllowTasks = true });
@@ -44,9 +44,9 @@ public sealed partial class M3PackageRuntimeTests
         var ops = services.GetRequiredKeyedService<MistyBerry.Sqlite.SqliteDatabase>("Ops");
         await ops.ExecuteWriteAsync("""
             INSERT INTO sdk_app_tasks(task_id,account_id,app_id,title,status,progress,cancellable,cancel_requested,created_at_ms,updated_at_ms)
-                VALUES('harbor-mind:digest',$account,'harbor-mind','Digest','running',0,1,0,1,1);
+                VALUES('mistyberry-mind:digest',$account,'mistyberry-mind','Digest','running',0,1,0,1,1);
             INSERT INTO ai_budget_policies(scope_key,daily_limit_usd,max_output_tokens,max_concurrency,updated_at_ms)
-                VALUES('task:harbor-mind:digest','1',256,1,1);
+                VALUES('task:mistyberry-mind:digest','1',256,1,1);
             """, p => p.AddWithValue("$account", caller.AccountId));
         var result = await bound.RouteCandidatesAsync(input with { RequestId = Guid.NewGuid() });
         Assert.True(result.Status == "success", result.Status + "/" + result.Reason);
@@ -55,7 +55,7 @@ public sealed partial class M3PackageRuntimeTests
         Assert.Equal("defer", Assert.Single(result.Ids));
         Assert.Equal("notify", Assert.Single((await bound.RouteCandidatesAsync(input with { RequestId = Guid.NewGuid(), Query = "300" })).Ids));
         Assert.Empty((await bound.RouteCandidatesAsync(input with { RequestId = Guid.NewGuid(), Query = "unknown" })).Ids);
-        await ops.ExecuteWriteAsync("UPDATE sdk_app_tasks SET cancel_requested=1 WHERE task_id='harbor-mind:digest';");
+        await ops.ExecuteWriteAsync("UPDATE sdk_app_tasks SET cancel_requested=1 WHERE task_id='mistyberry-mind:digest';");
         Assert.Equal("ai_budget_required", (await bound.RouteCandidatesAsync(input with { RequestId = Guid.NewGuid() })).Status);
     }
 
@@ -94,8 +94,8 @@ public sealed partial class M3PackageRuntimeTests
         var core = services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
         const string app = "search-demo";
         var token = await AiSpeechSdkTests.StartStubAppAsync(options, core, supervisor, app, ["ai.invoke"]);
-        using var client = new HarborKernelSdkClient(options.KernelSdkSocketPath, token);
-        var caller = new HarborCallerIdentity(long.Parse(account, CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
+        using var client = new MistyBerryKernelSdkClient(options.KernelSdkSocketPath, token);
+        var caller = new MistyBerryCallerIdentity(long.Parse(account, CultureInfo.InvariantCulture), "admin", 1001, true, false, "");
         await supervisor.WithCallerAsync(app, caller, async identity =>
         {
             var bound = client.WithCallerTrace(identity.TraceId);
@@ -106,7 +106,7 @@ public sealed partial class M3PackageRuntimeTests
             Assert.Equal("y", Assert.Single((await bound.RouteCandidatesAsync(search)).Ids));
             Assert.Equal("duplicate", (await bound.RouteCandidatesAsync(search)).Status);
             await core.ExecuteWriteAsync("DELETE FROM app_capability_grants WHERE app_id='search-demo' AND capability='ai.invoke'");
-            var denied = await Assert.ThrowsAsync<HarborSdkException>(() => bound.RouteCandidatesAsync(search));
+            var denied = await Assert.ThrowsAsync<MistyBerrySdkException>(() => bound.RouteCandidatesAsync(search));
             Assert.Equal(403, denied.StatusCode);
         });
         Assert.Equal(22, (await SendJsonAsync("system/ai/routing/usage?capability=rerank")).GetArrayLength());

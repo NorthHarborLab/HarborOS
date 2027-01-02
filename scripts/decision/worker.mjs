@@ -10,7 +10,7 @@ if (createHash("sha256").update(bytes).digest("hex") !== digest) throw Error("di
 const meta = JSON.parse(bytes);
 if (meta.version !== version || meta.labels.join("/") !== "仅本轮/项目偏好/待确认")
   throw Error("schema");
-if (existsSync("/var/lib") || existsSync("/home") || existsSync("/run/harbor") ||
+if (existsSync("/var/lib") || existsSync("/home") || existsSync("/run/mistyberry") ||
     readFileSync("/proc/net/dev", "utf8").split("\n").slice(2).some(l => l.trim() && !/^\s*lo:/.test(l)))
   throw Error("isolation");
 

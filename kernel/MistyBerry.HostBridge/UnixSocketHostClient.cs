@@ -7,7 +7,7 @@ namespace MistyBerry.HostBridge;
 /// <summary>
 /// 定义内核与宿主机特权守护进程通信的受控客户端抽象
 /// </summary>
-public interface IHarborHostBridge
+public interface IMistyBerryHostBridge
 {
     /// <summary>
     /// 获取宿主机特权守护进程套接字文件当前是否存在
@@ -40,7 +40,7 @@ public interface IHarborHostBridge
 /// <summary>
 /// 通过 Unix 域套接字连接 MistyBerry.HostAgent 的零反射 RPC 客户端实现
 /// </summary>
-public sealed class UnixSocketHostClient : IHarborHostBridge
+public sealed class UnixSocketHostClient : IMistyBerryHostBridge
 {
     /// <summary>
     /// 目标守护进程 Unix 域套接字文件绝对路径
@@ -224,7 +224,7 @@ public static class HostIsolatedUnitBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>已准备就绪的桥接目录映射结果</returns>
     public static Task<HostIsolatedUnitBridgeResult> PrepareIsolatedUnitBridgeAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostIsolatedUnitPrepareBridgePayload payload,
         CancellationToken cancellationToken = default)
     {
@@ -246,7 +246,7 @@ public static class HostIsolatedUnitBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>已启动的瞬态服务单元元数据</returns>
     public static Task<HostIsolatedUnitStartResult> StartIsolatedUnitAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostIsolatedUnitStartPayload payload,
         CancellationToken cancellationToken = default)
     {
@@ -268,7 +268,7 @@ public static class HostIsolatedUnitBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>停止后的隔离单元状态快照</returns>
     public static Task<HostIsolatedUnitStatusResult> StopIsolatedUnitAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostIsolatedUnitStopPayload payload,
         CancellationToken cancellationToken = default)
     {
@@ -290,7 +290,7 @@ public static class HostIsolatedUnitBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>隔离单元当前存活与状态快照</returns>
     public static Task<HostIsolatedUnitStatusResult> GetIsolatedUnitStatusAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostIsolatedUnitStatusQuery query,
         CancellationToken cancellationToken = default)
     {
@@ -312,7 +312,7 @@ public static class HostIsolatedUnitBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>批量回收结果统计</returns>
     public static Task<HostIsolatedUnitCleanupAppResult> CleanupAppIsolatedUnitsAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostIsolatedUnitCleanupAppPayload payload,
         CancellationToken cancellationToken = default)
     {

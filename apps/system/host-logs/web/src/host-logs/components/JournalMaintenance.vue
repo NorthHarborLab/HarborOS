@@ -166,7 +166,7 @@ async function submit() {
     </template>
     <p v-if="!cleaning || backupFirst">
       {{ t("backupPathPrefix") }}
-      <code>/var/backups/harbor-journal</code>
+      <code>/var/backups/mistyberry-journal</code>
       {{ t("backupPathSuffix") }}
     </p>
   </FormModal>

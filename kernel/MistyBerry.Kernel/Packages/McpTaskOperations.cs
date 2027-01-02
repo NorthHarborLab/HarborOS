@@ -17,7 +17,7 @@ internal static class McpTaskOperations
     /// <summary>
     /// 具有安全重试处理器的固定任务前缀
     /// </summary>
-    private const string Probe = "harbor-agent:workspace-check-";
+    private const string Probe = "mistyberry-agent:workspace-check-";
 
     /// <summary>
     /// 仅返回状态和进度字段, 不把应用自定义标题和错误正文放入工具通道
@@ -60,7 +60,7 @@ internal static class McpTaskOperations
         var expected = args["expectedUpdatedAtMs"]!.GetValue<long>();
         var retry = call.Name == "tasks.retry";
         if (call.Account <= 0 || call.Name is not ("tasks.cancel" or "tasks.retry") ||
-            retry && (app != "harbor-agent" || !target.StartsWith(Probe, StringComparison.Ordinal) ||
+            retry && (app != "mistyberry-agent" || !target.StartsWith(Probe, StringComparison.Ordinal) ||
                 !Guid.TryParseExact(target[Probe.Length..], "N", out _)))
         {
             throw new UnauthorizedAccessException();

@@ -55,14 +55,14 @@ describe("server resource changes stay within each module's declarations", () =>
     ).toBe(false);
   });
   it("isolates app.<appId>.* transient invalidations strictly to the owning app", () => {
-    const agent: AppManifest = { ...app([]), id: "harbor-agent" };
-    const docker: AppManifest = { ...app([]), id: "harbor-docker" };
+    const agent: AppManifest = { ...app([]), id: "mistyberry-agent" };
+    const docker: AppManifest = { ...app([]), id: "mistyberry-docker" };
     expect(
       canReceiveResourceChange({
         running: agent,
         installed: agent,
         permissions: [],
-        resource: "app.harbor-agent.changed",
+        resource: "app.mistyberry-agent.changed",
       }),
     ).toBe(true);
     expect(
@@ -70,7 +70,7 @@ describe("server resource changes stay within each module's declarations", () =>
         running: docker,
         installed: docker,
         permissions: [],
-        resource: "app.harbor-agent.changed",
+        resource: "app.mistyberry-agent.changed",
       }),
     ).toBe(false);
   });

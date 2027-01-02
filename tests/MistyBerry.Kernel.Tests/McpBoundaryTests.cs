@@ -18,7 +18,7 @@ public sealed partial class KernelBusMcpAndSdkTests
     /// <summary>
     /// 只提供两种合成宿主快照, 测试不得向真实宿主请求资源
     /// </summary>
-    private sealed class McpReadOnlyBridge : IHarborHostBridge
+    private sealed class McpReadOnlyBridge : IMistyBerryHostBridge
     {
         /// <summary>
         /// 在隔离内核内模拟在线特权桥接
@@ -66,14 +66,14 @@ public sealed partial class KernelBusMcpAndSdkTests
     /// <param name="name">目录中的显式工具名</param>
     /// <param name="args">精确绑定的 JSON 参数</param>
     /// <returns>签发一次性前台工具票的请求</returns>
-    private static HarborSdkMcpTicketIssueRequest SingleCall(string name, JsonObject args)
+    private static MistyBerrySdkMcpTicketIssueRequest SingleCall(string name, JsonObject args)
     {
         var scope = new JsonObject { ["purpose"] = name, ["argumentDigest"] = McpArgumentDigest.Compute(args) };
         if (name == "events.publish")
         {
             scope["allowedTopics"] = new JsonArray("demo.*");
         }
-        return new HarborSdkMcpTicketIssueRequest("test-task", [name], scope.ToJsonString(), 1, 60);
+        return new MistyBerrySdkMcpTicketIssueRequest("test-task", [name], scope.ToJsonString(), 1, 60);
     }
 
     /// <summary>
@@ -83,9 +83,9 @@ public sealed partial class KernelBusMcpAndSdkTests
     /// <param name="core">本用例独占的核心数据库</param>
     /// <param name="app">调用应用</param>
     /// <returns>工具发现, 成功和撤销后拒绝的验证任务</returns>
-    private static async Task VerifyMcpSystemToolsAsync(HarborKernelSdkClient sdk, SqliteDatabase core, string app)
+    private static async Task VerifyMcpSystemToolsAsync(MistyBerryKernelSdkClient sdk, SqliteDatabase core, string app)
     {
-        foreach (var provider in new[] { "host-services", "host-disks", "harbor-store" })
+        foreach (var provider in new[] { "host-services", "host-disks", "mistyberry-store" })
         {
             await core.ExecuteWriteAsync("""
                 INSERT OR IGNORE INTO installed_apps(app_id,name,active_version,enabled,has_backend,publisher_key_id,manifest_json,installed_at_ms,updated_at_ms)
@@ -115,13 +115,13 @@ public sealed partial class KernelBusMcpAndSdkTests
             Assert.Equal(name, Assert.Single((await sdk.ListMcpToolsAsync(ticket.SignedToken)).Tools).Name);
             var changed = input.DeepClone().AsObject();
             changed["unexpected"] = true;
-            await Assert.ThrowsAsync<HarborSdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, name, changed));
+            await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, name, changed));
             var result = await sdk.CallMcpToolAsync(ticket.SignedToken, name, input.DeepClone().AsObject());
             var text = Assert.Single(result.Content).Text;
             Assert.False(result.IsError, text);
             Assert.Contains(expected, text);
             Assert.DoesNotContain("private-", text);
-            await Assert.ThrowsAsync<HarborSdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, name, input.DeepClone().AsObject()));
+            await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.CallMcpToolAsync(ticket.SignedToken, name, input.DeepClone().AsObject()));
         }
         await core.ExecuteWriteAsync("""
             UPDATE package_sources SET cached_index_json=json_set(cached_index_json,'$.expiresAtMs',1) WHERE id='mcp-demo'
@@ -138,9 +138,9 @@ public sealed partial class KernelBusMcpAndSdkTests
         {
             ["operationId"] = Guid.NewGuid().ToString("N"), ["topic"] = "demo.public", ["payloadJson"] = "{}"
         });
-        await Assert.ThrowsAsync<HarborSdkException>(() => sdk.IssueMcpTicketAsync(publish));
-        await Assert.ThrowsAsync<HarborSdkException>(() =>
-            sdk.ProxySecretRequestAsync(new HarborSdkSecretProxyRequest("POST", "https://example.invalid/")));
+        await Assert.ThrowsAsync<MistyBerrySdkException>(() => sdk.IssueMcpTicketAsync(publish));
+        await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
+            sdk.ProxySecretRequestAsync(new MistyBerrySdkSecretProxyRequest("POST", "https://example.invalid/")));
     }
 
     /// <summary>
@@ -208,13 +208,13 @@ public sealed partial class KernelBusMcpAndSdkTests
             Assert.True(await tickets.RevokeTicketAsync(call.TicketId, "test-app", ct, call.Account));
             return """{"private":"must-not-be-delivered"}""";
         }, (_, _, _) => throw new InvalidOperationException());
-        var reply = await gateway.HandleRpcAsync(new HarborSdkMcpRpcRequest("2.0", "id", "tools/call",
+        var reply = await gateway.HandleRpcAsync(new MistyBerrySdkMcpRpcRequest("2.0", "id", "tools/call",
             new JsonObject { ["name"] = "packages.inspect", ["arguments"] = args }), next.SignedToken, "test-app",
             _ => throw new InvalidOperationException(), opts.WorkspaceDirectory, dispatch: dispatch, callerAccount: 8);
         Assert.DoesNotContain("must-not-be-delivered", reply.Result!.ToJsonString());
         Assert.Contains("access_denied", reply.Result!.ToJsonString());
 
-        var input = new HarborSdkEventPublishRequest("demo.test", "{}");
+        var input = new MistyBerrySdkEventPublishRequest("demo.test", "{}");
         var op = Guid.NewGuid().ToString("N");
         var published = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
             bus.PublishAsync("test-app", input, 8, operationId: op, digest: "test-digest")));

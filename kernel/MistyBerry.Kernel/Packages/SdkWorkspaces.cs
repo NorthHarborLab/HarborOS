@@ -36,7 +36,7 @@ internal sealed class WorkspaceLockCoordinator
     /// <param name="relativePath">规范化相对路径</param>
     /// <param name="callerAppId">请求方应用标识</param>
     /// <returns>有效锁快照或 null</returns>
-    internal HarborSdkWorkspaceFileLockInfo? Inspect(string workspaceId, string relativePath, string callerAppId)
+    internal MistyBerrySdkWorkspaceFileLockInfo? Inspect(string workspaceId, string relativePath, string callerAppId)
     {
         var key = (workspaceId, relativePath);
         if (!leases.TryGetValue(key, out var lease))
@@ -51,7 +51,7 @@ internal sealed class WorkspaceLockCoordinator
             return null;
         }
 
-        return new HarborSdkWorkspaceFileLockInfo(
+        return new MistyBerrySdkWorkspaceFileLockInfo(
             relativePath,
             lease.AppId,
             lease.OwnerTag,
@@ -93,7 +93,7 @@ internal sealed class WorkspaceLockCoordinator
     /// <param name="ownerTag">持有者标签</param>
     /// <param name="ttlSeconds">租约秒数</param>
     /// <returns>是否成功与当前锁信息</returns>
-    internal (bool Acquired, HarborSdkWorkspaceFileLockInfo Lock) Acquire(
+    internal (bool Acquired, MistyBerrySdkWorkspaceFileLockInfo Lock) Acquire(
         string workspaceId,
         string relativePath,
         string appId,
@@ -121,18 +121,18 @@ internal sealed class WorkspaceLockCoordinator
                     var renewed = existing with { ExpiresAtMs = expires };
                     if (leases.TryUpdate(key, renewed, existing))
                     {
-                        return (true, new HarborSdkWorkspaceFileLockInfo(relativePath, renewed.AppId, renewed.OwnerTag, renewed.ExpiresAtMs, renewed.Token));
+                        return (true, new MistyBerrySdkWorkspaceFileLockInfo(relativePath, renewed.AppId, renewed.OwnerTag, renewed.ExpiresAtMs, renewed.Token));
                     }
 
                     continue;
                 }
 
-                return (false, new HarborSdkWorkspaceFileLockInfo(relativePath, existing.AppId, existing.OwnerTag, existing.ExpiresAtMs, null));
+                return (false, new MistyBerrySdkWorkspaceFileLockInfo(relativePath, existing.AppId, existing.OwnerTag, existing.ExpiresAtMs, null));
             }
 
             if (leases.TryAdd(key, added))
             {
-                return (true, new HarborSdkWorkspaceFileLockInfo(relativePath, added.AppId, added.OwnerTag, added.ExpiresAtMs, added.Token));
+                return (true, new MistyBerrySdkWorkspaceFileLockInfo(relativePath, added.AppId, added.OwnerTag, added.ExpiresAtMs, added.Token));
             }
         }
     }
@@ -146,7 +146,7 @@ internal sealed class WorkspaceLockCoordinator
     /// <param name="token">原令牌</param>
     /// <param name="ttlSeconds">续租秒数</param>
     /// <returns>续租结果或 null</returns>
-    internal HarborSdkWorkspaceFileLockInfo? Renew(
+    internal MistyBerrySdkWorkspaceFileLockInfo? Renew(
         string workspaceId,
         string relativePath,
         string appId,
@@ -163,7 +163,7 @@ internal sealed class WorkspaceLockCoordinator
         var updated = existing with { ExpiresAtMs = expires };
         if (leases.TryUpdate(key, updated, existing))
         {
-            return new HarborSdkWorkspaceFileLockInfo(relativePath, updated.AppId, updated.OwnerTag, updated.ExpiresAtMs, updated.Token);
+            return new MistyBerrySdkWorkspaceFileLockInfo(relativePath, updated.AppId, updated.OwnerTag, updated.ExpiresAtMs, updated.Token);
         }
 
         return null;
@@ -234,12 +234,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>工作区实体或 null</returns>
-    private async Task<HarborSdkSharedWorkspace?> ResolveWorkspaceAsync(string workspaceId, HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<MistyBerrySdkSharedWorkspace?> ResolveWorkspaceAsync(string workspaceId, HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ws = await opsDb.QuerySingleOrDefaultAsync("""
             SELECT id,name,root_path,owner_account_id,linux_uid,created_at_ms,updated_at_ms
             FROM sdk_workspaces WHERE id=$id
-            """, r => new HarborSdkSharedWorkspace(
+            """, r => new MistyBerrySdkSharedWorkspace(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -253,7 +253,7 @@ public sealed partial class KernelSdkSocketHost
             return null;
         }
 
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         if (caller is not null && !caller.IsAdmin && ws.OwnerAccountId != caller.AccountId.ToString(CultureInfo.InvariantCulture))
         {
             throw new UnauthorizedAccessException();
@@ -305,9 +305,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>工作区列表响应</returns>
-    private async Task<IResult> ListWorkspacesAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListWorkspacesAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var all = caller is null || caller.IsAdmin;
         var owner = caller?.AccountId ?? 0;
         var items = await opsDb.QueryListAsync("""
@@ -315,7 +315,7 @@ public sealed partial class KernelSdkSocketHost
             FROM sdk_workspaces
             WHERE $all=1 OR owner_account_id=$owner
             ORDER BY updated_at_ms DESC,name ASC
-            """, r => new HarborSdkSharedWorkspace(
+            """, r => new MistyBerrySdkSharedWorkspace(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -328,7 +328,7 @@ public sealed partial class KernelSdkSocketHost
                 p.AddWithValue("$all", all ? 1 : 0);
                 p.AddWithValue("$owner", owner);
             }, ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new HarborSdkSharedWorkspaceListResponse(items), Sdk.HarborSdkSharedWorkspaceListResponse);
+        return Results.Json(new MistyBerrySdkSharedWorkspaceListResponse(items), Sdk.MistyBerrySdkSharedWorkspaceListResponse);
     }
 
     /// <summary>
@@ -337,9 +337,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>注册后的工作区元数据</returns>
-    private async Task<IResult> RegisterWorkspaceAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> RegisterWorkspaceAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkSharedWorkspaceRegisterRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSharedWorkspaceRegisterRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.RootPath) || !Path.IsPathFullyQualified(input.RootPath) || input.RootPath.Contains('\0'))
         {
             return Error(ctx, 400, "workspace_invalid_path");
@@ -357,7 +357,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "workspace_invalid_path");
         }
 
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var owner = caller?.AccountId ?? 0;
         var uid = caller?.LinuxUid;
         var name = string.IsNullOrWhiteSpace(input.Name) ? Path.GetFileName(full) : input.Name.Trim();
@@ -389,8 +389,8 @@ public sealed partial class KernelSdkSocketHost
         }, ctx.RequestAborted).ConfigureAwait(false);
 
         return Results.Json(
-            new HarborSdkSharedWorkspace(id, name, full, owner.ToString(CultureInfo.InvariantCulture), uid, created, now),
-            Sdk.HarborSdkSharedWorkspace);
+            new MistyBerrySdkSharedWorkspace(id, name, full, owner.ToString(CultureInfo.InvariantCulture), uid, created, now),
+            Sdk.MistyBerrySdkSharedWorkspace);
     }
 
     /// <summary>
@@ -399,7 +399,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>操作结果</returns>
-    private async Task<IResult> DeleteWorkspaceAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DeleteWorkspaceAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -418,7 +418,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>目录树响应</returns>
-    private async Task<IResult> WorkspaceTreeAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceTreeAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -434,7 +434,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var showHidden = string.Equals(ctx.Request.Query["showHidden"], "true", StringComparison.OrdinalIgnoreCase);
-        var items = new List<HarborSdkSharedWorkspaceEntry>();
+        var items = new List<MistyBerrySdkSharedWorkspaceEntry>();
         var truncated = false;
         foreach (var entry in new DirectoryInfo(full).EnumerateFileSystemInfos())
         {
@@ -457,7 +457,7 @@ public sealed partial class KernelSdkSocketHost
             var rel = string.IsNullOrEmpty(normalized) ? entry.Name : $"{normalized}/{entry.Name}";
             var isDir = entry is DirectoryInfo;
             var size = entry is FileInfo fi ? fi.Length : 0;
-            items.Add(new HarborSdkSharedWorkspaceEntry(entry.Name, rel, isDir, size, new DateTimeOffset(entry.LastWriteTimeUtc).ToUnixTimeMilliseconds()));
+            items.Add(new MistyBerrySdkSharedWorkspaceEntry(entry.Name, rel, isDir, size, new DateTimeOffset(entry.LastWriteTimeUtc).ToUnixTimeMilliseconds()));
         }
 
         items.Sort((a, b) =>
@@ -465,7 +465,7 @@ public sealed partial class KernelSdkSocketHost
             var dirCmp = b.IsDirectory.CompareTo(a.IsDirectory);
             return dirCmp != 0 ? dirCmp : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
-        return Results.Json(new HarborSdkSharedWorkspaceTreeResponse(id, normalized, items, truncated), Sdk.HarborSdkSharedWorkspaceTreeResponse);
+        return Results.Json(new MistyBerrySdkSharedWorkspaceTreeResponse(id, normalized, items, truncated), Sdk.MistyBerrySdkSharedWorkspaceTreeResponse);
     }
 
     /// <summary>
@@ -474,7 +474,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>文件内容响应</returns>
-    private async Task<IResult> WorkspaceReadFileAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceReadFileAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -501,9 +501,9 @@ public sealed partial class KernelSdkSocketHost
         var content = isBinary ? Convert.ToBase64String(bytes) : Encoding.UTF8.GetString(bytes);
         var lockInfo = workspaceLocks.Inspect(id, normalized, identity.AppId);
         return Results.Json(
-            new HarborSdkSharedWorkspaceFileResponse(id, normalized, content, etag, bytes.Length,
+            new MistyBerrySdkSharedWorkspaceFileResponse(id, normalized, content, etag, bytes.Length,
                 new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(), isBinary, lockInfo),
-            Sdk.HarborSdkSharedWorkspaceFileResponse);
+            Sdk.MistyBerrySdkSharedWorkspaceFileResponse);
     }
 
     /// <summary>
@@ -512,7 +512,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>写入结果或 409 冲突响应</returns>
-    private async Task<IResult> WorkspaceWriteFileAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceWriteFileAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -521,7 +521,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 404, "not_found");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkSharedWorkspaceWriteRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSharedWorkspaceWriteRequest).ConfigureAwait(false);
         var (full, normalized) = ResolveWorkspaceChild(ws.RootPath, input.RelativePath, allowEmpty: false);
         if (!workspaceLocks.CanWrite(id, normalized, identity.AppId, input.LockToken))
         {
@@ -558,7 +558,7 @@ public sealed partial class KernelSdkSocketHost
             Directory.CreateDirectory(parent);
         }
 
-        var temp = Path.Combine(parent, ".harbor-tmp-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(parent, ".mistyberry-tmp-" + Guid.NewGuid().ToString("N"));
         try
         {
             await File.WriteAllBytesAsync(temp, bytes, ctx.RequestAborted).ConfigureAwait(false);
@@ -575,9 +575,9 @@ public sealed partial class KernelSdkSocketHost
         var newInfo = new FileInfo(full);
         var newEtag = Convert.ToHexStringLower(SHA256.HashData(bytes));
         return Results.Json(
-            new HarborSdkSharedWorkspaceWriteResponse(normalized, newEtag, bytes.Length,
+            new MistyBerrySdkSharedWorkspaceWriteResponse(normalized, newEtag, bytes.Length,
                 new DateTimeOffset(newInfo.LastWriteTimeUtc).ToUnixTimeMilliseconds()),
-            Sdk.HarborSdkSharedWorkspaceWriteResponse);
+            Sdk.MistyBerrySdkSharedWorkspaceWriteResponse);
     }
 
     /// <summary>
@@ -586,7 +586,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>操作响应</returns>
-    private async Task<IResult> WorkspaceEntryMutateAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceEntryMutateAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -595,7 +595,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 404, "not_found");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkSharedWorkspaceEntryRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSharedWorkspaceEntryRequest).ConfigureAwait(false);
         var (full, normalized) = ResolveWorkspaceChild(ws.RootPath, input.RelativePath, allowEmpty: false);
         if (!workspaceLocks.CanWrite(id, normalized, identity.AppId, input.LockToken))
         {
@@ -652,7 +652,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>搜索命中列表</returns>
-    private async Task<IResult> WorkspaceSearchAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceSearchAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -661,7 +661,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 404, "not_found");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkSharedWorkspaceSearchRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSharedWorkspaceSearchRequest).ConfigureAwait(false);
         if (string.IsNullOrEmpty(input.Query))
         {
             return Error(ctx, 400, "invalid_request");
@@ -687,7 +687,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var cmp = input.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        var matches = new List<HarborSdkSharedWorkspaceSearchMatch>();
+        var matches = new List<MistyBerrySdkSharedWorkspaceSearchMatch>();
         var truncated = false;
         var stack = new Stack<string>();
         stack.Push(searchRoot);
@@ -776,7 +776,7 @@ public sealed partial class KernelSdkSocketHost
 
                     if (col > 0)
                     {
-                        matches.Add(new HarborSdkSharedWorkspaceSearchMatch(rel, i + 1, col, line.Length > 240 ? line[..240] : line));
+                        matches.Add(new MistyBerrySdkSharedWorkspaceSearchMatch(rel, i + 1, col, line.Length > 240 ? line[..240] : line));
                         if (matches.Count >= maxMatches)
                         {
                             truncated = true;
@@ -792,7 +792,7 @@ public sealed partial class KernelSdkSocketHost
             }
         }
 
-        return Results.Json(new HarborSdkSharedWorkspaceSearchResponse(matches, truncated), Sdk.HarborSdkSharedWorkspaceSearchResponse);
+        return Results.Json(new MistyBerrySdkSharedWorkspaceSearchResponse(matches, truncated), Sdk.MistyBerrySdkSharedWorkspaceSearchResponse);
     }
 
     /// <summary>
@@ -801,7 +801,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>锁状态响应</returns>
-    private async Task<IResult> WorkspaceLockAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceLockAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -810,17 +810,17 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 404, "not_found");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkWorkspaceLockRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkWorkspaceLockRequest).ConfigureAwait(false);
         var (_, normalized) = ResolveWorkspaceChild(ws.RootPath, input.RelativePath, allowEmpty: false);
         switch (input.Action)
         {
             case "acquire":
                 var (ok, lockInfo) = workspaceLocks.Acquire(id, normalized, identity.AppId, input.OwnerTag ?? identity.AppId, input.TtlSeconds);
-                return Results.Json(lockInfo, Sdk.HarborSdkWorkspaceFileLockInfo, statusCode: ok ? 200 : 409);
+                return Results.Json(lockInfo, Sdk.MistyBerrySdkWorkspaceFileLockInfo, statusCode: ok ? 200 : 409);
             case "renew":
                 var renewed = workspaceLocks.Renew(id, normalized, identity.AppId, input.LockToken, input.TtlSeconds);
                 return renewed is null ? Error(ctx, 409, "workspace_file_locked")
-                    : Results.Json(renewed, Sdk.HarborSdkWorkspaceFileLockInfo);
+                    : Results.Json(renewed, Sdk.MistyBerrySdkWorkspaceFileLockInfo);
             case "release":
                 workspaceLocks.Release(id, normalized, identity.AppId, input.LockToken);
                 return Results.NoContent();
@@ -835,7 +835,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>SSE 流响应</returns>
-    private async Task<IResult> WorkspaceWatchAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WorkspaceWatchAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var id = ctx.Request.RouteValues["workspaceId"]?.ToString() ?? string.Empty;
         var ws = await ResolveWorkspaceAsync(id, ctx, identity).ConfigureAwait(false);
@@ -845,7 +845,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var ct = ctx.RequestAborted;
-        var channel = Channel.CreateBounded<HarborSdkWorkspaceWatchEvent>(new BoundedChannelOptions(256)
+        var channel = Channel.CreateBounded<MistyBerrySdkWorkspaceWatchEvent>(new BoundedChannelOptions(256)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
         });
@@ -865,7 +865,7 @@ public sealed partial class KernelSdkSocketHost
             }
 
             var rel = Path.GetRelativePath(ws.RootPath, fullPath).Replace('\\', '/');
-            channel.Writer.TryWrite(new HarborSdkWorkspaceWatchEvent(changeType, rel, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            channel.Writer.TryWrite(new MistyBerrySdkWorkspaceWatchEvent(changeType, rel, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         }
 
         using var watcher = new FileSystemWatcher(ws.RootPath)
@@ -888,7 +888,7 @@ public sealed partial class KernelSdkSocketHost
         {
             await foreach (var evt in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                var line = "data: " + JsonSerializer.Serialize(evt, Sdk.HarborSdkWorkspaceWatchEvent) + "\n\n";
+                var line = "data: " + JsonSerializer.Serialize(evt, Sdk.MistyBerrySdkWorkspaceWatchEvent) + "\n\n";
                 await ctx.Response.WriteAsync(line, ct).ConfigureAwait(false);
                 await ctx.Response.Body.FlushAsync(ct).ConfigureAwait(false);
             }

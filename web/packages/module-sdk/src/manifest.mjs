@@ -1,7 +1,7 @@
 const semver =
   /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const identifier = /^[a-z][a-z0-9-]{0,63}$/;
-const iconIdentifier = /^(?:(?:lucide|harbor):)?[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+const iconIdentifier = /^(?:(?:lucide|mistyberry):)?[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const permission = /^[a-z][a-z0-9.-]{1,99}\/[a-z][a-z0-9-]{1,99}$/;
 
 export function isPackageIconAsset(value) {
@@ -228,7 +228,7 @@ export function validateManifest(value) {
     if (value.identityAdministration !== "security") fail("identityAdministration 无效");
     const readPermission = "identity.security/read";
     const optionalCombinedSecurity =
-      value.id === "harbor-info" &&
+      value.id === "mistyberry-info" &&
       value.systemStatus === true &&
       value.identityAdministration === "security" &&
       Array.isArray(value.optionalPermissions) &&

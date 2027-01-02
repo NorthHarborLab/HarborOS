@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from "vite";
 
 const desktopSdkShimPath = fileURLToPath(new URL("./src/desktopSdkShim.ts", import.meta.url));
 const backupSdkShimPlugin: Plugin = {
-  name: "harbor-backup-desktop-sdk-shim",
+  name: "mistyberry-backup-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
     if (source !== "@mistyberry/desktop-sdk" || !importer) return null;
@@ -25,7 +25,7 @@ const isolationHeaders = {
   "Cross-Origin-Resource-Policy": "cross-origin",
 };
 
-const port = Number(process.env.HARBOR_MODULE_PORT ?? 5736);
+const port = Number(process.env.MISTYBERRY_MODULE_PORT ?? 5736);
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),

@@ -53,7 +53,7 @@ export function buildStartMenu(apps: readonly AppManifest[]): StartMenuGroup[] {
       if (!app.navigation.visible) continue;
       const baseIcon = app.packageIcon ?? app.icon;
       const navIcon = app.navigation.icon;
-      const keepIconUrl = !navIcon || navIcon === baseIcon || navIcon === `harbor:${app.id}`;
+      const keepIconUrl = !navIcon || navIcon === baseIcon || navIcon === `mistyberry:${app.id}`;
       const display = {
         ...app,
         name: app.navigation.name ?? app.name,

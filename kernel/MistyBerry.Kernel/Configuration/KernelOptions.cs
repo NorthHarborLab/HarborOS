@@ -33,7 +33,7 @@ public sealed class KernelOptions
     /// <summary>
     /// 宿主机特权守护进程 Unix 域套接字路径
     /// </summary>
-    public string HostAgentSocketPath { get; set; } = "/run/harbor/host-agent.sock";
+    public string HostAgentSocketPath { get; set; } = "/run/mistyberry/host-agent.sock";
 
     /// <summary>
     /// 是否自动同步宿主机 Linux 用户并启用 PAM 认证 (为空时在正式监听模式下默认开启)

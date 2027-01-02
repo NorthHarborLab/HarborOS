@@ -39,7 +39,7 @@
 ## 权限与清单边界
 
 - 清单文件：[desktop-package.jsonc](desktop-package.jsonc)（`id: "host-monitor"`，版本 `1.3.8`，`menuId: "host.monitor"`，`hostMonitor: true`，默认窗口 `1220 x 780`，最小 `920 x 600`）
-- SDK 制品：[harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz)
+- SDK 制品：[mistyberry-desktop-sdk-1.2.3.tgz](vendor/mistyberry-desktop-sdk-1.2.3.tgz)
 - 格式化配置：[.oxfmtrc.json](.oxfmtrc.json)
 - 必选权限：`host.monitor/read`
 - 可选权限：`host.monitor/manage`（配合 `client.sudo` 短时提权控制跨用户进程与 `systemd` 自启单元）

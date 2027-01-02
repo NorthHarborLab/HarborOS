@@ -164,7 +164,7 @@ internal sealed partial class RuntimeSession
     private async Task<JsonObject> CodexCatalogAsync(JsonObject command, CancellationToken ct)
     {
         var root = command["cwd"]!.ToString();
-        var input = command["request"].Deserialize(HarborAppSdkJsonContext.Default.HarborSdkCodexRequest) ?? throw new ArgumentException();
+        var input = command["request"].Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerrySdkCodexRequest) ?? throw new ArgumentException();
         using (var rpc = new AiCliRpcClient(this, null, ct))
         {
             await InitializeCodexAsync(rpc, ct);

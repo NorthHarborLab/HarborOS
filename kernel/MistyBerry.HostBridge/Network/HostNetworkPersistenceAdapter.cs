@@ -50,7 +50,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 生成 systemd-networkd 网卡配置文件 /etc/systemd/network/90-harbor-iface.network 的标准 INI 文本
+    /// 生成 systemd-networkd 网卡配置文件 /etc/systemd/network/90-mistyberry-iface.network 的标准 INI 文本
     /// </summary>
     /// <param name="request">已校验并规范化后的物理网卡配置请求</param>
     /// <returns>完整的 systemd.network 单元文本</returns>
@@ -124,7 +124,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 生成 Netplan 网卡配置文件 /etc/netplan/90-harbor-iface.yaml 的 version 2 YAML 文本
+    /// 生成 Netplan 网卡配置文件 /etc/netplan/90-mistyberry-iface.yaml 的 version 2 YAML 文本
     /// </summary>
     /// <param name="request">已校验并规范化后的物理网卡配置请求</param>
     /// <returns>完整的 Netplan v2 YAML 文本</returns>
@@ -209,7 +209,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 生成 Debian ifupdown 网卡配置文件 /etc/network/interfaces.d/harbor-iface.cfg 的标准文本
+    /// 生成 Debian ifupdown 网卡配置文件 /etc/network/interfaces.d/mistyberry-iface.cfg 的标准文本
     /// </summary>
     /// <param name="request">已校验并规范化后的物理网卡配置请求</param>
     /// <returns>完整的 ifupdown 配置段落文本</returns>
@@ -553,7 +553,7 @@ public sealed class HostNetworkPersistenceAdapter
 
         if (string.IsNullOrEmpty(conId))
         {
-            conId = $"harbor-{spec.InterfaceName}";
+            conId = $"mistyberry-{spec.InterfaceName}";
             createdNew = true;
             var addRes = await _env.RunCommandAsync(
                     "nmcli",
@@ -589,7 +589,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 写入 /etc/systemd/network/90-harbor-iface.network 并调用 networkctl reload/reconfigure 与运行时同步
+    /// 写入 /etc/systemd/network/90-mistyberry-iface.network 并调用 networkctl reload/reconfigure 与运行时同步
     /// </summary>
     /// <param name="spec">规范化网卡配置</param>
     /// <param name="fileBackups">文件备份收集器</param>
@@ -600,7 +600,7 @@ public sealed class HostNetworkPersistenceAdapter
         List<BackedUpFile> fileBackups,
         CancellationToken cancellationToken)
     {
-        var unitPath = $"/etc/systemd/network/90-harbor-{spec.InterfaceName}.network";
+        var unitPath = $"/etc/systemd/network/90-mistyberry-{spec.InterfaceName}.network";
         CaptureFileBackup(unitPath, fileBackups);
 
         var content = BuildSystemdNetworkUnitContent(spec.ToRequest());
@@ -631,7 +631,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 以 0600 严格权限写入 /etc/netplan/90-harbor-iface.yaml 并顺序执行 netplan generate 与 netplan apply
+    /// 以 0600 严格权限写入 /etc/netplan/90-mistyberry-iface.yaml 并顺序执行 netplan generate 与 netplan apply
     /// </summary>
     /// <param name="spec">规范化网卡配置</param>
     /// <param name="fileBackups">文件备份收集器</param>
@@ -642,7 +642,7 @@ public sealed class HostNetworkPersistenceAdapter
         List<BackedUpFile> fileBackups,
         CancellationToken cancellationToken)
     {
-        var yamlPath = $"/etc/netplan/90-harbor-{spec.InterfaceName}.yaml";
+        var yamlPath = $"/etc/netplan/90-mistyberry-{spec.InterfaceName}.yaml";
         CaptureFileBackup(yamlPath, fileBackups);
 
         var yamlContent = BuildNetplanYamlContent(spec.ToRequest());
@@ -671,7 +671,7 @@ public sealed class HostNetworkPersistenceAdapter
     }
 
     /// <summary>
-    /// 写入 /etc/network/interfaces.d/harbor-iface.cfg, 确保主配置文件包含 source 指令并通过 ip 命令同步运行时状态
+    /// 写入 /etc/network/interfaces.d/mistyberry-iface.cfg, 确保主配置文件包含 source 指令并通过 ip 命令同步运行时状态
     /// </summary>
     /// <param name="spec">规范化网卡配置</param>
     /// <param name="currentIface">当前接口快照</param>
@@ -685,7 +685,7 @@ public sealed class HostNetworkPersistenceAdapter
         CancellationToken cancellationToken)
     {
         const string mainInterfacesPath = "/etc/network/interfaces";
-        var dropInPath = $"/etc/network/interfaces.d/harbor-{spec.InterfaceName}.cfg";
+        var dropInPath = $"/etc/network/interfaces.d/mistyberry-{spec.InterfaceName}.cfg";
 
         CaptureFileBackup(mainInterfacesPath, fileBackups);
         CaptureFileBackup(dropInPath, fileBackups);

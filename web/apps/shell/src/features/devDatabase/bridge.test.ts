@@ -96,7 +96,7 @@ describe("devDatabase shell bridge", () => {
     vi.mocked(request).mockImplementation(async (path, options, parser) => {
       if (path === "/api/dev-agent/db/connections" && options?.method === "GET") {
         return parser!(
-          `{"canQuery":true,"canWrite":true,"canManage":true,"secretReferences":["secrets/db/pg"],"items":[{"id":${connId},"name":"MistyBerry PG","engine":"postgres","host":"127.0.0.1","port":5432,"database":"harbor","username":"postgres","passwordSecretReference":"secrets/db/pg","sqliteFilePath":null,"redisDatabase":null,"sslMode":"prefer","readOnly":true,"version":1,"createdAt":"2026-12-20T00:00:00Z","updatedAt":"2026-12-20T00:00:00Z"}],"total":1}`,
+          `{"canQuery":true,"canWrite":true,"canManage":true,"secretReferences":["secrets/db/pg"],"items":[{"id":${connId},"name":"MistyBerry PG","engine":"postgres","host":"127.0.0.1","port":5432,"database":"mistyberry","username":"postgres","passwordSecretReference":"secrets/db/pg","sqliteFilePath":null,"redisDatabase":null,"sslMode":"prefer","readOnly":true,"version":1,"createdAt":"2026-12-20T00:00:00Z","updatedAt":"2026-12-20T00:00:00Z"}],"total":1}`,
         ) as never;
       }
       if (path === "/api/dev-agent/db/connections" && options?.method === "POST") {
@@ -107,7 +107,7 @@ describe("devDatabase shell bridge", () => {
             engine: "postgres",
             host: "127.0.0.1",
             port: 5432,
-            database: "harbor",
+            database: "mistyberry",
             username: "postgres",
             passwordSecretReference: "secrets/db/pg",
             sqliteFilePath: null,
@@ -128,7 +128,7 @@ describe("devDatabase shell bridge", () => {
             engine: "postgres",
             host: "127.0.0.1",
             port: 5432,
-            database: "harbor",
+            database: "mistyberry",
             username: "postgres",
             passwordSecretReference: "secrets/db/pg",
             sqliteFilePath: null,
@@ -162,7 +162,7 @@ describe("devDatabase shell bridge", () => {
       if (path === "/api/dev-agent/db/sqlite/inspect" && options?.method === "POST") {
         return parser!(
           JSON.stringify({
-            filePath: "/var/lib/harbor/identity.db",
+            filePath: "/var/lib/mistyberry/identity.db",
             fileName: "identity.db",
             sizeBytes: 131072,
             writableByProcess: true,
@@ -299,7 +299,7 @@ describe("devDatabase shell bridge", () => {
     const tested = await bridge.testConnection(connId);
     expect(tested.serverVersion).toBe("17.2");
 
-    const sqlite = await bridge.inspectSqlite("/var/lib/harbor/identity.db");
+    const sqlite = await bridge.inspectSqlite("/var/lib/mistyberry/identity.db");
     expect(sqlite.tables[0]?.name).toBe("accounts");
 
     const objects = await bridge.listObjects({ connectionId: connId });
@@ -441,7 +441,7 @@ describe("devDatabase shell bridge", () => {
       hostWindow,
     });
 
-    expect(DESKTOP_CHANNEL).toBe("harbor.desktop.v1");
+    expect(DESKTOP_CHANNEL).toBe("mistyberry.desktop.v1");
     await expect(
       client.devDatabase.execute({
         connectionId: "188000000000000101",

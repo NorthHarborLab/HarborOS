@@ -15,7 +15,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>宿主机完整网络快照</returns>
     public static Task<HostNetSnapshot> GetNetworkSnapshotAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostNetSnapshotQuery? query = null,
         CancellationToken cancellationToken = default)
     {
@@ -35,7 +35,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>包含最新快照与可选回滚令牌的应用结果</returns>
     public static Task<HostNetApplyResult> ApplyNicAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostNetNicApplyRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -57,7 +57,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>确认后的宿主机网络快照结果</returns>
     public static Task<HostNetApplyResult> ConfirmNetworkRollbackAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostNetRollbackTokenPayload payload,
         CancellationToken cancellationToken = default)
     {
@@ -79,7 +79,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>回滚完成后的宿主机网络快照结果</returns>
     public static Task<HostNetApplyResult> RevertNetworkRollbackAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostNetRollbackTokenPayload? payload = null,
         CancellationToken cancellationToken = default)
     {
@@ -99,7 +99,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>包含私钥, 公钥与预共享密钥的结果</returns>
     public static Task<HostWireGuardKeyPair> GenerateWireGuardKeyPairAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostWireGuardKeygenRequest? request = null,
         CancellationToken cancellationToken = default)
     {
@@ -119,7 +119,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>应用后的宿主机网络快照与可选防失联回滚令牌</returns>
     public static Task<HostNetApplyResult> ApplyWireGuardAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostWireGuardApplyRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -141,7 +141,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>清理完成后的宿主机网络快照结果</returns>
     public static Task<HostNetApplyResult> BringDownWireGuardAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostWireGuardDownRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -163,7 +163,7 @@ public static class HostNetworkBridgeExtensions
     /// <param name="cancellationToken">异步取消令牌</param>
     /// <returns>结构化诊断摘要, 输出与延迟结果</returns>
     public static Task<HostNetDiagnoseResult> DiagnoseNetworkAsync(
-        this IHarborHostBridge bridge,
+        this IMistyBerryHostBridge bridge,
         HostNetDiagnoseRequest request,
         CancellationToken cancellationToken = default)
     {

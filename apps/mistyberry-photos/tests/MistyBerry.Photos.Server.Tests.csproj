@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)../../../.artifacts/sdk/nuget</RestoreAdditionalProjectSources>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)obj/packages</RestorePackagesPath>
+    <RestoreFallbackFolders Condition="Exists('$(HOME)/.nuget/packages')">$(HOME)/.nuget/packages</RestoreFallbackFolders>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../server/MistyBerry.Photos.Server.csproj" />
+    <None Include="../worker/frames.mjs" Link="frames.mjs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(MISTYBERRY_CRASH_PROBE)' == '1'">
+    <OutputType>Exe</OutputType>
+    <StartupObject>MistyBerry.Photos.Server.Tests.CrashProbe</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MISTYBERRY_CRASH_PROBE)' == '1'">
+    <Compile Include="../benchmarks/CrashProbe.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MISTYBERRY_PHOTO_BENCHMARK)' == '1'">
+    <Compile Include="../benchmarks/VectorBenchmarks.cs" />
+    <Compile Include="../benchmarks/PipelineBenchmarks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MISTYBERRY_SCENE_BENCHMARK)' == '1'">
+    <Compile Include="../benchmarks/SceneBenchmarks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MISTYBERRY_PHOTO_MODEL_BENCHMARK)' == '1'">
+    <Compile Include="../benchmarks/PipelineModelBenchmarks.cs" />
+    <None Include="../worker/semantic.mjs" Link="semantic.mjs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -216,7 +216,7 @@ function submit() {
             <input
               v-model="form.bucket"
               type="text"
-              placeholder="例如：harbor-archive"
+              placeholder="例如：mistyberry-archive"
               maxlength="100"
               :disabled="busy"
               required

@@ -133,7 +133,7 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
       const blob = await downloadBlob(target(id) + "/download", options.signal, () => api.check());
       return {
         ...blobTicket(blob, options.signal),
-        fileName: records.get(id)?.fileName ?? "harbor-backup-" + id + ".hbk",
+        fileName: records.get(id)?.fileName ?? "mistyberry-backup-" + id + ".hbk",
         sizeBytes: blob.size,
         decrypted: false,
       };

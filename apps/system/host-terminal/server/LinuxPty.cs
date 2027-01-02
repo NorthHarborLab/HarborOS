@@ -159,7 +159,7 @@ internal sealed partial class LinuxPty : IDisposable
         var info = Clean(Environment.ProcessPath!);
         if (Path.GetFileName(info.FileName) == "dotnet")
         {
-            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "harbor-terminal-server.dll"));
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "mistyberry-terminal-server.dll"));
         }
         info.RedirectStandardInput = batch;
         info.RedirectStandardOutput = batch;

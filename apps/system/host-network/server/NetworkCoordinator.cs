@@ -47,7 +47,7 @@ internal sealed class NetworkCoordinator
     /// <summary>
     /// 内核通用 SDK 客户端 (用于写入防篡改审计记录)
     /// </summary>
-    private readonly IHarborKernelSdkClient _sdk;
+    private readonly IMistyBerryKernelSdkClient _sdk;
 
     /// <summary>
     /// 初始化宿主机网卡与 WireGuard 核心协调服务
@@ -62,7 +62,7 @@ internal sealed class NetworkCoordinator
         NetworkStore store,
         EnvelopeVault vault,
         KernelNetGatewayClient netGateway,
-        IHarborKernelSdkClient sdk)
+        IMistyBerryKernelSdkClient sdk)
     {
         _mutationGate = mutationGate;
         _store = store;
@@ -79,7 +79,7 @@ internal sealed class NetworkCoordinator
     /// <param name="ct">取消令牌</param>
     /// <returns>完整宿主机网络与 WireGuard 组网总览</returns>
     public async Task<NetworkOverviewResponse> GetOverviewAsync(
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -110,7 +110,7 @@ internal sealed class NetworkCoordinator
     public async Task<NetworkOverviewResponse> ApplyNicAsync(
         string interfaceName,
         NicApplyInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -211,7 +211,7 @@ internal sealed class NetworkCoordinator
     /// <returns>解除倒计时后的最新总览</returns>
     public async Task<NetworkOverviewResponse> ConfirmRollbackAsync(
         RollbackTokenInput? input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -247,7 +247,7 @@ internal sealed class NetworkCoordinator
     /// <returns>回滚恢复后的最新总览</returns>
     public async Task<NetworkOverviewResponse> RevertRollbackAsync(
         RollbackTokenInput? input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -283,7 +283,7 @@ internal sealed class NetworkCoordinator
     /// <returns>创建完成后的最新网络总览</returns>
     public async Task<NetworkOverviewResponse> CreateWireGuardInterfaceAsync(
         WireGuardInterfaceInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -411,7 +411,7 @@ internal sealed class NetworkCoordinator
     public async Task<NetworkOverviewResponse> UpdateWireGuardInterfaceAsync(
         string id,
         WireGuardInterfaceInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -566,7 +566,7 @@ internal sealed class NetworkCoordinator
     public async Task<NetworkOverviewResponse> ToggleWireGuardInterfaceAsync(
         string id,
         WireGuardToggleInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -629,7 +629,7 @@ internal sealed class NetworkCoordinator
     public async Task<NetworkOverviewResponse> DeleteWireGuardInterfaceAsync(
         string id,
         int? version,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -682,7 +682,7 @@ internal sealed class NetworkCoordinator
     public async Task<WireGuardImportResponse> ImportWireGuardConfigAsync(
         string? targetIdOrNew,
         WireGuardImportInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -894,7 +894,7 @@ internal sealed class NetworkCoordinator
     public async Task<WireGuardPeerCreateResponse> CreateWireGuardPeerAsync(
         string interfaceId,
         WireGuardPeerInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -1042,7 +1042,7 @@ internal sealed class NetworkCoordinator
         string interfaceId,
         string peerId,
         WireGuardPeerInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -1161,7 +1161,7 @@ internal sealed class NetworkCoordinator
     public async Task<NetworkOverviewResponse> DeleteWireGuardPeerAsync(
         string interfaceId,
         string peerId,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -1210,7 +1210,7 @@ internal sealed class NetworkCoordinator
         string interfaceId,
         string peerId,
         bool? fullTunnel,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         CancellationToken ct)
     {
         await RequireElevatedAdminAsync(caller, "network.wg.peer.export_config", $"{interfaceId}/{peerId}", ct).ConfigureAwait(false);
@@ -1251,7 +1251,7 @@ internal sealed class NetworkCoordinator
     /// <returns>诊断结果与延迟</returns>
     public Task<NetworkDiagnoseResponse> DiagnoseAsync(
         NetworkDiagnoseInput input,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -1341,7 +1341,7 @@ internal sealed class NetworkCoordinator
     /// <returns>最新网络总览</returns>
     private async Task<NetworkOverviewResponse> BuildOverviewFromApplyResultAsync(
         KernelHostNetApplyResult result,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         bool english,
         CancellationToken ct)
     {
@@ -1367,7 +1367,7 @@ internal sealed class NetworkCoordinator
     private async Task<NetworkOverviewResponse> BuildOverviewFromSnapshotAsync(
         KernelHostNetSnapshot snapshot,
         bool connected,
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         CancellationToken ct)
     {
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -1619,7 +1619,7 @@ internal sealed class NetworkCoordinator
     /// <param name="ct">取消令牌</param>
     /// <returns>核验完成任务</returns>
     private async Task RequireElevatedAdminAsync(
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         string action,
         string target,
         CancellationToken ct)
@@ -1648,7 +1648,7 @@ internal sealed class NetworkCoordinator
     /// <param name="detail">脱敏细节</param>
     /// <returns>审计记录任务</returns>
     private async Task TryWriteAuditAsync(
-        HarborCallerIdentity caller,
+        MistyBerryCallerIdentity caller,
         string action,
         string target,
         string outcome,
@@ -1664,10 +1664,10 @@ internal sealed class NetworkCoordinator
                 ? $"actor={caller.Username}({caller.AccountId.ToString(CultureInfo.InvariantCulture)})"
                 : $"actor={caller.Username}({caller.AccountId.ToString(CultureInfo.InvariantCulture)}),{detail}";
             await client.WriteAuditAsync(
-                new HarborSdkAuditWriteRequest("network", action, target, outcome, fullDetail),
+                new MistyBerrySdkAuditWriteRequest("network", action, target, outcome, fullDetail),
                 cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException or IOException)
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException or IOException)
         {
             // 审计写入失败不阻断已完成的宿主机网络状态响应
         }

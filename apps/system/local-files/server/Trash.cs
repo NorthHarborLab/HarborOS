@@ -15,7 +15,7 @@ internal sealed partial class FileApi
     /// <summary>
     /// 当前用户的回收数据目录
     /// </summary>
-    private string TrashRoot => Path.Combine(home, ".harbor", "trash", caller.AccountId.ToString());
+    private string TrashRoot => Path.Combine(home, ".mistyberry", "trash", caller.AccountId.ToString());
 
     /// <summary>
     /// 生成按时间排序的快照标识

@@ -16,7 +16,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>网络快照响应</returns>
-    private async Task<IResult> NetworkSnapshotAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> NetworkSnapshotAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         _ = identity;
         var interfaces = NetworkInterface.GetAllNetworkInterfaces()
@@ -29,7 +29,7 @@ public sealed partial class KernelSdkSocketHost
                     .ToArray();
                 var mac = nic.GetPhysicalAddress().GetAddressBytes();
                 var macText = mac.Length == 0 ? string.Empty : string.Join(':', mac.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-                return new HarborSdkNetworkInterfaceInfo(
+                return new MistyBerrySdkNetworkInterfaceInfo(
                     nic.Name,
                     nic.OperationalStatus.ToString().ToLowerInvariant(),
                     macText,
@@ -40,7 +40,7 @@ public sealed partial class KernelSdkSocketHost
             .ThenBy(i => i.Name, StringComparer.Ordinal)
             .ToArray();
 
-        var ports = new List<HarborSdkListeningPortInfo>();
+        var ports = new List<MistyBerrySdkListeningPortInfo>();
         if (agent is not null && agent.IsSocketPresent)
         {
             var inodes = await agent.InvokeAsync("host.network.inodes", null, HostBridgeJsonContext.Default.HostSocketInodeEntryArray, ctx.RequestAborted)
@@ -52,8 +52,8 @@ public sealed partial class KernelSdkSocketHost
         }
 
         return Results.Json(
-            new HarborSdkNetworkSnapshotResponse(interfaces, ports, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
-            Sdk.HarborSdkNetworkSnapshotResponse);
+            new MistyBerrySdkNetworkSnapshotResponse(interfaces, ports, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+            Sdk.MistyBerrySdkNetworkSnapshotResponse);
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public sealed partial class KernelSdkSocketHost
         bool ipv6,
         bool listenOnly,
         ILookup<ulong, HostSocketInodeEntry> lookup,
-        List<HarborSdkListeningPortInfo> output)
+        List<MistyBerrySdkListeningPortInfo> output)
     {
         if (!File.Exists(path))
         {
@@ -105,7 +105,7 @@ public sealed partial class KernelSdkSocketHost
                 local = new System.Net.IPAddress(BitConverter.GetBytes(ipRaw)).ToString();
             }
 
-            output.Add(new HarborSdkListeningPortInfo(protocol, local, port, owner?.Pid, owner?.ProcessName, owner?.Cwd));
+            output.Add(new MistyBerrySdkListeningPortInfo(protocol, local, port, owner?.Pid, owner?.ProcessName, owner?.Cwd));
         }
     }
 }

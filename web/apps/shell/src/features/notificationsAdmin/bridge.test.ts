@@ -50,9 +50,9 @@ it("projects channels by code, performs CRUD and forwards settingsJson", async (
   check(3, "DELETE", path + "/webhook");
 });
 it("encodes valid vault secret paths as vault:record references", async () => {
-  reply({ items: [{ secretKey: "telegram/harbor_bot", id: "23", plaintext: "hidden" }] });
+  reply({ items: [{ secretKey: "telegram/mistyberry_bot", id: "23", plaintext: "hidden" }] });
   expect(await bridge().channelSecretReferences()).toEqual([
-    "vault:record:dGVsZWdyYW0vaGFyYm9yX2JvdA",
+    "vault:record:dGVsZWdyYW0vbWlzdHliZXJyeV9ib3Q",
   ]);
   check(0, "GET", "/api/system/secrets");
   expect(http).toHaveBeenCalledOnce();

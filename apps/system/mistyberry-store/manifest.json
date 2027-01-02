@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "mistyberry-store",
+  "name": "软件中心",
+  "description": "浏览、安装、更新、卸载与管理 .mbpkg 签名软件包、包源和受信任发布者",
+  "version": "1.1.9",
+  "icon": "mistyberry:app-store",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1180, "height": 760 },
+  "minSize": { "width": 820, "height": 540 },
+  "capabilities": ["system.apps.manage"],
+  "backend": null,
+  "intents": [
+    {
+      "id": "sideload-mbpkg",
+      "name": "安装本地软件包",
+      "description": "打开软件中心并预置本地 .mbpkg 安装弹窗",
+      "locales": {
+        "zh-CN": {
+          "name": "安装本地软件包",
+          "description": "打开软件中心并预置本地 .mbpkg 安装弹窗"
+        },
+        "en-US": {
+          "name": "Sideload .mbpkg",
+          "description": "Open Software Center with the local .mbpkg installer"
+        }
+      }
+    }
+  ],
+  "locales": {
+    "zh-CN": {
+      "name": "软件中心",
+      "description": "浏览、安装、更新、卸载与管理 .mbpkg 签名软件包、包源和受信任发布者"
+    },
+    "en-US": {
+      "name": "Software Center",
+      "description": "Browse, install, update, uninstall and manage signed .mbpkg packages, sources and trusted publishers"
+    }
+  }
+}

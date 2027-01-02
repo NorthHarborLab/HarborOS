@@ -93,7 +93,7 @@ public sealed record HostBlockDeviceIdentity(
     public string ComputeIdentityDigest()
     {
         var sb = new StringBuilder(512);
-        sb.Append("HARBOR-DISK-ID-V1|");
+        sb.Append("MISTYBERRY-DISK-ID-V1|");
         sb.Append(BootId).Append('|');
         sb.Append(DevicePath).Append('|');
         sb.Append(Major.ToString(CultureInfo.InvariantCulture)).Append(':');

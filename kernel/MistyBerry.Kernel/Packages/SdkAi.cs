@@ -60,7 +60,7 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>上游模型请求 JSON 对象</returns>
     internal static JsonObject ChatPolicy(
         string model,
-        HarborSdkAiChatRequest input,
+        MistyBerrySdkAiChatRequest input,
         bool streaming,
         int? policyMaxOutputTokens = null,
         string maxOutputTokenParam = "max_tokens")
@@ -570,7 +570,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="chunk">单个流式响应片段</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>异步任务</returns>
-    private static async Task SendChunk(HttpContext ctx, HarborSdkAiStreamChunk chunk, CancellationToken ct)
+    private static async Task SendChunk(HttpContext ctx, MistyBerrySdkAiStreamChunk chunk, CancellationToken ct)
     {
         if (!ctx.Response.HasStarted)
         {
@@ -578,7 +578,7 @@ public sealed partial class KernelSdkSocketHost
             ctx.Response.Headers.CacheControl = "no-cache";
             ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
         }
-        await ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(chunk, KernelJsonContext.Default.HarborSdkAiStreamChunk) + "\n\n", ct);
+        await ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(chunk, KernelJsonContext.Default.MistyBerrySdkAiStreamChunk) + "\n\n", ct);
         await ctx.Response.Body.FlushAsync(ct);
     }
 
@@ -595,12 +595,12 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ct">取消令牌</param>
     /// <param name="maxOutputTokenParam">上游输出令牌上限字段名</param>
     /// <returns>处理结果</returns>
-    private async Task<(string, UpstreamUsage, IReadOnlyList<HarborSdkAiToolCall>?, string?, bool)> CompleteAsync(
+    private async Task<(string, UpstreamUsage, IReadOnlyList<MistyBerrySdkAiToolCall>?, string?, bool)> CompleteAsync(
         HttpContext ctx,
         string url,
         string? keyRef,
         string model,
-        HarborSdkAiChatRequest input,
+        MistyBerrySdkAiChatRequest input,
         bool streaming,
         AiBudgetGateResult gate,
         CancellationToken ct,
@@ -629,9 +629,9 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">实例身份</param>
     /// <returns>接口响应</returns>
-    internal async Task<IResult> Embeddings(HttpContext ctx, HarborSdkContextResponse identity)
+    internal async Task<IResult> Embeddings(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkAiEmbeddingRequest);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiEmbeddingRequest);
         var ct = ctx.RequestAborted;
         if (input.Input is not { Count: > 0 } || input.Input.Any(string.IsNullOrWhiteSpace))
         {
@@ -675,7 +675,7 @@ public sealed partial class KernelSdkSocketHost
             }
         }
         var task = supervisor.BillingTask(identity.AppId, ctx.Request.Headers);
-        if (task is null && ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (task is null && ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             return Error(ctx, 403, "ai_budget_required");
         }
@@ -712,7 +712,7 @@ public sealed partial class KernelSdkSocketHost
                     await channel.SendAsync(new JsonObject { ["body"] = value }, ct);
                     return await channel.ResultAsync(ct);
                 }, ct);
-                var embedded = result.Deserialize(Sdk.HarborSdkAiEmbeddingResponse) ?? throw new InvalidDataException();
+                var embedded = result.Deserialize(Sdk.MistyBerrySdkAiEmbeddingResponse) ?? throw new InvalidDataException();
                 vectors = embedded.Embeddings.ToArray();
                 tokens = embedded.PromptTokens;
                 if (vectors.Length != input.Input.Count || vectors.Any(v => v.Length is < 1 or > 16384 || v.Length != vectors[0].Length))
@@ -739,8 +739,8 @@ public sealed partial class KernelSdkSocketHost
                 p.AddWithValue("$cost", costDecimal);
             }, CancellationToken.None);
 
-            return Results.Json(new HarborSdkAiEmbeddingResponse(route.Name, vectors, tokens),
-                Sdk.HarborSdkAiEmbeddingResponse);
+            return Results.Json(new MistyBerrySdkAiEmbeddingResponse(route.Name, vectors, tokens),
+                Sdk.MistyBerrySdkAiEmbeddingResponse);
         }
         catch (MistyBerry.Inference.LocalEmbeddingException ex)
         {
@@ -827,7 +827,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="accountId">归属账号标识</param>
     /// <param name="ct">取消令牌</param>
     /// <returns>脱敏后的只读预算与配额摘要</returns>
-    internal async Task<HarborSdkAiBudgetSummaryResponse> BuildAiBudgetSummaryAsync(
+    internal async Task<MistyBerrySdkAiBudgetSummaryResponse> BuildAiBudgetSummaryAsync(
         string appId,
         long accountId,
         CancellationToken ct = default)
@@ -840,7 +840,7 @@ public sealed partial class KernelSdkSocketHost
             candidateScopes.Add($"account:{accountId.ToString(CultureInfo.InvariantCulture)}");
         }
 
-        var scopeSummaries = new List<HarborSdkAiBudgetScopeSummary>(candidateScopes.Count);
+        var scopeSummaries = new List<MistyBerrySdkAiBudgetScopeSummary>(candidateScopes.Count);
         foreach (var scopeKey in candidateScopes)
         {
             var policy = await opsDb.QuerySingleOrDefaultAsync("""
@@ -874,7 +874,7 @@ public sealed partial class KernelSdkSocketHost
             var limit = ParseDecimalSafe(policy.DailyLimitUsd);
             var remaining = Math.Max(0m, limit - spent);
             var active = activeAiConcurrency.TryGetValue(scopeKey, out var count) ? Math.Max(0, count) : 0;
-            scopeSummaries.Add(new HarborSdkAiBudgetScopeSummary(
+            scopeSummaries.Add(new MistyBerrySdkAiBudgetScopeSummary(
                 scopeKey,
                 limit.ToString("0.######", CultureInfo.InvariantCulture),
                 spent.ToString("0.######", CultureInfo.InvariantCulture),
@@ -895,15 +895,15 @@ public sealed partial class KernelSdkSocketHost
             "SELECT count(*) FROM ai_invocations WHERE status = 'unconfirmed';",
             cancellationToken: ct).ConfigureAwait(false);
 
-        var cliQuotas = new List<HarborSdkAiCliQuotaEntry>();
+        var cliQuotas = new List<MistyBerrySdkAiCliQuotaEntry>();
         if (aiCli is not null)
         {
             foreach (var entry in await aiCli.GetCachedQuotasSnapshotAsync(accountId, ct).ConfigureAwait(false))
             {
                 var windows = entry.Quotas
-                    .Select(w => new HarborSdkAiCliQuotaWindow(w.Label, w.RemainingPercent, w.ResetsAt))
+                    .Select(w => new MistyBerrySdkAiCliQuotaWindow(w.Label, w.RemainingPercent, w.ResetsAt))
                     .ToArray();
-                cliQuotas.Add(new HarborSdkAiCliQuotaEntry(
+                cliQuotas.Add(new MistyBerrySdkAiCliQuotaEntry(
                     entry.Engine,
                     entry.Available,
                     entry.LoginRequired,
@@ -912,7 +912,7 @@ public sealed partial class KernelSdkSocketHost
             }
         }
 
-        return new HarborSdkAiBudgetSummaryResponse(
+        return new MistyBerrySdkAiBudgetSummaryResponse(
             nowUtc.ToUnixTimeMilliseconds(),
             globalSpent.ToString("0.######", CultureInfo.InvariantCulture),
             unconfirmedCount,
@@ -926,7 +926,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">当前请求上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>JSON 汇总响应</returns>
-    private async Task<IResult> GetAiBudgetSummaryAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GetAiBudgetSummaryAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, accountId, "ai.invoke").ConfigureAwait(false))
@@ -935,7 +935,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         var summary = await BuildAiBudgetSummaryAsync(identity.AppId, accountId, ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(summary, Sdk.HarborSdkAiBudgetSummaryResponse);
+        return Results.Json(summary, Sdk.MistyBerrySdkAiBudgetSummaryResponse);
     }
 
     /// <summary>

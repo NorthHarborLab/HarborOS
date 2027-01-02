@@ -92,7 +92,7 @@ describe("devEditor shell bridge", () => {
 
     await expect(
       bridge.writeFile({
-        rootPath: "/srv/harbor",
+        rootPath: "/srv/mistyberry",
         relativePath: "src/app.ts",
         content: "export {};\n",
       }),
@@ -100,7 +100,7 @@ describe("devEditor shell bridge", () => {
 
     await expect(
       bridge.replace({
-        rootPath: "/srv/harbor",
+        rootPath: "/srv/mistyberry",
         query: "foo",
         replacement: "bar",
       }),
@@ -114,10 +114,10 @@ describe("devEditor shell bridge", () => {
             items: [
               {
                 projectId: "188000000000000101",
-                projectName: "Harbor",
+                projectName: "MistyBerry",
                 workspaceId: "188000000000000202",
                 workspaceName: "main",
-                rootPath: "/srv/harbor",
+                rootPath: "/srv/mistyberry",
                 branch: "main",
                 isPrimary: true,
               },
@@ -127,13 +127,13 @@ describe("devEditor shell bridge", () => {
         ) as never;
       }
       if (
-        path === "/api/dev-agent/editor/inspect?rootPath=%2Fsrv%2Fharbor" &&
+        path === "/api/dev-agent/editor/inspect?rootPath=%2Fsrv%2Fmistyberry" &&
         options?.method === "GET"
       ) {
         return parser!(
           JSON.stringify({
-            rootPath: "/srv/harbor",
-            name: "harbor",
+            rootPath: "/srv/mistyberry",
+            name: "mistyberry",
             isGitRepository: true,
             branch: "main",
             canWrite: true,
@@ -143,12 +143,12 @@ describe("devEditor shell bridge", () => {
         ) as never;
       }
       if (
-        path === "/api/dev-agent/editor/tree?rootPath=%2Fsrv%2Fharbor&includeIgnored=false" &&
+        path === "/api/dev-agent/editor/tree?rootPath=%2Fsrv%2Fmistyberry&includeIgnored=false" &&
         options?.method === "GET"
       ) {
         return parser!(
           JSON.stringify({
-            rootPath: "/srv/harbor",
+            rootPath: "/srv/mistyberry",
             relativePath: "",
             branch: "main",
             items: [
@@ -167,12 +167,12 @@ describe("devEditor shell bridge", () => {
         ) as never;
       }
       if (
-        path === "/api/dev-agent/editor/file?rootPath=%2Fsrv%2Fharbor&relativePath=src%2Fapp.ts" &&
+        path === "/api/dev-agent/editor/file?rootPath=%2Fsrv%2Fmistyberry&relativePath=src%2Fapp.ts" &&
         options?.method === "GET"
       ) {
         return parser!(
           JSON.stringify({
-            rootPath: "/srv/harbor",
+            rootPath: "/srv/mistyberry",
             relativePath: "src/app.ts",
             name: "app.ts",
             language: "typescript",
@@ -200,7 +200,7 @@ describe("devEditor shell bridge", () => {
       }
       if (
         path ===
-          "/api/dev-agent/editor/file-diff?rootPath=%2Fsrv%2Fharbor&relativePath=src%2Fapp.ts" &&
+          "/api/dev-agent/editor/file-diff?rootPath=%2Fsrv%2Fmistyberry&relativePath=src%2Fapp.ts" &&
         options?.method === "GET"
       ) {
         return parser!(
@@ -258,25 +258,25 @@ describe("devEditor shell bridge", () => {
     const workspaces = await bridge.workspaces();
     expect(workspaces.items[0]?.workspaceId).toBe("188000000000000202");
 
-    const inspected = await bridge.inspectPath("/srv/harbor");
+    const inspected = await bridge.inspectPath("/srv/mistyberry");
     expect(inspected.matchedProjectId).toBe("188000000000000101");
 
-    const tree = await bridge.tree({ rootPath: "/srv/harbor", includeIgnored: false });
+    const tree = await bridge.tree({ rootPath: "/srv/mistyberry", includeIgnored: false });
     expect(tree.items[0]?.gitStatus).toBe("M");
 
-    const file = await bridge.readFile("/srv/harbor", "src/app.ts");
+    const file = await bridge.readFile("/srv/mistyberry", "src/app.ts");
     expect(file.language).toBe("typescript");
 
-    const diff = await bridge.fileDiff("/srv/harbor", "src/app.ts");
+    const diff = await bridge.fileDiff("/srv/mistyberry", "src/app.ts");
     expect(diff.headExists).toBe(true);
 
-    const search = await bridge.search({ rootPath: "/srv/harbor", query: "ready" });
+    const search = await bridge.search({ rootPath: "/srv/mistyberry", query: "ready" });
     expect(search.files[0]?.matches[0]?.line).toBe(1);
 
     granted.add(write);
 
     const written = await bridge.writeFile({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/app.ts",
       content: "export const ready = true;\n",
       expectedEtag: "e3b0c44298fc1c14",
@@ -284,27 +284,27 @@ describe("devEditor shell bridge", () => {
     expect(written.etag).toBe("next_etag_sha256");
 
     const created = await bridge.createEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/new.ts",
       kind: "file",
     });
     expect(created.relativePath).toBe("src/new.ts");
 
     const renamed = await bridge.renameEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       fromRelativePath: "src/new.ts",
       toRelativePath: "src/renamed.ts",
     });
     expect(renamed.relativePath).toBe("src/renamed.ts");
 
     const deleted = await bridge.deleteEntry({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       relativePath: "src/renamed.ts",
     });
     expect(deleted.deleted).toBe(true);
 
     const replaced = await bridge.replace({
-      rootPath: "/srv/harbor",
+      rootPath: "/srv/mistyberry",
       query: "ready",
       replacement: "loaded",
       relativePaths: ["src/app.ts"],

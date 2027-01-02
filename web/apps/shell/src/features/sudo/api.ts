@@ -1,7 +1,7 @@
 import type { DesktopSudoStatus } from "@desktop/contracts";
 import { request } from "../auth/api";
 
-interface HarborMeShape {
+interface MistyBerryMeShape {
   allowSudo?: boolean;
   isAdmin?: boolean;
   sudoActive?: boolean;
@@ -14,7 +14,7 @@ export function parseSudoStatus(
   requireMfa = false,
   hostAgentConnected = true,
 ): DesktopSudoStatus {
-  const data = (value && typeof value === "object" ? value : {}) as HarborMeShape;
+  const data = (value && typeof value === "object" ? value : {}) as MistyBerryMeShape;
   const elevated = Boolean(data.sudoActive);
   const untilMs = typeof data.sudoExpiresAtMs === "number" ? data.sudoExpiresAtMs : null;
   const remainingSeconds =
@@ -32,7 +32,7 @@ export function parseSudoStatus(
 
 export async function getSudoStatus(signal?: AbortSignal): Promise<DesktopSudoStatus> {
   const [me, status, settings] = await Promise.all([
-    request<HarborMeShape>("/api/auth/me", { method: "GET", signal }),
+    request<MistyBerryMeShape>("/api/auth/me", { method: "GET", signal }),
     request<{ hostAgent?: boolean }>("/api/system/status", { method: "GET", signal }).catch(() => ({
       hostAgent: true,
     })),
@@ -48,7 +48,7 @@ export async function elevateSudo(
   input: { password: string; mfaCode?: string },
   signal?: AbortSignal,
 ): Promise<DesktopSudoStatus> {
-  const me = await request<HarborMeShape>("/api/auth/sudo", {
+  const me = await request<MistyBerryMeShape>("/api/auth/sudo", {
     method: "POST",
     body: JSON.stringify({
       password: input.password,

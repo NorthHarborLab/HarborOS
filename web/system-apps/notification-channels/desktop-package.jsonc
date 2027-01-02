@@ -4,7 +4,7 @@
   "menuId": "notification.channel",
   "name": "通知配置",
   "description": "维护全局外部通知发送渠道与按通知级别的目标用户分配策略",
-  "icon": "harbor:notification-channels",
+  "icon": "mistyberry:notification-channels",
   "version": "1.0.48",
   "entry": "index.html",
   "protocolVersion": 1,

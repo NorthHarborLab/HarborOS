@@ -1,14 +1,14 @@
 # MistyBerry 桌面模块 SDK（`@mistyberry/desktop-sdk`）
 
-当前基线版本为 **`2.0.0`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
+当前基线版本为 **`3.0.0`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.mbpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
 
-`@mistyberry/desktop-sdk` 是 `MistyBerry Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/mistyberry-desktop-sdk-2.0.0.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
+`@mistyberry/desktop-sdk` 是 `MistyBerry Desktop` 宿主外壳（`:81`）与所有 `.mbpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/mistyberry-desktop-sdk-3.0.0.tgz` 固定归档，通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `mistyberry-packager` 构建签名生成 `.mbpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.mbpkg` + `manifest.json` 规范）。
 
 ---
 
 ## 1. 快速开始与生命周期门面（`1.6.1`）
 
-推荐独立应用优先使用 `useHarborDesktop` + `createAppClient` + `useAppFeedback`：
+推荐独立应用优先使用 `useMistyBerryDesktop` + `createAppClient` + `useAppFeedback`：
 
 ```vue
 <script setup lang="ts">
@@ -20,7 +20,7 @@ import {
   createTranslator,
   useAppFeedback,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
 } from "@mistyberry/desktop-sdk";
 import "@mistyberry/desktop-sdk/theme.css";
@@ -32,7 +32,7 @@ const t = createTranslator({
 });
 
 const client = createAppClient();
-const { isReady } = useHarborDesktop({ client });
+const { isReady } = useMistyBerryDesktop({ client });
 const feedback = useAppFeedback(client);
 const loading = useAppLoading({ delayMs: 100 });
 
@@ -72,9 +72,9 @@ async function refresh() {
 ```
 
 - **`createAppClient(options?)` vs `createDesktopClient(options?)`**：
-  - `createAppClient` 是面向第三方与通用 `.hpkg` 开发者的精简公开门面，仅暴露通用应用能力（`appBackend`、`storage`、`window`、`dialogs`、`clipboard`、`intents`、`fileHandlers`、`widgets`、`tasks`、`commands`、`buckets`、`tip`、`message`、`notifications`、`reminders`、`theme`、`locale`、`timeZone` 等），隐藏 20+ 系统私有管理接口。
+  - `createAppClient` 是面向第三方与通用 `.mbpkg` 开发者的精简公开门面，仅暴露通用应用能力（`appBackend`、`storage`、`window`、`dialogs`、`clipboard`、`intents`、`fileHandlers`、`widgets`、`tasks`、`commands`、`buckets`、`tip`、`message`、`notifications`、`reminders`、`theme`、`locale`、`timeZone` 等），隐藏 20+ 系统私有管理接口。
   - `createDesktopClient` 保持 100% 向后兼容，供 22 项受保护系统包继续使用。
-- **`useHarborDesktop(options?)`**：自动完成客户端初始化、`bindModuleTheme()` 订阅、`client.ready()` 握手、`window-opened` 监听、响应式 `context` / `params` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
+- **`useMistyBerryDesktop(options?)`**：自动完成客户端初始化、`bindModuleTheme()` 订阅、`client.ready()` 握手、`window-opened` 监听、响应式 `context` / `params` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
 - **`useAppFeedback(client?)`（强制宿主级反馈）**：严禁在应用页面内手写成功/错误提示横幅（`.banner` / `.alert`）、自建页内 `FeedbackToast` 或调用 `window.alert` / `confirm`；所有操作提示、异常反馈与确认弹窗必须统一通过 `useAppFeedback`（`tip.*`、`message.*`、`notifyError`）交由桌面宿主层渲染。
 
 ---
@@ -114,7 +114,7 @@ if (context.windowFrame) {
   - `getJson<T>(path, options?)`、`postJson<T>(path, body?, options?)`、`putJson<T>(path, body?, options?)`、`deleteJson<T>(path, options?)`
   - `requestBytes(pathOrInput, options?)`（支持 `Uint8Array` / `ArrayBuffer` 二进制请求体与二进制响应）
   - `streamSse<T>(path, options?)`（基于 `createStreamTicket` + `fetch` 流逐帧解析标准 SSE，支持 `GET` 与 `POST`）
-  - 全面支持 `timeoutMs`、`signal?: AbortSignal`，非 2xx 自动抛出包含 `status`、`code`、`message` 的 `HarborBackendError`。
+  - 全面支持 `timeoutMs`、`signal?: AbortSignal`，非 2xx 自动抛出包含 `status`、`code`、`message` 的 `MistyBerryBackendError`。
 - **国际化与纯 HTTP 兼容**：
   - `createTranslator` 支持无参 `t("key")` 与类型安全占位符插值 `t("key", { count: 5 })`。
   - `useDesktopFormatters()` 提供响应式绑定当前桌面 `locale` 与 `timeZone` 的 `Intl` 数字、百分比、货币、日期时间与相对时间格式化。
@@ -140,7 +140,7 @@ node scripts/build-sdk.mjs
 pnpm test:sdk
 ```
 
-构建产物位于 `web/.artifacts/sdk/mistyberry-desktop-sdk-2.0.0.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。
+构建产物位于 `web/.artifacts/sdk/mistyberry-desktop-sdk-3.0.0.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。
 
 ### 桌面浮动工具栏（1.4.0）
 

@@ -4,46 +4,46 @@ import type { Plugin } from "vite";
 import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import {
-  harborIconComponents,
-  harborIconDefinitions,
-  resolveHarborIconId,
+  mistyberryIconComponents,
+  mistyberryIconDefinitions,
+  resolveMistyBerryIconId,
 } from "../../packages/ui/src/appIcons";
 
 // Resolve package aliases through the same registry as AppIcon, without shipping the renderer.
 export async function renderStoreIcons() {
   const icons = new Map<string, string>();
   const apps = new Map(
-    harborIconDefinitions
+    mistyberryIconDefinitions
       .filter(({ appId }) => !appId.startsWith("builtin-"))
       .map(({ id, appId }) => [id, appId]),
   );
-  apps.set("harbor:builtin-package-manager", "harbor-store");
+  apps.set("mistyberry:builtin-package-manager", "mistyberry-store");
   for (const appId of [
-    "harbor-agent",
-    "harbor-apiman",
-    "harbor-code",
-    "harbor-db",
-    "harbor-docker",
-    "harbor-ladder",
+    "mistyberry-agent",
+    "mistyberry-apiman",
+    "mistyberry-code",
+    "mistyberry-db",
+    "mistyberry-docker",
+    "mistyberry-ladder",
   ]) {
-    const id = resolveHarborIconId(undefined, appId);
+    const id = resolveMistyBerryIconId(undefined, appId);
     if (!id) throw new Error(`Missing Shell icon for ${appId}`);
     apps.set(id, appId);
   }
   for (const [id, appId] of apps) {
-    icons.set(`${appId}.svg`, await renderToString(h(harborIconComponents[id], { size: 64 })));
+    icons.set(`${appId}.svg`, await renderToString(h(mistyberryIconComponents[id], { size: 64 })));
   }
   icons.set(
-    "harbor-board.svg",
-    await readFile(new URL("./src/features/packages/harbor-board.svg", import.meta.url), "utf8"),
+    "mistyberry-board.svg",
+    await readFile(new URL("./src/features/packages/mistyberry-board.svg", import.meta.url), "utf8"),
   );
   icons.set(
-    "harbor-mind.svg",
-    await readFile(new URL("./src/features/packages/harbor-mind.svg", import.meta.url), "utf8"),
+    "mistyberry-mind.svg",
+    await readFile(new URL("./src/features/packages/mistyberry-mind.svg", import.meta.url), "utf8"),
   );
   icons.set(
-    "harbor-photos.svg",
-    await readFile(new URL("./src/features/packages/harbor-photos.svg", import.meta.url), "utf8"),
+    "mistyberry-photos.svg",
+    await readFile(new URL("./src/features/packages/mistyberry-photos.svg", import.meta.url), "utf8"),
   );
   for (const [appId, component] of Object.entries({
     fallback: Package,

@@ -11,7 +11,7 @@ public sealed class LocalTextEmbeddingTests
     /// <summary>
     /// 宿主默认部署的 bge-small-zh-v1.5 制品目录
     /// </summary>
-    private const string DefaultModelDir = "/var/lib/harbor-os/models/bge-small-zh-v1.5";
+    private const string DefaultModelDir = "/var/lib/mistyberry-os/models/bge-small-zh-v1.5";
 
     /// <summary>
     /// 验证真实 bge-small-zh-v1.5 模型输出 512 维单位向量且中文语义相似度显著区分无关主题
@@ -55,7 +55,7 @@ public sealed class LocalTextEmbeddingTests
     {
         using var pool = new CpuInferencePool(maxProcesses: 1, memoryMiB: 128, hardTreeMemoryLimitMiB: 256);
         var engine = new LocalTextEmbeddingEngine(pool);
-        var missing = Path.Combine(Path.GetTempPath(), $"harbor-missing-model-{Guid.NewGuid():N}");
+        var missing = Path.Combine(Path.GetTempPath(), $"mistyberry-missing-model-{Guid.NewGuid():N}");
         var ex = await Assert.ThrowsAsync<LocalEmbeddingException>(() => engine.EmbedAsync(missing, ["测试"], 1));
         Assert.Equal("local_embedding_model_missing", ex.ErrorCode);
     }

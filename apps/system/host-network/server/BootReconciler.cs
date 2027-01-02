@@ -84,6 +84,6 @@ internal sealed class BootReconciler : BackgroundService
         ex is HttpRequestException
             or SocketException
             or IOException
-            or HarborSdkException { StatusCode: >= 500 }
+            or MistyBerrySdkException { StatusCode: >= 500 }
             or NetworkError { Status: >= 500 };
 }

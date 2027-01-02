@@ -29,14 +29,14 @@ internal sealed partial class CoreApi
             return Error();
         }
         var version = await db.QueryScalarStringAsync(
-            "SELECT active_version FROM installed_apps WHERE app_id='harbor-store' AND enabled=1", null, Ct);
+            "SELECT active_version FROM installed_apps WHERE app_id='mistyberry-store' AND enabled=1", null, Ct);
         if (version is null)
         {
             return Error(403, "host_access_denied");
         }
         var actor = SnowflakeId.Parse(User.Profile.Id);
         var governance = Governance;
-        const string app = "harbor-store";
+        const string app = "mistyberry-store";
         try
         {
             if (step is "request" or "apply")

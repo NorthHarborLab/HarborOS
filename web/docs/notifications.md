@@ -42,6 +42,6 @@ SDK 1.0.211 的 `notificationsAdmin` 提供渠道、编辑权限、密钥引用�
 - 用户点击桌面通知时，`Shell` 聚焦或启动目标应用并投递通知标识；仅打开应用窗口本身不会隐式将消息标为已读。
 - 前端模块无法自行伪造生产通知；服务端按通知级别和接收人的个人策略投递。桌面站内信的已读状态与邮件、Telegram 的投递结果相互独立。敏感认证消息不进入普通桌面收件箱。
 
-[MistyBerry Agent 当前清单](../../apps/harbor-agent/manifest.json)使用模块收件箱。notificationId 是收件箱消息标识，reference.entityId 是会话事件标识。点击后由工作台核验目标，具备 notification.inbox/read 才能读取消息，定位成功且具备 notification.inbox/mark-read 才提交已读。完成消息不弹窗。
+[MistyBerry Agent 当前清单](../../apps/mistyberry-agent/manifest.json)使用模块收件箱。notificationId 是收件箱消息标识，reference.entityId 是会话事件标识。点击后由工作台核验目标，具备 notification.inbox/read 才能读取消息，定位成功且具备 notification.inbox/mark-read 才提交已读。完成消息不弹窗。
 
 模块实现见 [MistyBerry.Notification](../../apps/system/notification-center/web/README.md)，整体验证方式见[验证指南](../../docs/testing.md)。

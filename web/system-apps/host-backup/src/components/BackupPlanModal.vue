@@ -194,7 +194,7 @@ function reset() {
           </div>
           <input
             v-model="draft.targetPath"
-            :placeholder="draft.targetDeviceId ? 'harbor-backups' : '/mnt/usb/backups'"
+            :placeholder="draft.targetDeviceId ? 'mistyberry-backups' : '/mnt/usb/backups'"
             :disabled="busy"
           />
         </div>
@@ -227,7 +227,7 @@ function reset() {
         </label>
         <label class="field">
           远端 SFTP 目录
-          <input v-model="draft.targetPath" placeholder="/var/backups/harbor" :disabled="busy" />
+          <input v-model="draft.targetPath" placeholder="/var/backups/mistyberry" :disabled="busy" />
         </label>
       </template>
 

@@ -739,8 +739,8 @@ public static class HostIptablesEngine
     {
         var list = new List<HostFirewallRuleInput>
         {
-            new(Chain: "INPUT", Target: "ACCEPT", InInterface: "lo", Comment: "harbor-anti-lockout-lo"),
-            new(Chain: "INPUT", Target: "ACCEPT", ConnectionStates: ["RELATED", "ESTABLISHED"], Comment: "harbor-anti-lockout-established"),
+            new(Chain: "INPUT", Target: "ACCEPT", InInterface: "lo", Comment: "mistyberry-anti-lockout-lo"),
+            new(Chain: "INPUT", Target: "ACCEPT", ConnectionStates: ["RELATED", "ESTABLISHED"], Comment: "mistyberry-anti-lockout-established"),
         };
 
         var protectedPorts = protection.SshPorts
@@ -756,7 +756,7 @@ public static class HostIptablesEngine
                 Target: "ACCEPT",
                 Protocol: "tcp",
                 DestinationPorts: string.Join(',', protectedPorts),
-                Comment: "harbor-anti-lockout-mgmt"));
+                Comment: "mistyberry-anti-lockout-mgmt"));
         }
 
         return list;
@@ -1859,7 +1859,7 @@ public static class HostIptablesEngine
     private static string AppendOptionalComment(string summary, string? comment)
     {
         if (string.IsNullOrWhiteSpace(comment)
-            || comment.StartsWith("harbor-anti-lockout-", StringComparison.Ordinal))
+            || comment.StartsWith("mistyberry-anti-lockout-", StringComparison.Ordinal))
         {
             return summary;
         }

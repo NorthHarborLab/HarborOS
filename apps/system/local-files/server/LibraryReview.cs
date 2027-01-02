@@ -48,7 +48,7 @@ internal sealed partial class FileApi
     /// <param name="sdk">库提供方核权客户端</param>
     /// <param name="ct">窗口关闭信号</param>
     /// <returns>一份已授权的中断清单, 无待恢复项时返回空对象</returns>
-    internal async Task<IResult> PendingReviewAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
+    internal async Task<IResult> PendingReviewAsync(IMistyBerryKernelSdkClient sdk, CancellationToken ct)
     {
         if (sudo || caller.LinuxUid == null || query.Count != 0)
         {
@@ -98,7 +98,7 @@ internal sealed partial class FileApi
     /// <param name="sdk">当前文件管理的内核服务客户端</param>
     /// <param name="ct">取消信号</param>
     /// <returns>已核对的清单与操作号, 或去重后的当前操作回执</returns>
-    internal async Task<IResult> ReviewLibraryAsync(IHarborKernelSdkClient sdk, CancellationToken ct)
+    internal async Task<IResult> ReviewLibraryAsync(IMistyBerryKernelSdkClient sdk, CancellationToken ct)
     {
         if (sudo || query.Count != 0 || body["files"] is not JsonArray files || Value("action") is not ("move" or "trash"))
         {
@@ -155,7 +155,7 @@ internal sealed partial class FileApi
             var status = receipt["status"]!.ToString();
             var outcome = status is "completed" or "rolled_back" ? "success" :
                 status is "expired" or "rejected" ? "denied" : "failed";
-            await sdk.WriteAuditAsync(new HarborSdkAuditWriteRequest("files", "library." + step, key, outcome,
+            await sdk.WriteAuditAsync(new MistyBerrySdkAuditWriteRequest("files", "library." + step, key, outcome,
                 $"{status}/{files.Count}"), ct);
         }
         return Json(receipt);

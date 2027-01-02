@@ -101,7 +101,7 @@ class S3(Fixture):
 
 
 def request(method, path, data=None, status=200, user=1):
-    headers = {"X-Harbor-Account-Id": str(user), "X-Harbor-Username": f"user{user}"}
+    headers = {"X-MistyBerry-Account-Id": str(user), "X-MistyBerry-Username": f"user{user}"}
     if data is not None:
         if isinstance(data, bytes):
             headers["Content-Type"] = "application/octet-stream"
@@ -198,14 +198,14 @@ def check(port):
 
 def main():
     root = Path(__file__).resolve().parents[1]
-    binary = root / "bin/Release/net11.0/linux-x64/publish/harbor-storage-server"
+    binary = root / "bin/Release/net11.0/linux-x64/publish/mistyberry-storage-server"
     with tempfile.TemporaryDirectory(dir=root / "obj", prefix="qa-") as work:
         os.chdir(work)
         with socketserver.UnixStreamServer("sdk", Secrets) as sdk, http.server.HTTPServer(("127.0.0.1", 0), S3) as s3:
             for fixture in (sdk, s3):
                 threading.Thread(target=fixture.serve_forever, daemon=True).start()
-            env = dict(os.environ, HARBOR_APP_SOCKET="app.sock", HARBOR_APP_DATA_DIR=work,
-                       HARBOR_APP_INSTANCE_TOKEN="fixture", HARBOR_KERNEL_SDK_SOCKET="sdk",
+            env = dict(os.environ, MISTYBERRY_APP_SOCKET="app.sock", MISTYBERRY_APP_DATA_DIR=work,
+                       MISTYBERRY_APP_INSTANCE_TOKEN="fixture", MISTYBERRY_KERNEL_SDK_SOCKET="sdk",
                        Logging__LogLevel__Default="Warning", TMPDIR=work, NO_PROXY="127.0.0.1")
             with subprocess.Popen([binary], env=env) as app:
                 try:

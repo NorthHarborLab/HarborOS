@@ -4,7 +4,7 @@
   "menuId": "host.monitor",
   "name": "MistyBerry Resources",
   "description": "监控并管理宿主机实时进程、CPU、GPU、温度、内存、磁盘与网卡性能、Linux 用户资源聚合、systemd 开机自启项以及进程端口与目录跨应用联动",
-  "icon": "harbor:host-monitor",
+  "icon": "mistyberry:host-monitor",
   "version": "1.2.1",
   "entry": "index.html",
   "protocolVersion": 1,
@@ -15,7 +15,7 @@
     {
       "id": "resource-monitor",
       "name": "资源监控",
-      "icon": "harbor:host-monitor",
+      "icon": "mistyberry:host-monitor",
       "minSize": { "columns": 2, "rows": 2 },
       "defaultSize": { "columns": 3, "rows": 2 },
       "maxSize": { "columns": 6, "rows": 4 },

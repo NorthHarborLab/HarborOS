@@ -49,7 +49,7 @@ public sealed class PersonalSecretSdkTests : IDisposable
     }
 
     /// <summary>
-    /// 验证个人密钥未授权给应用时拒绝读取, 授权给 harbor-db 后当前账号可通过前缀与无前缀读取且列表可见, 跨账号与无在途身份严格拒绝
+    /// 验证个人密钥未授权给应用时拒绝读取, 授权给 mistyberry-db 后当前账号可通过前缀与无前缀读取且列表可见, 跨账号与无在途身份严格拒绝
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -86,26 +86,26 @@ public sealed class PersonalSecretSdkTests : IDisposable
                     VALUES(101, 'alice', 'Alice', 'hash-a', 1001, 1, 'active', $now, $now),
                           (202, 'bob', 'Bob', 'hash-b', 1002, 0, 'active', $now, $now);
                     INSERT INTO user_app_grants(account_id, app_id, granted_by, granted_at_ms)
-                    VALUES(202, 'harbor-db', 101, $now);
+                    VALUES(202, 'mistyberry-db', 101, $now);
                     """, p => p.AddWithValue("$now", now));
 
-                var instanceToken = await StartStubAppAsync(opts, coreDb, supervisor, "harbor-db", ["secrets.read", "secrets.write"]);
-                using (var sdkBase = new HarborKernelSdkClient(opts.KernelSdkSocketPath, instanceToken))
+                var instanceToken = await StartStubAppAsync(opts, coreDb, supervisor, "mistyberry-db", ["secrets.read", "secrets.write"]);
+                using (var sdkBase = new MistyBerryKernelSdkClient(opts.KernelSdkSocketPath, instanceToken))
                 {
                     using (var rawUds = CreateUnixSocketHttpClient(opts.KernelSdkSocketPath, instanceToken))
                     {
-                        // 写入 1 条已授权给 harbor-db 的服务密钥, 1 条未授权的 Alice 个人密钥, 1 条通配符授权的个人密钥及同名服务/个人密钥对
-                        await InsertSecretRecordAsync(vault, 9001L, "service", "svc_pg_main", "Main Service PG", "svc-pass-01", "harbor-db", 101, now);
+                        // 写入 1 条已授权给 mistyberry-db 的服务密钥, 1 条未授权的 Alice 个人密钥, 1 条通配符授权的个人密钥及同名服务/个人密钥对
+                        await InsertSecretRecordAsync(vault, 9001L, "service", "svc_pg_main", "Main Service PG", "svc-pass-01", "mistyberry-db", 101, now);
                         await InsertSecretRecordAsync(vault, 9002L, "account:101", "alice_pg", "Alice Prod PG", "alice-secret-pw", "", 101, now);
                         await InsertSecretRecordAsync(vault, 9003L, "account:101", "wildcard_pg", "Shared Wildcard PG", "wild-secret-pw", "*", 101, now);
-                        await InsertSecretRecordAsync(vault, 9004L, "service", "shared_name", "Service Shared", "from-service-scope", "harbor-db", 101, now);
-                        await InsertSecretRecordAsync(vault, 9005L, "account:101", "shared_name", "Personal Shared", "from-personal-scope", "harbor-db", 101, now);
+                        await InsertSecretRecordAsync(vault, 9004L, "service", "shared_name", "Service Shared", "from-service-scope", "mistyberry-db", 101, now);
+                        await InsertSecretRecordAsync(vault, 9005L, "account:101", "shared_name", "Personal Shared", "from-personal-scope", "mistyberry-db", 101, now);
 
-                        var callerAlice = new HarborCallerIdentity(101, "alice", 1001, IsAdmin: true, SudoActive: false, TraceId: "trace-init-a");
-                        var callerBob = new HarborCallerIdentity(202, "bob", 1002, IsAdmin: false, SudoActive: false, TraceId: "trace-init-b");
+                        var callerAlice = new MistyBerryCallerIdentity(101, "alice", 1001, IsAdmin: true, SudoActive: false, TraceId: "trace-init-a");
+                        var callerBob = new MistyBerryCallerIdentity(202, "bob", 1002, IsAdmin: false, SudoActive: false, TraceId: "trace-init-b");
 
-                        // 1. 个人密钥未授权给 harbor-db 时: 列表不可见, personal:<key> 与无前缀 <key> 均拒绝读取 (404)
-                        await supervisor.WithCallerAsync("harbor-db", callerAlice, async activeAlice =>
+                        // 1. 个人密钥未授权给 mistyberry-db 时: 列表不可见, personal:<key> 与无前缀 <key> 均拒绝读取 (404)
+                        await supervisor.WithCallerAsync("mistyberry-db", callerAlice, async activeAlice =>
                         {
                             var aliceSdk = sdkBase.WithCallerTrace(activeAlice.TraceId);
                             var beforeGrantList = await aliceSdk.ListSecretsAsync();
@@ -113,11 +113,11 @@ public sealed class PersonalSecretSdkTests : IDisposable
                             Assert.Contains(beforeGrantList.Items, x => x.SecretKey == "svc_pg_main");
                             Assert.Contains(beforeGrantList.Items, x => x.SecretKey == "personal:wildcard_pg");
 
-                            var deniedPrefixed = await Assert.ThrowsAsync<HarborSdkException>(
+                            var deniedPrefixed = await Assert.ThrowsAsync<MistyBerrySdkException>(
                                 () => aliceSdk.GetSecretAsync("personal:alice_pg"));
                             Assert.Equal(404, deniedPrefixed.StatusCode);
 
-                            var deniedBare = await Assert.ThrowsAsync<HarborSdkException>(
+                            var deniedBare = await Assert.ThrowsAsync<MistyBerrySdkException>(
                                 () => aliceSdk.GetSecretAsync("alice_pg"));
                             Assert.Equal(404, deniedBare.StatusCode);
 
@@ -126,11 +126,11 @@ public sealed class PersonalSecretSdkTests : IDisposable
                             Assert.Equal("wild-secret-pw", wildcardResolved.Plaintext);
                         });
 
-                        // 2. 将 Alice 的个人密钥授权给 harbor-db 后: 当前账号可通过 personal:<key> 与 <key> 读取且列表带前缀可见
+                        // 2. 将 Alice 的个人密钥授权给 mistyberry-db 后: 当前账号可通过 personal:<key> 与 <key> 读取且列表带前缀可见
                         await vault.Database.ExecuteWriteAsync(
-                            "UPDATE secret_records SET allowed_apps_csv='harbor-db' WHERE id=9002");
+                            "UPDATE secret_records SET allowed_apps_csv='mistyberry-db' WHERE id=9002");
 
-                        await supervisor.WithCallerAsync("harbor-db", callerAlice, async activeAlice =>
+                        await supervisor.WithCallerAsync("mistyberry-db", callerAlice, async activeAlice =>
                         {
                             var aliceSdk = sdkBase.WithCallerTrace(activeAlice.TraceId);
                             var afterGrantList = await aliceSdk.ListSecretsAsync();
@@ -140,14 +140,14 @@ public sealed class PersonalSecretSdkTests : IDisposable
                             // 校验英文 Accept-Language 下返回 Personal · 前缀
                             using (var enReq = new HttpRequestMessage(HttpMethod.Get, "http://localhost/sdk/v1/secrets"))
                             {
-                                enReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderTraceId, activeAlice.TraceId);
+                                enReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderTraceId, activeAlice.TraceId);
                                 enReq.Headers.TryAddWithoutValidation("Accept-Language", "en-US");
                                 using (var enResp = await rawUds.SendAsync(enReq))
                                 {
                                     Assert.Equal(HttpStatusCode.OK, enResp.StatusCode);
                                     var enList = JsonSerializer.Deserialize(
                                         await enResp.Content.ReadAsStringAsync(),
-                                        HarborAppSdkJsonContext.Default.HarborSdkSecretListResponse);
+                                        MistyBerryAppSdkJsonContext.Default.MistyBerrySdkSecretListResponse);
                                     Assert.NotNull(enList);
                                     var enItem = Assert.Single(enList!.Items, x => x.SecretKey == "personal:alice_pg");
                                     Assert.Equal("Personal · Alice Prod PG", enItem.Name);
@@ -173,24 +173,24 @@ public sealed class PersonalSecretSdkTests : IDisposable
                             Assert.Equal("from-personal-scope", dupPersonal.Plaintext);
                         });
 
-                        // 3. Zero Ambient Authority: 无在途注册 Trace (即使伪造 X-Harbor-Account-Id) 时严禁泄漏任何个人密钥
+                        // 3. Zero Ambient Authority: 无在途注册 Trace (即使伪造 X-MistyBerry-Account-Id) 时严禁泄漏任何个人密钥
                         var ambientList = await sdkBase.ListSecretsAsync();
                         Assert.DoesNotContain(ambientList.Items, x => x.SecretKey.StartsWith("personal:", StringComparison.Ordinal));
-                        var ambientDenied = await Assert.ThrowsAsync<HarborSdkException>(
+                        var ambientDenied = await Assert.ThrowsAsync<MistyBerrySdkException>(
                             () => sdkBase.GetSecretAsync("personal:alice_pg"));
                         Assert.Equal(404, ambientDenied.StatusCode);
 
                         using (var forgedReq = new HttpRequestMessage(HttpMethod.Get, "http://localhost/sdk/v1/secrets/personal%3Aalice_pg"))
                         {
-                            forgedReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderAccountId, "101");
+                            forgedReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderAccountId, "101");
                             using (var forgedResp = await rawUds.SendAsync(forgedReq))
                             {
                                 Assert.Equal(HttpStatusCode.NotFound, forgedResp.StatusCode);
                             }
                         }
 
-                        // 4. 跨账号严格隔离: 账号 B (Bob) 在途请求账号 A (Alice) 已授权给 harbor-db 的个人密钥时必须严格拒绝
-                        await supervisor.WithCallerAsync("harbor-db", callerBob, async activeBob =>
+                        // 4. 跨账号严格隔离: 账号 B (Bob) 在途请求账号 A (Alice) 已授权给 mistyberry-db 的个人密钥时必须严格拒绝
+                        await supervisor.WithCallerAsync("mistyberry-db", callerBob, async activeBob =>
                         {
                             var bobSdk = sdkBase.WithCallerTrace(activeBob.TraceId);
                             var bobList = await bobSdk.ListSecretsAsync();
@@ -198,11 +198,11 @@ public sealed class PersonalSecretSdkTests : IDisposable
                             Assert.DoesNotContain(bobList.Items, x => x.SecretKey == "personal:wildcard_pg");
                             Assert.Contains(bobList.Items, x => x.SecretKey == "svc_pg_main");
 
-                            var bobDeniedPrefixed = await Assert.ThrowsAsync<HarborSdkException>(
+                            var bobDeniedPrefixed = await Assert.ThrowsAsync<MistyBerrySdkException>(
                                 () => bobSdk.GetSecretAsync("personal:alice_pg"));
                             Assert.Equal(404, bobDeniedPrefixed.StatusCode);
 
-                            var bobDeniedBare = await Assert.ThrowsAsync<HarborSdkException>(
+                            var bobDeniedBare = await Assert.ThrowsAsync<MistyBerrySdkException>(
                                 () => bobSdk.GetSecretAsync("alice_pg"));
                             Assert.Equal(404, bobDeniedBare.StatusCode);
                         });
@@ -280,10 +280,10 @@ public sealed class PersonalSecretSdkTests : IDisposable
         await File.WriteAllTextAsync(scriptPath, """
             #!/usr/bin/env python3
             import os, signal, socket
-            sock_path = os.environ["HARBOR_APP_SOCKET"]
-            token_file = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+            sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+            token_file = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
             with open(token_file, "w", encoding="utf-8") as f:
-                f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
             if os.path.exists(sock_path):
                 os.unlink(sock_path)
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -308,7 +308,7 @@ public sealed class PersonalSecretSdkTests : IDisposable
             File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var manifest = new HarborPackageManifest(
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: appId,
             Name: "MistyBerry DB",
@@ -316,12 +316,12 @@ public sealed class PersonalSecretSdkTests : IDisposable
             Version: "2.1.0",
             Icon: "lucide:Database",
             WebEntry: "index.html",
-            DefaultSize: new HarborWindowSize(1280, 820),
-            MinSize: new HarborWindowSize(720, 480),
+            DefaultSize: new MistyBerryWindowSize(1280, 820),
+            MinSize: new MistyBerryWindowSize(720, 480),
             Capabilities: capabilities.ToArray(),
-            Backend: new HarborAppBackendSpec("db-stub.py", IdleTimeoutSeconds: 120, Headless: true),
+            Backend: new MistyBerryAppBackendSpec("db-stub.py", IdleTimeoutSeconds: 120, Headless: true),
             Headless: true);
-        var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await coreDb.ExecuteWriteAsync("""

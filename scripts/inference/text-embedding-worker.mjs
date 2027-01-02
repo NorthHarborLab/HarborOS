@@ -9,13 +9,13 @@ import { fileURLToPath } from "node:url";
 import ort from "./ort/dist/index.js";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-const weightsPath = process.env.HARBOR_EMBEDDING_WEIGHTS
-  ? resolve(process.env.HARBOR_EMBEDDING_WEIGHTS)
+const weightsPath = process.env.MISTYBERRY_EMBEDDING_WEIGHTS
+  ? resolve(process.env.MISTYBERRY_EMBEDDING_WEIGHTS)
   : join(scriptDir, "model.onnx");
-const vocabPath = process.env.HARBOR_EMBEDDING_VOCAB
-  ? resolve(process.env.HARBOR_EMBEDDING_VOCAB)
+const vocabPath = process.env.MISTYBERRY_EMBEDDING_VOCAB
+  ? resolve(process.env.MISTYBERRY_EMBEDDING_VOCAB)
   : join(scriptDir, "vocab.txt");
-const maxLength = Math.min(512, Math.max(16, Number(process.env.HARBOR_EMBEDDING_MAX_LENGTH ?? 512)));
+const maxLength = Math.min(512, Math.max(16, Number(process.env.MISTYBERRY_EMBEDDING_MAX_LENGTH ?? 512)));
 
 const words = readFileSync(vocabPath, "utf8").trimEnd().split(/\r?\n/);
 const clsId = words.indexOf("[CLS]");

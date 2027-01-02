@@ -1,13 +1,13 @@
 # MistyBerry Gateway
 
-[`@mistyberry/host-gateway@1.1.3`](package.json) 是 MistyBerry 宿主机分类下的独立桌面应用。菜单入口为 `host.gateway`，通过 [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) 的 `hostGateway` 能力访问当前宿主机。运行界面需要桌面 Shell 的启动参数和消息桥接。
+[`@mistyberry/host-gateway@1.1.3`](package.json) 是 MistyBerry 宿主机分类下的独立桌面应用。菜单入口为 `host.gateway`，通过 [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz) 的 `hostGateway` 能力访问当前宿主机。运行界面需要桌面 Shell 的启动参数和消息桥接。
 
 ## 操作
 
 - **三引擎反向代理**　统一管理内置 `.NET 11 Kestrel`（`builtin`）、`caddy` 与 `nginx` 三种引擎。`builtin` 引擎免 Sudo 提权即可在进程内原子热更新监听端口与内存 SNI TLS 证书；`caddy` 与 `nginx` 仍通过受控宿主文件桥接校验并重载，失败时自动回滚。
 - **高级路由与安全策略**　站点弹窗按标签组织基础入口、域名别名（支持泛域名 `*.example.com`）、多上游负载均衡（`round_robin`、`least_conn`、`ip_hash`）、路径分流子路由（含 `stripPrefix`）、WebSocket 升级、SSE/AI 无缓冲流式转发、HTTP/3 QUIC、响应压缩、连接/读写超时、IP/CIDR 黑白名单、CORS 策略、HSTS 以及自定义请求/响应头。上游地址仅允许无凭据的 HTTP 或 HTTPS 源站，系统拦截宿主保留端口（`8080`、`8081`、`8082`）与同端口 HTTP/TLS 混用。
 - **SSL 证书库与 ACME 自动申请**　支持三种来源：原生 RFC 8555 ACME v2 自动签发（`http-01` 验证以及支持泛域名的 `dns-01` 验证，DNS 服务商支持 `cloudflare`、`aliyun` 与 `dnspod` 并从 `Secrets` 密钥库按引用实时解析凭据）、自签名开发证书与 PEM 证书导入。私钥始终受宿主 Data Protection 保护，界面不回显私钥；删除前需先解除站点引用。
-- **到期自动续期与任务管理联动**　开启自动续期后的 ACME 证书由系统任务管理中心（`MistyBerry.Tasks`）托管任务 `harbor-host.gateway-certificates-renew` 统一调度、记录历史并重试。巡检开关、周期、时区与默认提前续期天数通过窗口标题栏设置入口打开本应用“续期策略”弹窗自行配置（`GET/PUT /api/host/gateway/renewal-schedule`），在 `task-management` 中仅只读展示。
+- **到期自动续期与任务管理联动**　开启自动续期后的 ACME 证书由系统任务管理中心（`MistyBerry.Tasks`）托管任务 `mistyberry-host.gateway-certificates-renew` 统一调度、记录历史并重试。巡检开关、周期、时区与默认提前续期天数通过窗口标题栏设置入口打开本应用“续期策略”弹窗自行配置（`GET/PUT /api/host/gateway/renewal-schedule`），在 `task-management` 中仅只读展示。
 - **配置预览与端口联动**　预览页按所选引擎（`builtin`、`caddy` 或 `nginx`）实时渲染当前可见的全部启用站点配置。启动及窗口再次打开时接收 `open-proxy-port` 意图，预填建议域名和 `http://127.0.0.1:<port>`，不会自动保存。
 
 ## 权限和数据流

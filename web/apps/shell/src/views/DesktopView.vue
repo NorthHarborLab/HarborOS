@@ -92,13 +92,13 @@ const {
   storageStatus,
   storageRows,
 } = desktop;
-const mindApp = computed(() => availableApps.value.find((app) => app.id === "harbor-mind"));
+const mindApp = computed(() => availableApps.value.find((app) => app.id === "mistyberry-mind"));
 // Use the existing authorized, origin-checked window. No new session or public upload route.
 const shareApp = computed(() =>
   availableApps.value.find(
     (app) =>
-      app.id === "harbor-browser" &&
-      app.hpkgBackend &&
+      app.id === "mistyberry-browser" &&
+      app.mbpkgBackend &&
       app.intents?.some((item) => item.id === "mobile-share"),
   ),
 );
@@ -125,7 +125,7 @@ async function openMobileShare() {
 const mindEnabled = computed(() => status.value === "ready" && Boolean(mindApp.value));
 const mindHudVisible = computed(
   () =>
-    mindEnabled.value && !windows.some((item) => item.app.id === "harbor-mind" && !item.minimized),
+    mindEnabled.value && !windows.some((item) => item.app.id === "mistyberry-mind" && !item.minimized),
 );
 const mindCompanion = useMindCompanion({
   enabled: mindEnabled,
@@ -161,7 +161,7 @@ async function runMindCard(card: MindCompanionScreenCardDto) {
         appId: card.targetAppId,
         intent: card.targetIntent,
         payload:
-          card.targetAppId === "harbor-board"
+          card.targetAppId === "mistyberry-board"
             ? { workspaceId: card.targetReference }
             : { reference: card.targetReference },
       });
@@ -186,7 +186,7 @@ function clearLegacyScreenLockFlags(): void {
     const keys: string[] = [];
     for (let i = 0; i < sessionStorage.length; i += 1) {
       const key = sessionStorage.key(i);
-      if (key?.startsWith("harbor:screen-lock:active:v2:")) keys.push(key);
+      if (key?.startsWith("mistyberry:screen-lock:active:v2:")) keys.push(key);
     }
     for (const key of keys) sessionStorage.removeItem(key);
   } catch {
@@ -1241,7 +1241,7 @@ const commandEntries = computed<CommandEntry[]>(() => {
       </div>
       <template v-else>
         <img
-          class="small-screen-mark"
+          class="small-screen-mark mistyberry-mark"
           src="/login-assets/mistyberry-mark.png"
           alt="MistyBerry Desktop Logo"
         />

@@ -29,12 +29,12 @@ public sealed class HostBackupDataFixTests : IDisposable
     private readonly string _workspace;
 
     /// <summary>
-    /// 原先设置的 HARBOR_DATA_DIR 环境变量值
+    /// 原先设置的 MISTYBERRY_DATA_DIR 环境变量值
     /// </summary>
     private readonly string? _prevDataDir;
 
     /// <summary>
-    /// 原先设置的 HARBOR_WORKSPACE_DIR 环境变量值
+    /// 原先设置的 MISTYBERRY_WORKSPACE_DIR 环境变量值
     /// </summary>
     private readonly string? _prevWorkspaceDir;
 
@@ -53,21 +53,21 @@ public sealed class HostBackupDataFixTests : IDisposable
     /// </summary>
     public HostBackupDataFixTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "harbor-backup-tests-" + Guid.NewGuid().ToString("N"));
+        _root = Path.Combine(Path.GetTempPath(), "mistyberry-backup-tests-" + Guid.NewGuid().ToString("N"));
         _appDir = Path.Combine(_root, "app-data", "host-backup");
         _workspace = Path.Combine(_root, "workspace");
         Directory.CreateDirectory(Path.Combine(_appDir, "archives"));
         Directory.CreateDirectory(Path.Combine(_root, "system"));
         Directory.CreateDirectory(_workspace);
 
-        _previousTargets = Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS");
-        _previousUrl = Environment.GetEnvironmentVariable("HARBOR_BACKUP_PG_URL");
-        Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS", null);
-        Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_URL", null);
-        _prevDataDir = Environment.GetEnvironmentVariable("HARBOR_DATA_DIR");
-        _prevWorkspaceDir = Environment.GetEnvironmentVariable("HARBOR_WORKSPACE_DIR");
-        Environment.SetEnvironmentVariable("HARBOR_DATA_DIR", _root);
-        Environment.SetEnvironmentVariable("HARBOR_WORKSPACE_DIR", _workspace);
+        _previousTargets = Environment.GetEnvironmentVariable("MISTYBERRY_BACKUP_PG_TARGETS");
+        _previousUrl = Environment.GetEnvironmentVariable("MISTYBERRY_BACKUP_PG_URL");
+        Environment.SetEnvironmentVariable("MISTYBERRY_BACKUP_PG_TARGETS", null);
+        Environment.SetEnvironmentVariable("MISTYBERRY_BACKUP_PG_URL", null);
+        _prevDataDir = Environment.GetEnvironmentVariable("MISTYBERRY_DATA_DIR");
+        _prevWorkspaceDir = Environment.GetEnvironmentVariable("MISTYBERRY_WORKSPACE_DIR");
+        Environment.SetEnvironmentVariable("MISTYBERRY_DATA_DIR", _root);
+        Environment.SetEnvironmentVariable("MISTYBERRY_WORKSPACE_DIR", _workspace);
     }
 
     /// <summary>
@@ -75,10 +75,10 @@ public sealed class HostBackupDataFixTests : IDisposable
     /// </summary>
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS", _previousTargets);
-        Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_URL", _previousUrl);
-        Environment.SetEnvironmentVariable("HARBOR_DATA_DIR", _prevDataDir);
-        Environment.SetEnvironmentVariable("HARBOR_WORKSPACE_DIR", _prevWorkspaceDir);
+        Environment.SetEnvironmentVariable("MISTYBERRY_BACKUP_PG_TARGETS", _previousTargets);
+        Environment.SetEnvironmentVariable("MISTYBERRY_BACKUP_PG_URL", _previousUrl);
+        Environment.SetEnvironmentVariable("MISTYBERRY_DATA_DIR", _prevDataDir);
+        Environment.SetEnvironmentVariable("MISTYBERRY_WORKSPACE_DIR", _prevWorkspaceDir);
         try
         {
             if (Directory.Exists(_root))
@@ -110,7 +110,7 @@ public sealed class HostBackupDataFixTests : IDisposable
 
         var store = new BackupStore(_appDir);
         var sources = new Sources(_appDir);
-        var sdk = new HarborKernelSdkClient("/nonexistent/harbor-sdk.sock", "test-token");
+        var sdk = new MistyBerryKernelSdkClient("/nonexistent/mistyberry-sdk.sock", "test-token");
         var archives = new Archives(_appDir, sources, store, sdk);
         return (archives, store);
     }
@@ -123,7 +123,7 @@ public sealed class HostBackupDataFixTests : IDisposable
     public async Task UnsupportedDatabaseAbortsFullBackup()
     {
         var (archives, _) = CreateService();
-        Environment.SetEnvironmentVariable("HARBOR_BACKUP_PG_TARGETS", $"host={_root} dbname=unavailable");
+        Environment.SetEnvironmentVariable("MISTYBERRY_BACKUP_PG_TARGETS", $"host={_root} dbname=unavailable");
         var input = new BackupInput(IncludeDatabases: true, IncludeWorkspace: true);
         var failure = await Assert.ThrowsAsync<Microsoft.AspNetCore.Http.BadHttpRequestException>(
             () => archives.CreateAsync(input, "admin", CancellationToken.None));
@@ -212,7 +212,7 @@ public sealed class HostBackupDataFixTests : IDisposable
             using var data = zip.CreateEntry("databases/" + entry).Open();
             data.Write("fixture"u8);
         }
-        var item = new BackupItem(id, "legacy", $"harbor-backup-{id}.hbk", 0, "", [entry], [], 2,
+        var item = new BackupItem(id, "legacy", $"mistyberry-backup-{id}.hbk", 0, "", [entry], [], 2,
             true, now, "admin", "host-key", "local", [], null, "manual");
         var (size, sha) = new Envelope(_appDir).SealFile(zipPath, archives.ArchivePath(item), id, null);
         store.Insert(item with { SizeBytes = size, Sha256 = sha }, true);
@@ -248,7 +248,7 @@ public sealed class HostBackupDataFixTests : IDisposable
     }
 
     /// <summary>
-    /// 验证基于 IHarborKernelSdkClient 内存桩的密钥发现, 口令方案备份及无身份请求 403 错误映射
+    /// 验证基于 IMistyBerryKernelSdkClient 内存桩的密钥发现, 口令方案备份及无身份请求 403 错误映射
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]
@@ -262,10 +262,10 @@ public sealed class HostBackupDataFixTests : IDisposable
             cmd.ExecuteNonQuery();
         }
 
-        var fakeSdk = new FakeHarborKernelSdkClient();
+        var fakeSdk = new FakeMistyBerryKernelSdkClient();
         await fakeSdk.PutSecretAsync(
             "secrets/backup/nightly",
-            new HarborSdkSecretPutRequest("Nightly Password", "strong-plan-secret-123"));
+            new MistyBerrySdkSecretPutRequest("Nightly Password", "strong-plan-secret-123"));
 
         var targets = await Program.TargetsAsync(fakeSdk, CancellationToken.None);
         Assert.Contains(targets.SecretOptions, s => s.Reference == "secrets/backup/nightly");
@@ -293,7 +293,7 @@ public sealed class HostBackupDataFixTests : IDisposable
 
         var unauthCtx = new DefaultHttpContext();
         unauthCtx.Response.Body = new MemoryStream();
-        var ex = Assert.Throws<UnauthorizedAccessException>(() => unauthCtx.GetHarborCaller());
+        var ex = Assert.Throws<UnauthorizedAccessException>(() => unauthCtx.GetMistyBerryCaller());
         await Program.ErrorAsync(unauthCtx, ex);
         Assert.Equal(403, unauthCtx.Response.StatusCode);
     }

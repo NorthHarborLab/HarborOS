@@ -28,7 +28,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
     /// <summary>
     /// 当前测试实例独占的临时工作目录根路径
     /// </summary>
-    private readonly string _tempRoot = Directory.CreateTempSubdirectory("harbor-host-net-wg-").FullName;
+    private readonly string _tempRoot = Directory.CreateTempSubdirectory("mb-net-").FullName;
 
     /// <summary>
     /// 清理当前测试实例在磁盘上创建的临时目录树
@@ -63,7 +63,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
 
         Assert.Equal("网卡管理", zh.Name);
         Assert.Equal("MistyBerry NIC", en.Name);
-        Assert.Equal("harbor:host-network", zh.Icon);
+        Assert.Equal("mistyberry:host-network", zh.Icon);
         Assert.Equal("host", zh.Category);
         Assert.Equal(1280, zh.DefaultSize.Width);
         Assert.Equal(800, zh.DefaultSize.Height);
@@ -156,7 +156,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         // 2. systemd-networkd 后端验证
         {
             var ndEnv = InMemoryHostNetworkEnvironment.CreateWithBackend("systemd-networkd");
-            const string unitPath = "/etc/systemd/network/90-harbor-eth1.network";
+            const string unitPath = "/etc/systemd/network/90-mistyberry-eth1.network";
             await using var coordinator = new HostNetworkRollbackCoordinator(
                 ndEnv,
                 overrideRollbackDelay: TimeSpan.FromSeconds(10));
@@ -194,7 +194,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         // 3. Netplan 后端验证 (严格 0600 权限 + generate/apply + 回滚删除)
         {
             var npEnv = InMemoryHostNetworkEnvironment.CreateWithBackend("netplan");
-            const string yamlPath = "/etc/netplan/90-harbor-eth1.yaml";
+            const string yamlPath = "/etc/netplan/90-mistyberry-eth1.yaml";
             await using var coordinator = new HostNetworkRollbackCoordinator(
                 npEnv,
                 overrideRollbackDelay: TimeSpan.FromSeconds(10));
@@ -231,7 +231,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         {
             var ifEnv = InMemoryHostNetworkEnvironment.CreateWithBackend("ifupdown");
             const string mainInterfaces = "/etc/network/interfaces";
-            const string dropInPath = "/etc/network/interfaces.d/harbor-eth1.cfg";
+            const string dropInPath = "/etc/network/interfaces.d/mistyberry-eth1.cfg";
             var originalMain = ifEnv.ReadAllText(mainInterfaces);
 
             await using var coordinator = new HostNetworkRollbackCoordinator(
@@ -277,7 +277,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
     public async Task CoordinatorBlocksSoleManagementShutdownAndAutoRollbacksWhenUnconfirmed()
     {
         var env = InMemoryHostNetworkEnvironment.CreateWithBackend("netplan");
-        const string yamlPath = "/etc/netplan/90-harbor-eth1.yaml";
+        const string yamlPath = "/etc/netplan/90-mistyberry-eth1.yaml";
 
         await using var coordinator = new HostNetworkRollbackCoordinator(
             env,
@@ -421,7 +421,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         Assert.Contains($"PresharedKey = {peerKeys.PresharedKey}", syncconf.StdinText, StringComparison.Ordinal);
         Assert.Contains("FwMark = 0xca6c", syncconf.StdinText, StringComparison.Ordinal);
 
-        // 策略路由表 51820, 管理网卡原路回包保护与独立 HARBOR-WG-* 自定义链验证
+        // 策略路由表 51820, 管理网卡原路回包保护与独立 MISTYBERRY-WG-* 自定义链验证
         Assert.Contains(
             env.Commands,
             static c => c.Command == "ip" && c.Arguments.Contains("51820") && c.Arguments.Contains("0xca6c"));
@@ -476,7 +476,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
             bindKestrelPorts: false,
             configureBuilder: builder =>
             {
-                builder.Services.AddSingleton<IHarborHostBridge>(bridge);
+                builder.Services.AddSingleton<IMistyBerryHostBridge>(bridge);
             });
 
         var opts = app.Services.GetRequiredService<KernelOptions>();
@@ -554,7 +554,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
                 }
 
                 // 普通非管理员用户 (即使伪造 SudoActive=true) 调用写端点被 403 sudo_elevation_required 拒绝
-                var regularUser = new HarborCallerIdentity(102, "bob", 1001, IsAdmin: false, SudoActive: true, TraceId: "");
+                var regularUser = new MistyBerryCallerIdentity(102, "bob", 1001, IsAdmin: false, SudoActive: true, TraceId: "");
                 await supervisor.WithCallerAsync("third-party-net-tool", regularUser, async scoped =>
                 {
                     using var resp = await PostSdkJsonAsync(
@@ -579,7 +579,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
                 });
 
                 // 管理员但未激活 Sudo (SudoActive = false) 调用 keygen / nic/apply / wg/apply / wg/down 全部返回 403 sudo_elevation_required
-                var unElevatedAdmin = new HarborCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: false, TraceId: "");
+                var unElevatedAdmin = new MistyBerryCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: false, TraceId: "");
                 await supervisor.WithCallerAsync("third-party-net-tool", unElevatedAdmin, async scoped =>
                 {
                     foreach (var (endpoint, body) in new (string Endpoint, string Body)[]
@@ -599,14 +599,14 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
                 });
 
                 // 后台委托任务令牌 (RegisterDelegatedCaller 自动剥离 Sudo) 调用交互式写端点同样被 403 拒绝
-                var elevatedSource = new HarborCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: true, TraceId: "");
+                var elevatedSource = new MistyBerryCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: true, TraceId: "");
                 supervisor.RegisterDelegatedCaller("third-party-net-tool", "delegated-net-task-1", elevatedSource, TimeSpan.FromMinutes(5));
                 using (var delegatedReq = new HttpRequestMessage(HttpMethod.Post, "http://localhost/sdk/v1/host/net/nic/apply")
                 {
                     Content = new StringContent("""{"interfaceName":"eth1","isUp":true,"ipv4Mode":"dhcp"}""", Encoding.UTF8, "application/json"),
                 })
                 {
-                    delegatedReq.Headers.TryAddWithoutValidation(HarborAppHost.HeaderDelegatedTaskToken, "delegated-net-task-1");
+                    delegatedReq.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderDelegatedTaskToken, "delegated-net-task-1");
                     using var delegatedResp = await thirdPartyHttp.SendAsync(delegatedReq);
                     Assert.Equal(HttpStatusCode.Forbidden, delegatedResp.StatusCode);
                     Assert.Equal(
@@ -638,7 +638,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
                     Assert.Equal("netplan", snapObj["primaryPersistenceBackend"]!.GetValue<string>());
                 }
 
-                var sudoAdmin = new HarborCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: true, TraceId: "");
+                var sudoAdmin = new MistyBerryCallerIdentity(1, "admin", 1000, IsAdmin: true, SudoActive: true, TraceId: "");
                 string? generatedPrivKey = null;
                 string? generatedPubKey = null;
                 string? rollbackToken = null;
@@ -805,10 +805,10 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
             """
             #!/usr/bin/env python3
             import os, signal, socket
-            sock_path = os.environ["HARBOR_APP_SOCKET"]
-            token_file = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+            sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+            token_file = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
             with open(token_file, "w", encoding="utf-8") as f:
-                f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
             if os.path.exists(sock_path):
                 os.unlink(sock_path)
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -833,20 +833,20 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
             File.SetUnixFileMode(stubPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var manifest = new HarborPackageManifest(
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: appId,
             Name: appId,
             Description: "Host network test stub",
             Version: "1.0.0",
-            Icon: "harbor:host-network",
+            Icon: "mistyberry:host-network",
             WebEntry: "index.html",
-            DefaultSize: new HarborWindowSize(1280, 800),
-            MinSize: new HarborWindowSize(860, 540),
+            DefaultSize: new MistyBerryWindowSize(1280, 800),
+            MinSize: new MistyBerryWindowSize(860, 540),
             Capabilities: capabilities,
-            Backend: new HarborAppBackendSpec("net-stub.py", IdleTimeoutSeconds: 300, Headless: true),
+            Backend: new MistyBerryAppBackendSpec("net-stub.py", IdleTimeoutSeconds: 300, Headless: true),
             Headless: true);
-        var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await coreDb.ExecuteWriteAsync(
@@ -914,7 +914,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
     }
 
     /// <summary>
-    /// 向内核 SDK 套接字发送可选携带在途 X-Harbor-Trace-Id 头的 JSON POST 请求
+    /// 向内核 SDK 套接字发送可选携带在途 X-MistyBerry-Trace-Id 头的 JSON POST 请求
     /// </summary>
     /// <param name="client">SDK HTTP 客户端</param>
     /// <param name="path">以 /sdk/v1 开头的路径</param>
@@ -933,7 +933,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         };
         if (!string.IsNullOrWhiteSpace(traceId))
         {
-            req.Headers.TryAddWithoutValidation(HarborAppHost.HeaderTraceId, traceId);
+            req.Headers.TryAddWithoutValidation(MistyBerryAppHost.HeaderTraceId, traceId);
         }
 
         return client.SendAsync(req);
@@ -943,7 +943,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
     /// 将宿主机网络原语 RPC 请求经零反射 JSON 往返分发至内存 HostNetworkRollbackCoordinator 的测试桥接实现
     /// </summary>
     /// <param name="coordinator">被测网络与回滚协调器实例</param>
-    private sealed class InProcessNetworkHostBridge(HostNetworkRollbackCoordinator coordinator) : IHarborHostBridge
+    private sealed class InProcessNetworkHostBridge(HostNetworkRollbackCoordinator coordinator) : IMistyBerryHostBridge
     {
         /// <summary>
         /// 报告测试桥接始终在线可用

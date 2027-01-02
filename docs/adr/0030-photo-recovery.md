@@ -4,7 +4,7 @@
 
 ## 约束
 
-相册私库与文件服务、内核授权表分属不同事务。只有当对应服务可以再次证明当前版本和用户权限时才执行恢复。文件选择器凭据、原件、XMP 正文、链接秘密和特征向量均不写入[恢复记录](../../apps/harbor-photos/server/Migrations/0021_photo_recovery.sql)。
+相册私库与文件服务、内核授权表分属不同事务。只有当对应服务可以再次证明当前版本和用户权限时才执行恢复。文件选择器凭据、原件、XMP 正文、链接秘密和特征向量均不写入[恢复记录](../../apps/mistyberry-photos/server/Migrations/0021_photo_recovery.sql)。
 
 ## 决策
 
@@ -27,6 +27,6 @@
 
 ## 验证与限制
 
-- [合成 JPEG 回归](../../apps/harbor-photos/tests/WritebackTests.cs) 覆盖无 XMP 和已有 XMP、重启、回执中断、内容篡改、交叉账号、重复恢复以及原件字节完全一致。
-- [外链回归](../../apps/harbor-photos/tests/MobileBackupTests.cs) 验证授权仍生效、跨账号拒绝、断点核实和重复清理。[模型目录](../../apps/harbor-photos/tests/ModelCatalogTests.cs)和[索引](../../apps/harbor-photos/tests/SemanticGenerationTests.cs)覆盖损坏、分片、跨账号、旧代次和重复回退。
+- [合成 JPEG 回归](../../apps/mistyberry-photos/tests/WritebackTests.cs) 覆盖无 XMP 和已有 XMP、重启、回执中断、内容篡改、交叉账号、重复恢复以及原件字节完全一致。
+- [外链回归](../../apps/mistyberry-photos/tests/MobileBackupTests.cs) 验证授权仍生效、跨账号拒绝、断点核实和重复清理。[模型目录](../../apps/mistyberry-photos/tests/ModelCatalogTests.cs)和[索引](../../apps/mistyberry-photos/tests/SemanticGenerationTests.cs)覆盖损坏、分片、跨账号、旧代次和重复回退。
 - 这些隔离用例未模拟真实主机断电、文件系统损坏、已交付的第三方副本或生产授权变更。未批准新权重，不能据此断言跨模型版本质量等价。升级前仍需保留应用与私库的配套备份。

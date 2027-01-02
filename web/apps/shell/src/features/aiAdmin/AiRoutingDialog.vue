@@ -166,7 +166,7 @@ function defaults(): Policy {
 }
 const draft = ref(defaults());
 const apps = computed(() => [
-  ...new Set(["ai-playground", "harbor-mind", ...props.apps.map((a) => a.id), draft.value.appId]),
+  ...new Set(["ai-playground", "mistyberry-mind", ...props.apps.map((a) => a.id), draft.value.appId]),
 ]);
 const channels = computed(() =>
   snapshot.value.channels.filter(
@@ -372,7 +372,7 @@ onBeforeUnmount(() => controller.abort());
             :disabled="!!draft.revision"
             @change="
               draft.purpose =
-                draft.appId === 'harbor-mind'
+                draft.appId === 'mistyberry-mind'
                   ? 'card-order'
                   : draft.appId === 'ai-playground'
                     ? 'playground'

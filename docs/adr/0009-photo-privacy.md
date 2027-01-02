@@ -19,6 +19,6 @@
 
 ## 兼容与验收
 
-内核目录共享接口增加按版本撤销及单项可见性复核。必须与相册共同升级。回退前导出并验证私密条目，保留升级前私库快照，禁止旧进程直接打开新库。参见[隔离验收](../testing.md#相册-060-隐私保护中心)和[用户操作](../harbor-photos.md#隐私保护中心)。
+内核目录共享接口增加按版本撤销及单项可见性复核。必须与相册共同升级。回退前导出并验证私密条目，保留升级前私库快照，禁止旧进程直接打开新库。参见[隔离验收](../testing.md#相册-060-隐私保护中心)和[用户操作](../mistyberry-photos.md#隐私保护中心)。
 
 算法参数和封装设计参考 [OWASP 口令存储](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)及[加密存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)。独立安全审计仍待完成。

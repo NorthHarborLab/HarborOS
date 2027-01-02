@@ -22,7 +22,7 @@ internal static class ArkReader
     /// <returns>不含任何分片的资料和清单, 调用方使用后释放</returns>
     internal static async Task<ArkPayload> BuildAsync(ArkSelection data)
     {
-        var title = FormattableString.Invariant($"Harbor {data.Mode} · {data.Year}");
+        var title = FormattableString.Invariant($"MistyBerry {data.Mode} · {data.Year}");
         var lines = new List<string> { title, data.Closing };
         lines.AddRange(data.Entries.Select(item =>
             FormattableString.Invariant($"{DateTimeOffset.FromUnixTimeSeconds(item.UpdatedAt):u} · {item.Id} v{item.Version}\n{item.Text}")));
@@ -55,7 +55,7 @@ internal static class ArkReader
                 """)
         };
         var hashes = files.ToDictionary(file => file.Key, file => Digest(file.Value), StringComparer.Ordinal);
-        return new ArkPayload(new ArkManifest("harbor-ark-files-v1", data.Year, data.Mode, data.Entries.Length, hashes), files);
+        return new ArkPayload(new ArkManifest("mistyberry-ark-files-v1", data.Year, data.Mode, data.Entries.Length, hashes), files);
     }
 
     /// <summary>
@@ -65,7 +65,7 @@ internal static class ArkReader
     /// <returns>仅有授权条目表的数据库字节</returns>
     private static async Task<byte[]> SnapshotAsync(ArkSelection data)
     {
-        var temporary = Directory.CreateTempSubdirectory("harbor-ark-");
+        var temporary = Directory.CreateTempSubdirectory("mistyberry-ark-");
         try
         {
             await using var db = new SqliteDatabase(Path.Combine(temporary.FullName, "staging.db"));
@@ -104,7 +104,7 @@ internal static class ArkReader
     internal static ArkSelection Verify(ArkPayload payload)
     {
         var manifest = payload.Manifest;
-        if (manifest.Format != "harbor-ark-files-v1" || payload.Files.Count != Allowed.Length ||
+        if (manifest.Format != "mistyberry-ark-files-v1" || payload.Files.Count != Allowed.Length ||
             manifest.Sha256.Count != Allowed.Length)
         {
             throw new InvalidDataException();

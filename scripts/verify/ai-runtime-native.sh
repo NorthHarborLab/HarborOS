@@ -3,18 +3,18 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 kernel=kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish
-packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
-stage="${HARBOR_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/mistyberry-packager
+stage="${MISTYBERRY_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
 mode="${1:-seed}"
 [[ "$mode" = seed || "$mode" = manual ]]
 cmp "$stage/manifest.json" apps/system/ai-runtime/manifest.json
-test -x "$stage/server/linux-x64/harbor-ai-runtime"
+test -x "$stage/server/linux-x64/mistyberry-ai-runtime"
 upgrade=()
-if [[ -n "${HARBOR_AI_RUNTIME_BASELINE_STAGE:-}" ]]; then
-  test "$(jq -r .id "$HARBOR_AI_RUNTIME_BASELINE_STAGE/manifest.json")" = ai-runtime
-  test -x "$HARBOR_AI_RUNTIME_BASELINE_STAGE/server/linux-x64/harbor-ai-runtime"
+if [[ -n "${MISTYBERRY_AI_RUNTIME_BASELINE_STAGE:-}" ]]; then
+  test "$(jq -r .id "$MISTYBERRY_AI_RUNTIME_BASELINE_STAGE/manifest.json")" = ai-runtime
+  test -x "$MISTYBERRY_AI_RUNTIME_BASELINE_STAGE/server/linux-x64/mistyberry-ai-runtime"
   upgrade=(--ro-bind "$stage" /upgrade)
-  stage="$HARBOR_AI_RUNTIME_BASELINE_STAGE"
+  stage="$MISTYBERRY_AI_RUNTIME_BASELINE_STAGE"
 fi
 bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
@@ -22,7 +22,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --ro-bind /etc/os-release /etc/os-release --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
   --ro-bind /var/lib/dpkg/status /var/lib/dpkg/status \
   --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --dir /home/test --tmpfs /run \
-  --ro-bind "$kernel/harbor-kernel" /kernel/harbor-kernel --ro-bind "$kernel/libe_sqlite3.so" /kernel/libe_sqlite3.so \
+  --ro-bind "$kernel/mistyberry-kernel" /kernel/mistyberry-kernel --ro-bind "$kernel/libe_sqlite3.so" /kernel/libe_sqlite3.so \
   --ro-bind "$packager" /packager --ro-bind "$stage" /factory "${upgrade[@]}" \
   --setenv PATH /usr/bin:/usr/sbin --setenv HOME /home/test --setenv MODE "$mode" --chdir /tmp bash -seu <<'SANDBOX'
 set -o pipefail
@@ -44,7 +44,7 @@ base=$(jq -r .version /factory/manifest.json)
 if [[ -d /upgrade ]]; then
   next=$(jq -r .version /upgrade/manifest.json)
   dpkg --compare-versions "$base" lt "$next"
-  if cmp -s /factory/server/linux-x64/harbor-ai-runtime /upgrade/server/linux-x64/harbor-ai-runtime; then
+  if cmp -s /factory/server/linux-x64/mistyberry-ai-runtime /upgrade/server/linux-x64/mistyberry-ai-runtime; then
     echo '跨版本验证需要不同的原生程序' >&2
     exit 1
   fi
@@ -84,11 +84,11 @@ class LocalModel(BaseHTTPRequestHandler):
 HTTPServer(('127.0.0.1',18089),LocalModel).serve_forever()
 PY
 model=$!
-export Harbor__DataDirectory=/tmp/native Harbor__SystemPackagesDirectory=/tmp/packages
-export Harbor__WebRootDirectory=/tmp/web Harbor__BindAddress=127.0.0.1
-export Harbor__ShellPort=18081 Harbor__PackagePort=18082 Harbor__DevPreviewPort=18083
-export Harbor__AutoSyncLinuxUsersOnStartup=false
-/kernel/harbor-kernel >kernel.log 2>&1 &
+export MistyBerry__DataDirectory=/tmp/native MistyBerry__SystemPackagesDirectory=/tmp/packages
+export MistyBerry__WebRootDirectory=/tmp/web MistyBerry__BindAddress=127.0.0.1
+export MistyBerry__ShellPort=18081 MistyBerry__PackagePort=18082 MistyBerry__DevPreviewPort=18083
+export MistyBerry__AutoSyncLinuxUsersOnStartup=false
+/kernel/mistyberry-kernel >kernel.log 2>&1 &
 pid=$!
 origin=http://127.0.0.1:18081
 for attempt in {1..120}; do
@@ -100,13 +100,13 @@ request() {
   local route=$1
   shift
   curl --fail-with-body --max-time 30 -sS -c session -b session -H "Origin: $origin" \
-    -H "X-Harbor-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@"
+    -H "X-MistyBerry-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@"
 }
 check() {
   request system/ai/chat -d '{"modelLogicalName":"runtime","messages":[{"role":"user","content":"hello"}]}' > reply
   jq -e '.reply=="ok" and .promptTokens==2 and .completionTokens==1' reply >/dev/null
   local runtime
-  runtime=$(pgrep -f "^/tmp/native/private-apps/ai-runtime/$1/linux-x64/harbor-ai-runtime$")
+  runtime=$(pgrep -f "^/tmp/native/private-apps/ai-runtime/$1/linux-x64/mistyberry-ai-runtime$")
   test "$(ps -o ppid= -p "$runtime" | tr -d ' ')" = "$pid"
   echo "kernel=$pid runtime=$runtime version=$1"
   test "$runtime" != "${last:-}"

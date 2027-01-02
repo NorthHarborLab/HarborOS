@@ -37,8 +37,8 @@ internal sealed partial class CoreApi
     /// <summary>
     /// 宿主机特权守护桥接客户端
     /// </summary>
-    private MistyBerry.HostBridge.IHarborHostBridge HostBridge =>
-        context.RequestServices.GetRequiredService<MistyBerry.HostBridge.IHarborHostBridge>();
+    private MistyBerry.HostBridge.IMistyBerryHostBridge HostBridge =>
+        context.RequestServices.GetRequiredService<MistyBerry.HostBridge.IMistyBerryHostBridge>();
 
     /// <summary>
     /// 单次加密票据签发与消费库
@@ -82,17 +82,17 @@ internal sealed partial class CoreApi
         {
             "ai-playground" => grants.Contains("ai-settings"),
             "ai-settings" => grants.Contains("ai-invocations"),
-            "harbor-file" => grants.Contains("local-files") || grants.Contains("object-storage"),
-            "harbor-terminal" => grants.Contains("host-terminal"),
-            "harbor-resources" => grants.Contains("host-monitor"),
-            "harbor-disks" => grants.Contains("host-disks"),
-            "harbor-services" => grants.Contains("host-services"),
-            "harbor-apt" => grants.Contains("host-packages"),
+            "mistyberry-file" => grants.Contains("local-files") || grants.Contains("object-storage"),
+            "mistyberry-terminal" => grants.Contains("host-terminal"),
+            "mistyberry-resources" => grants.Contains("host-monitor"),
+            "mistyberry-disks" => grants.Contains("host-disks"),
+            "mistyberry-services" => grants.Contains("host-services"),
+            "mistyberry-apt" => grants.Contains("host-packages"),
             "system-logs" => grants.Contains("host-logs"),
-            "harbor-fw" => grants.Contains("host-firewall"),
-            "harbor-net" => grants.Contains("host-ports"),
-            "harbor-gateway" => grants.Contains("host-gateway"),
-            "harbor-backup" => grants.Contains("host-backup"),
+            "mistyberry-fw" => grants.Contains("host-firewall"),
+            "mistyberry-net" => grants.Contains("host-ports"),
+            "mistyberry-gateway" => grants.Contains("host-gateway"),
+            "mistyberry-backup" => grants.Contains("host-backup"),
             "task-scheduler" => grants.Contains("task-management"),
             "secret-vault" => grants.Contains("secret-management"),
             "user-admin" => grants.Contains("user-management"),

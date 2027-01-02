@@ -153,7 +153,7 @@ public sealed partial class KernelSdkSocketHost
         /// <param name="ctx">当前 SDK 请求上下文</param>
         /// <param name="identity">经实例令牌认证的应用身份</param>
         /// <returns>桥接目录路径映射 JSON 响应</returns>
-        private async Task<IResult> PrepareIsolatedUnitBridgeSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+        private async Task<IResult> PrepareIsolatedUnitBridgeSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
         {
             var ct = ctx.RequestAborted;
             var input = await Input(ctx, SdkIsolatedUnitsJsonContext.Default.SdkIsolatedUnitPrepareBridgeRequest).ConfigureAwait(false);
@@ -195,7 +195,7 @@ public sealed partial class KernelSdkSocketHost
         /// <param name="ctx">当前 SDK 请求上下文</param>
         /// <param name="identity">经实例令牌认证的应用身份</param>
         /// <returns>已启动的 systemd 瞬态单元运行元数据 JSON 响应</returns>
-        private async Task<IResult> StartIsolatedUnitSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+        private async Task<IResult> StartIsolatedUnitSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
         {
             var ct = ctx.RequestAborted;
             var input = await Input(ctx, SdkIsolatedUnitsJsonContext.Default.SdkIsolatedUnitStartRequest).ConfigureAwait(false);
@@ -316,7 +316,7 @@ public sealed partial class KernelSdkSocketHost
         /// <param name="ctx">当前 SDK 请求上下文</param>
         /// <param name="identity">经实例令牌认证的应用身份</param>
         /// <returns>停止后的状态 JSON 响应</returns>
-        private async Task<IResult> StopIsolatedUnitSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+        private async Task<IResult> StopIsolatedUnitSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
         {
             var ct = ctx.RequestAborted;
             var unitId = ctx.Request.RouteValues["unitId"] as string ?? string.Empty;
@@ -373,7 +373,7 @@ public sealed partial class KernelSdkSocketHost
         /// <param name="ctx">当前 SDK 请求上下文</param>
         /// <param name="identity">经实例令牌认证的应用身份</param>
         /// <returns>停止并销毁后的状态 JSON 响应</returns>
-        private async Task<IResult> DeleteIsolatedUnitSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+        private async Task<IResult> DeleteIsolatedUnitSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
         {
             var ct = ctx.RequestAborted;
             var unitId = ctx.Request.RouteValues["unitId"] as string ?? string.Empty;
@@ -411,7 +411,7 @@ public sealed partial class KernelSdkSocketHost
         /// <param name="ctx">当前 SDK 请求上下文</param>
         /// <param name="identity">经实例令牌认证的应用身份</param>
         /// <returns>包含存活布尔值与状态字符串的 JSON 响应</returns>
-        private async Task<IResult> GetIsolatedUnitStatusSdkAsync(HttpContext ctx, HarborSdkContextResponse identity)
+        private async Task<IResult> GetIsolatedUnitStatusSdkAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
         {
             var ct = ctx.RequestAborted;
             var unitId = ctx.Request.RouteValues["unitId"] as string ?? string.Empty;
@@ -585,7 +585,7 @@ public sealed partial class KernelSdkSocketHost
         /// 解析用于调用宿主机瞬态隔离服务单元原语的桥接客户端实例
         /// </summary>
         /// <returns>注入的桥接实例或连接到配置套接字的默认客户端</returns>
-        private IHarborHostBridge ResolveIsolatedUnitHostBridge()
+        private IMistyBerryHostBridge ResolveIsolatedUnitHostBridge()
         {
             if (agent is not null and not UnixSocketHostClient)
             {

@@ -1,6 +1,6 @@
 {
   "name": "@mistyberry/host-network",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-2.0.0.tgz",
+    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-3.0.0.tgz",
     "lucide-vue-next": "^0.577.0",
     "vue": "^3.5.34"
   },

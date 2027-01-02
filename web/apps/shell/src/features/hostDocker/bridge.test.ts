@@ -39,7 +39,7 @@ describe("hostDocker shell bridge", () => {
     let allowManage = false;
     const bridge = createHostDockerBridge({
       signal,
-      origin: () => "https://harbor.internal:8443",
+      origin: () => "https://mistyberry.internal:8443",
       active: () => true,
       can: (p) => p === read || (allowManage && p === manage),
     });
@@ -79,7 +79,7 @@ describe("hostDocker shell bridge", () => {
             items: [
               {
                 id: "98f123456789abcdef",
-                name: "harbor-redis",
+                name: "mistyberry-redis",
                 image: "redis:7-alpine",
                 state: "running",
                 status: "Up 3 hours",
@@ -169,7 +169,7 @@ describe("hostDocker shell bridge", () => {
 
     allowManage = true;
     const execTicket = await bridge.createExecTicket("98f123456789", { shell: "/bin/sh" });
-    expect(execTicket.wsUrl).toBe("wss://harbor.internal:8443/api/host/terminal/ws/v1_exec_1");
+    expect(execTicket.wsUrl).toBe("wss://mistyberry.internal:8443/api/host/terminal/ws/v1_exec_1");
 
     const actionResult = await bridge.containerAction("98f123456789", { action: "restart" });
     expect(actionResult.succeeded).toBe(true);

@@ -7,10 +7,10 @@ describe("DesktopAppIntent lossless codec", () => {
       { intent: "open-proxy-port", upstreamPort: 3000, suggestedDomain: "site.test" },
       { intent: "open-service-logs", unitName: "nginx", search: "error" },
       { intent: "open-service-logs" },
-      { intent: "open-workspace", rootPath: "/srv/harbor" },
+      { intent: "open-workspace", rootPath: "/srv/mistyberry" },
       {
         intent: "open-workspace",
-        rootPath: "/srv/harbor",
+        rootPath: "/srv/mistyberry",
         filePath: "src/Program.cs",
         line: 42,
         column: 8,

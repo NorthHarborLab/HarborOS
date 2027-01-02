@@ -82,8 +82,8 @@ public sealed class McpBoardTests : IDisposable
         {
             var tool = McpToolCatalog.Find(readName);
             Assert.NotNull(tool);
-            Assert.Equal("harbor-board", tool!.Provider);
-            Assert.Equal("service.harbor-board.board-mcp", tool.Capability);
+            Assert.Equal("mistyberry-board", tool!.Provider);
+            Assert.Equal("service.mistyberry-board.board-mcp", tool.Capability);
             Assert.False(tool.Reusable);
             Assert.True(tool.AllowBackgroundRead);
         }
@@ -92,8 +92,8 @@ public sealed class McpBoardTests : IDisposable
         {
             var tool = McpToolCatalog.Find(writeName);
             Assert.NotNull(tool);
-            Assert.Equal("harbor-board", tool!.Provider);
-            Assert.Equal("service.harbor-board.board-mcp", tool.Capability);
+            Assert.Equal("mistyberry-board", tool!.Provider);
+            Assert.Equal("service.mistyberry-board.board-mcp", tool.Capability);
             Assert.False(tool.Reusable);
             Assert.False(tool.AllowBackgroundRead);
         }
@@ -184,11 +184,11 @@ public sealed class McpBoardTests : IDisposable
                     "mcp.tickets",
                     "mcp.invoke",
                     "delegation.background",
-                    "service.harbor-board.board-mcp",
+                    "service.mistyberry-board.board-mcp",
                 ]);
 
             await coreDb.ExecuteWriteAsync("""
-                INSERT INTO user_app_grants(account_id, app_id, granted_by, granted_at_ms) VALUES($acc, 'harbor-board', 1, $now);
+                INSERT INTO user_app_grants(account_id, app_id, granted_by, granted_at_ms) VALUES($acc, 'mistyberry-board', 1, $now);
                 INSERT INTO user_app_grants(account_id, app_id, granted_by, granted_at_ms) VALUES($acc, $caller, 1, $now);
                 INSERT INTO background_app_delegations(id, account_id, app_id, scope_csv, generation, paused, created_at_ms, updated_at_ms, expires_at_ms)
                 VALUES('dlg_board_1', $acc, $caller, 'board.read', 1, 0, $now, $now, $exp);
@@ -200,11 +200,11 @@ public sealed class McpBoardTests : IDisposable
                 p.AddWithValue("$exp", now + 3_600_000L);
             });
 
-            using var baseClient = new HarborKernelSdkClient(opts.KernelSdkSocketPath, callerToken);
+            using var baseClient = new MistyBerryKernelSdkClient(opts.KernelSdkSocketPath, callerToken);
 
             // 1. 后台只读委托: 放行 3 项只读工具, 严格拒绝 4 项写工具
             var lease = await baseClient.LeaseBackgroundDelegationAsync(
-                new HarborSdkBackgroundDelegationLeaseRequest(accountId, "bg-board-sync", "board.read", TtlSeconds: 120));
+                new MistyBerrySdkBackgroundDelegationLeaseRequest(accountId, "bg-board-sync", "board.read", TtlSeconds: 120));
             var bgClient = baseClient.WithDelegatedTask(lease.DelegatedTaskToken);
             var bgBatchId = $"task:{callerAppId}:bg-board-sync";
 
@@ -257,12 +257,12 @@ public sealed class McpBoardTests : IDisposable
                 ["operationId"] = "11111111111111111111111111111111",
                 ["name"] = "后台越权创建空间",
             };
-            var bgWriteEx = await Assert.ThrowsAsync<HarborSdkException>(() =>
+            var bgWriteEx = await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                 bgClient.IssueMcpTicketAsync(BuildSingleTicketRequest(bgBatchId, "board.workspaces.create", bgWriteAttempt)));
             Assert.Equal(403, bgWriteEx.StatusCode);
 
             // 2. 前台在途调用: 验证直接绕过拦截, 4 项幂等写工具路由, 参数校验, 错误映射与 256 KiB 限制
-            var fgIdentity = new HarborCallerIdentity(
+            var fgIdentity = new MistyBerryCallerIdentity(
                 AccountId: accountId,
                 Username: "bob",
                 LinuxUid: 1002,
@@ -274,20 +274,20 @@ public sealed class McpBoardTests : IDisposable
             {
                 var fgClient = baseClient.WithCallerTrace(scopedCaller.TraceId);
 
-                // 2a. 直接通过跨应用服务代理绕过 MCP 票据访问 harbor-board/board-mcp 必须返回 403 app_access_denied
+                // 2a. 直接通过跨应用服务代理绕过 MCP 票据访问 mistyberry-board/board-mcp 必须返回 403 app_access_denied
                 var beforeCount = ReadRecordedBoardRequests(boardLogPath).Count;
                 using (var rawHttp = CreateSdkUnixHttpClient(opts.KernelSdkSocketPath, callerToken))
                 {
-                    rawHttp.DefaultRequestHeaders.Add(HarborAppHost.HeaderTraceId, scopedCaller.TraceId);
+                    rawHttp.DefaultRequestHeaders.Add(MistyBerryAppHost.HeaderTraceId, scopedCaller.TraceId);
                     using var bypassPost = await rawHttp.PostAsync(
-                        "http://localhost/sdk/v1/services/harbor-board/board-mcp/workspaces/match",
+                        "http://localhost/sdk/v1/services/mistyberry-board/board-mcp/workspaces/match",
                         new StringContent("{}", Encoding.UTF8, "application/json"));
                     Assert.Equal(HttpStatusCode.Forbidden, bypassPost.StatusCode);
                     var bypassBody = await bypassPost.Content.ReadAsStringAsync();
                     Assert.Contains("app_access_denied", bypassBody, StringComparison.Ordinal);
 
                     using var bypassGet = await rawHttp.GetAsync(
-                        "http://localhost/sdk/v1/services/harbor-board/board-mcp/workspaces/ws_default");
+                        "http://localhost/sdk/v1/services/mistyberry-board/board-mcp/workspaces/ws_default");
                     Assert.Equal(HttpStatusCode.Forbidden, bypassGet.StatusCode);
                 }
 
@@ -309,9 +309,9 @@ public sealed class McpBoardTests : IDisposable
                     ["operationId"] = "33333333333333333333333333333333",
                     ["name"] = "MistyBerry 研发看板",
                     ["description"] = "第一行说明\n第二行目标",
-                    ["tagsCsv"] = "harbor,aot,mcp",
+                    ["tagsCsv"] = "mistyberry,aot,mcp",
                     ["linkedPath"] = "/home/bob/MistyBerry",
-                    ["linkedUrl"] = "https://harbor.example.test/board",
+                    ["linkedUrl"] = "https://mistyberry.example.test/board",
                 };
                 var createWsResult = await CallSingleToolAsync(fgClient, "fg-board-2", "board.workspaces.create", createWsArgs);
                 Assert.False(createWsResult.IsError, Assert.Single(createWsResult.Content).Text);
@@ -332,7 +332,7 @@ public sealed class McpBoardTests : IDisposable
                 var createTaskArgs = new JsonObject
                 {
                     ["operationId"] = "44444444444444444444444444444444",
-                    ["workspaceId"] = "ws_harbor_01",
+                    ["workspaceId"] = "ws_mistyberry_01",
                     ["title"] = "接入静态 MCP 白板工具",
                     ["description"] = "### 验收要点\n1. 零硬删除入口\n2. 交付复核",
                     ["sectionId"] = "sec_in_progress",
@@ -346,7 +346,7 @@ public sealed class McpBoardTests : IDisposable
                     ["estimatedMinutes"] = 90,
                     ["dependsOnTaskId"] = "task_seed_0",
                     ["linkedPath"] = "/home/bob/MistyBerry/kernel",
-                    ["linkedUrl"] = "https://harbor.example.test/tasks/1",
+                    ["linkedUrl"] = "https://mistyberry.example.test/tasks/1",
                 };
                 var createTaskResult = await CallSingleToolAsync(fgClient, "fg-board-3", "board.tasks.create", createTaskArgs);
                 Assert.False(createTaskResult.IsError, Assert.Single(createTaskResult.Content).Text);
@@ -356,7 +356,7 @@ public sealed class McpBoardTests : IDisposable
                 var badStatusArgs = new JsonObject
                 {
                     ["operationId"] = "55555555555555555555555555555555",
-                    ["workspaceId"] = "ws_harbor_01",
+                    ["workspaceId"] = "ws_mistyberry_01",
                     ["title"] = "非法状态测试",
                     ["status"] = "deleted",
                 };
@@ -409,7 +409,7 @@ public sealed class McpBoardTests : IDisposable
                 var selfLoopArgs = new JsonObject
                 {
                     ["operationId"] = "88888888888888888888888888888888",
-                    ["workspaceId"] = "ws_harbor_01",
+                    ["workspaceId"] = "ws_mistyberry_01",
                     ["fromTaskId"] = "task_a",
                     ["toTaskId"] = "task_a",
                     ["kind"] = "depends_on",
@@ -421,7 +421,7 @@ public sealed class McpBoardTests : IDisposable
                 var linkArgs = new JsonObject
                 {
                     ["operationId"] = "99999999999999999999999999999999",
-                    ["workspaceId"] = "ws_harbor_01",
+                    ["workspaceId"] = "ws_mistyberry_01",
                     ["fromTaskId"] = "task_a",
                     ["toTaskId"] = "task_b",
                     ["kind"] = "depends_on",
@@ -442,30 +442,30 @@ public sealed class McpBoardTests : IDisposable
                 Assert.Equal("invalid_response", Assert.Single(oversizeResult.Content).Text);
 
                 // 2g. 提供方处于 DevSession 时必须拒绝签发和执行
-                supervisor.DevSessions["harbor-board"] = new HarborDevSessionRequest(
-                    "harbor-board",
+                supervisor.DevSessions["mistyberry-board"] = new MistyBerryDevSessionRequest(
+                    "mistyberry-board",
                     5173,
                     string.Empty,
-                    new HarborPackageManifest(
+                    new MistyBerryPackageManifest(
                         1,
-                        "harbor-board",
+                        "mistyberry-board",
                         "MistyBerry Board Dev",
                         "Dev session",
                         "0.1.0",
                         "icon.svg",
                         "index.html",
-                        new HarborWindowSize(1280, 820),
-                        new HarborWindowSize(720, 480),
+                        new MistyBerryWindowSize(1280, 820),
+                        new MistyBerryWindowSize(720, 480),
                         Capabilities: []));
                 try
                 {
-                    await Assert.ThrowsAsync<HarborSdkException>(() =>
+                    await Assert.ThrowsAsync<MistyBerrySdkException>(() =>
                         fgClient.IssueMcpTicketAsync(
                             BuildSingleTicketRequest("fg-board-dev", "board.workspaces.match", new JsonObject())));
                 }
                 finally
                 {
-                    supervisor.DevSessions.TryRemove("harbor-board", out _);
+                    supervisor.DevSessions.TryRemove("mistyberry-board", out _);
                 }
             });
         }
@@ -482,7 +482,7 @@ public sealed class McpBoardTests : IDisposable
     /// <param name="toolName">目标白板工具名称</param>
     /// <param name="arguments">绑定的完整参数对象</param>
     /// <returns>单次票据签发请求</returns>
-    private static HarborSdkMcpTicketIssueRequest BuildSingleTicketRequest(
+    private static MistyBerrySdkMcpTicketIssueRequest BuildSingleTicketRequest(
         string batchId,
         string toolName,
         JsonObject arguments)
@@ -492,7 +492,7 @@ public sealed class McpBoardTests : IDisposable
             ["purpose"] = toolName,
             ["argumentDigest"] = McpArgumentDigest.Compute(arguments),
         };
-        return new HarborSdkMcpTicketIssueRequest(batchId, [toolName], scope.ToJsonString(), MaxCalls: 1, TtlSeconds: 60);
+        return new MistyBerrySdkMcpTicketIssueRequest(batchId, [toolName], scope.ToJsonString(), MaxCalls: 1, TtlSeconds: 60);
     }
 
     /// <summary>
@@ -503,8 +503,8 @@ public sealed class McpBoardTests : IDisposable
     /// <param name="toolName">白板工具名称</param>
     /// <param name="arguments">工具调用参数</param>
     /// <returns>工具调用响应结果</returns>
-    private static async Task<HarborSdkMcpToolCallResult> CallSingleToolAsync(
-        IHarborKernelSdkClient client,
+    private static async Task<MistyBerrySdkMcpToolCallResult> CallSingleToolAsync(
+        IMistyBerryKernelSdkClient client,
         string batchId,
         string toolName,
         JsonObject arguments)
@@ -539,10 +539,10 @@ public sealed class McpBoardTests : IDisposable
         await File.WriteAllTextAsync(scriptPath, """
             #!/usr/bin/env python3
             import os, signal, socket
-            sock_path = os.environ["HARBOR_APP_SOCKET"]
-            token_file = os.path.join(os.environ["HARBOR_APP_DATA_DIR"], "token.txt")
+            sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
+            token_file = os.path.join(os.environ["MISTYBERRY_APP_DATA_DIR"], "token.txt")
             with open(token_file, "w", encoding="utf-8") as f:
-                f.write(os.environ["HARBOR_APP_INSTANCE_TOKEN"])
+                f.write(os.environ["MISTYBERRY_APP_INSTANCE_TOKEN"])
             if os.path.exists(sock_path):
                 os.unlink(sock_path)
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -567,7 +567,7 @@ public sealed class McpBoardTests : IDisposable
             File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var manifest = new HarborPackageManifest(
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: appId,
             Name: appId,
@@ -575,12 +575,12 @@ public sealed class McpBoardTests : IDisposable
             Version: "1.0.0",
             Icon: "lucide:Box",
             WebEntry: "index.html",
-            DefaultSize: new HarborWindowSize(800, 600),
-            MinSize: new HarborWindowSize(400, 300),
+            DefaultSize: new MistyBerryWindowSize(800, 600),
+            MinSize: new MistyBerryWindowSize(400, 300),
             Capabilities: capabilities.ToArray(),
-            Backend: new HarborAppBackendSpec("caller-stub.py", IdleTimeoutSeconds: 120, Headless: true),
+            Backend: new MistyBerryAppBackendSpec("caller-stub.py", IdleTimeoutSeconds: 120, Headless: true),
             Headless: true);
-        var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await coreDb.ExecuteWriteAsync("""
@@ -614,20 +614,20 @@ public sealed class McpBoardTests : IDisposable
     }
 
     /// <summary>
-    /// 注册并启动模拟 harbor-board /mcp-service/* 七个端点的本地 UDS HTTP 服务进程
+    /// 注册并启动模拟 mistyberry-board /mcp-service/* 七个端点的本地 UDS HTTP 服务进程
     /// </summary>
     /// <param name="opts">内核目录配置</param>
     /// <param name="coreDb">核心数据库</param>
     /// <param name="supervisor">应用进程监管器</param>
     /// <param name="requestLogPath">保存每次接收请求元数据的 JSONL 文件路径</param>
-    /// <returns>运行中的模拟 harbor-board 会话</returns>
+    /// <returns>运行中的模拟 mistyberry-board 会话</returns>
     private static async Task<RunningAppSession> RegisterBoardMcpStubBackendAsync(
         KernelOptions opts,
         SqliteDatabase coreDb,
         AppProcessSupervisor supervisor,
         string requestLogPath)
     {
-        const string appId = "harbor-board";
+        const string appId = "mistyberry-board";
         var serverRoot = Path.Combine(opts.PrivateAppsDirectory, appId, "0.1.0", "server");
         var ridDir = Path.Combine(serverRoot, "linux-x64");
         var publicDir = Path.Combine(opts.PublicPackagesDirectory, appId, "0.1.0");
@@ -639,7 +639,7 @@ public sealed class McpBoardTests : IDisposable
             #!/usr/bin/env python3
             import http.server, json, os, signal, socketserver
 
-            sock_path = os.environ["HARBOR_APP_SOCKET"]
+            sock_path = os.environ["MISTYBERRY_APP_SOCKET"]
             log_path = {{{JsonSerializer.Serialize(requestLogPath, KernelJsonContext.Default.String)}}}
             if os.path.exists(sock_path):
                 os.unlink(sock_path)
@@ -651,9 +651,9 @@ public sealed class McpBoardTests : IDisposable
                     rec = {
                         "method": method,
                         "path": self.path,
-                        "accountId": self.headers.get("X-Harbor-Account-Id", ""),
-                        "sudo": self.headers.get("X-Harbor-Sudo-Active", ""),
-                        "admin": self.headers.get("X-Harbor-Is-Admin", ""),
+                        "accountId": self.headers.get("X-MistyBerry-Account-Id", ""),
+                        "sudo": self.headers.get("X-MistyBerry-Sudo-Active", ""),
+                        "admin": self.headers.get("X-MistyBerry-Is-Admin", ""),
                         "body": body,
                     }
                     with open(log_path, "a", encoding="utf-8") as lf:
@@ -695,7 +695,7 @@ public sealed class McpBoardTests : IDisposable
                     if self.path == "/mcp-service/workspaces/match":
                         resp = json.dumps({
                             "defaultWorkspaceId": "ws_default",
-                            "privateRootPath": "/var/lib/harbor-board/secret",
+                            "privateRootPath": "/var/lib/mistyberry-board/secret",
                             "matches": [{
                                 "workspaceId": "ws_default",
                                 "name": "Inbox",
@@ -744,7 +744,7 @@ public sealed class McpBoardTests : IDisposable
                         resp = json.dumps({
                             "operationId": body["operationId"],
                             "created": True,
-                            "workspace": {"workspaceId": "ws_harbor_01", "name": body["name"], "status": "active"},
+                            "workspace": {"workspaceId": "ws_mistyberry_01", "name": body["name"], "status": "active"},
                             "sections": [{"sectionId": "sec_todo", "name": "Todo", "boundStatus": "todo"}]
                         }).encode("utf-8")
                         self._reply(201, resp)
@@ -810,7 +810,7 @@ public sealed class McpBoardTests : IDisposable
             File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var manifest = new HarborPackageManifest(
+        var manifest = new MistyBerryPackageManifest(
             SchemaVersion: 1,
             Id: appId,
             Name: "个人白板",
@@ -818,19 +818,19 @@ public sealed class McpBoardTests : IDisposable
             Version: "0.1.0",
             Icon: "icon.svg",
             WebEntry: "index.html",
-            DefaultSize: new HarborWindowSize(1280, 820),
-            MinSize: new HarborWindowSize(720, 480),
+            DefaultSize: new MistyBerryWindowSize(1280, 820),
+            MinSize: new MistyBerryWindowSize(720, 480),
             Capabilities: ["notifications.send", "audit.write"],
-            Backend: new HarborAppBackendSpec("board-stub.py", Lifecycle: "daemon", MaxMemoryMb: 192, CpuQuotaPercent: 100, MaxTasks: 64),
+            Backend: new MistyBerryAppBackendSpec("board-stub.py", Lifecycle: "daemon", MaxMemoryMb: 192, CpuQuotaPercent: 100, MaxTasks: 64),
             Services:
             [
-                new HarborAppServiceDefinition(
+                new MistyBerryAppServiceDefinition(
                     Id: "board-mcp",
                     Name: "个人白板受控任务服务",
                     PathPrefix: "/mcp-service",
-                    RequiredCapability: "service.harbor-board.board-mcp"),
+                    RequiredCapability: "service.mistyberry-board.board-mcp"),
             ]);
-        var manifestJson = JsonSerializer.Serialize(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest);
+        var manifestJson = JsonSerializer.Serialize(manifest, MistyBerryAppSdkJsonContext.Default.MistyBerryPackageManifest);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await coreDb.ExecuteWriteAsync("""
@@ -851,7 +851,7 @@ public sealed class McpBoardTests : IDisposable
     }
 
     /// <summary>
-    /// 读取模拟 harbor-board 后端记录的请求 JSONL 条目列表
+    /// 读取模拟 mistyberry-board 后端记录的请求 JSONL 条目列表
     /// </summary>
     /// <param name="requestLogPath">请求日志文件路径</param>
     /// <returns>按时间顺序排列的请求对象列表</returns>

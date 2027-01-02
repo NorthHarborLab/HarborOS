@@ -534,7 +534,7 @@ function submit() {
           </div>
           <div v-for="(header, idx) in draft.requestHeaders" :key="'req-' + idx" class="header-row">
             <input v-model="header.name" placeholder="X-Real-Service" spellcheck="false" />
-            <input v-model="header.value" placeholder="harbor" spellcheck="false" />
+            <input v-model="header.value" placeholder="mistyberry" spellcheck="false" />
             <button
               type="button"
               class="button icon-only"

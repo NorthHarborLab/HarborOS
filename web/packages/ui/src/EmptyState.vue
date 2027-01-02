@@ -28,15 +28,15 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
 </script>
 
 <template>
-  <div class="harbor-empty-state" :class="{ 'is-compact': compact }">
-    <div class="harbor-empty-state__badge" aria-hidden="true">
+  <div class="mistyberry-empty-state" :class="{ 'is-compact': compact }">
+    <div class="mistyberry-empty-state__badge" aria-hidden="true">
       <slot name="icon">
         <AppIcon :name="icon" :size="iconSize" />
       </slot>
     </div>
-    <p class="harbor-empty-state__title">{{ displayTitle }}</p>
-    <p v-if="description" class="harbor-empty-state__description">{{ description }}</p>
-    <div v-if="$slots.action || $slots.default" class="harbor-empty-state__actions">
+    <p class="mistyberry-empty-state__title">{{ displayTitle }}</p>
+    <p v-if="description" class="mistyberry-empty-state__description">{{ description }}</p>
+    <div v-if="$slots.action || $slots.default" class="mistyberry-empty-state__actions">
       <slot name="action">
         <slot />
       </slot>
@@ -45,7 +45,7 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
 </template>
 
 <style scoped>
-.harbor-empty-state {
+.mistyberry-empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -55,12 +55,12 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
   text-align: center;
 }
 
-.harbor-empty-state.is-compact {
+.mistyberry-empty-state.is-compact {
   gap: 6px;
   padding: 20px 12px;
 }
 
-.harbor-empty-state__badge {
+.mistyberry-empty-state__badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -74,13 +74,13 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
   border-radius: 12px;
 }
 
-.harbor-empty-state.is-compact .harbor-empty-state__badge {
+.mistyberry-empty-state.is-compact .mistyberry-empty-state__badge {
   width: 44px;
   height: 44px;
   border-radius: 8px;
 }
 
-.harbor-empty-state__title {
+.mistyberry-empty-state__title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -88,12 +88,12 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
   color: var(--text-strong);
 }
 
-.harbor-empty-state.is-compact .harbor-empty-state__title {
+.mistyberry-empty-state.is-compact .mistyberry-empty-state__title {
   font-size: 14px;
   line-height: 20px;
 }
 
-.harbor-empty-state__description {
+.mistyberry-empty-state__description {
   max-width: 420px;
   margin: 0;
   font-size: 13px;
@@ -101,7 +101,7 @@ const iconSize = computed(() => (props.compact ? 24 : 32));
   color: var(--text-muted);
 }
 
-.harbor-empty-state__actions {
+.mistyberry-empty-state__actions {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;

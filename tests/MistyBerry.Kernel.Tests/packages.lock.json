@@ -142,20 +142,20 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "harbor-ark": {
+      "mistyberry-ark": {
         "type": "Project",
         "dependencies": {
           "MistyBerry.Crypto": "[1.0.0, )",
           "MistyBerry.Sqlite": "[0.3.0, )"
         }
       },
-      "harbor-host-agent": {
+      "mistyberry-host-agent": {
         "type": "Project",
         "dependencies": {
           "MistyBerry.HostBridge": "[1.0.0, )"
         }
       },
-      "harbor-kernel": {
+      "mistyberry-kernel": {
         "type": "Project",
         "dependencies": {
           "MistyBerry.AppSdk": "[0.6.1, )",
@@ -165,7 +165,7 @@
           "MistyBerry.Sqlite": "[0.3.0, )"
         }
       },
-      "harbor-packager": {
+      "mistyberry-packager": {
         "type": "Project",
         "dependencies": {
           "MistyBerry.AppSdk": "[0.6.1, )",

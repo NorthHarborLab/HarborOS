@@ -12,7 +12,7 @@ import {
 } from "vue";
 import type { AppNavGroup, AppNavItem, LayoutStorageAdapter } from "./types";
 
-const COLLAPSE_STORAGE_PREFIX = "harbor:layout:collapsed:";
+const COLLAPSE_STORAGE_PREFIX = "mistyberry:layout:collapsed:";
 
 function defaultStorageAdapter(): LayoutStorageAdapter | undefined {
   if (typeof globalThis === "undefined") return undefined;

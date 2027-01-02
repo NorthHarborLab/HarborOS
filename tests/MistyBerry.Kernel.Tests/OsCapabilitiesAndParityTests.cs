@@ -20,7 +20,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
     /// <summary>
     /// 隔离测试数据目录
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-os-parity-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-os-parity-").FullName;
 
     /// <summary>
     /// 隔离测试用户主目录
@@ -50,7 +50,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         _homeDir = Path.Combine(_tempDir, "home");
         Directory.CreateDirectory(_homeDir);
         Directory.CreateDirectory(Path.Combine(_homeDir, "Documents"));
-        File.WriteAllText(Path.Combine(_homeDir, "hello.txt"), "harbor-file-ok");
+        File.WriteAllText(Path.Combine(_homeDir, "hello.txt"), "mistyberry-file-ok");
     }
 
     /// <summary>
@@ -174,7 +174,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         var workspaceHome = places.GetProperty("homePath").GetString()!;
         Directory.CreateDirectory(workspaceHome);
         var filePath = Path.Combine(workspaceHome, "hello.txt");
-        await File.WriteAllTextAsync(filePath, "harbor-grant-ok");
+        await File.WriteAllTextAsync(filePath, "mistyberry-grant-ok");
         var escapedPath = JsonEncodedText.Encode(filePath).Value;
         var grant = await PostJsonAsync("system/file-grants",
             $$"""{"appId":"demo-sdk-app","path":"{{escapedPath}}","isDirectory":false,"writable":false}""");
@@ -188,7 +188,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         Assert.Null(grants.Resolve(grantToken, "other-app"));
 
         var bus = new KernelEventBus();
-        var eventId = bus.Publish("demo-sdk-app", new HarborSdkEventPublishRequest("demo.topic", "{\"ok\":true}"));
+        var eventId = bus.Publish("demo-sdk-app", new MistyBerrySdkEventPublishRequest("demo.topic", "{\"ok\":true}"));
         var polled = bus.Poll("demo.topic", eventId - 1, 10);
         Assert.Contains(polled.Items, evt => evt.Id == eventId && evt.Topic == "demo.topic");
 
@@ -197,7 +197,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
             new StringContent("""{"path":"/ws"}""", Encoding.UTF8, "application/json"));
         Assert.True(denied.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden);
 
-        var sdkClient = new HarborKernelSdkClient(Path.Combine(_tempDir, "missing.sock"), new string('a', 64));
+        var sdkClient = new MistyBerryKernelSdkClient(Path.Combine(_tempDir, "missing.sock"), new string('a', 64));
         Assert.NotNull(sdkClient);
     }
 
@@ -212,7 +212,7 @@ public sealed class OsCapabilitiesAndParityTests : IAsyncDisposable
         await _hostAgent.StartAsync();
 
         _app = await KernelApplication.BuildInitializedAsync(
-            ["--Harbor:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
+            ["--MistyBerry:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
             opts =>
             {
                 opts.DataDirectory = Path.Combine(_tempDir, "data");

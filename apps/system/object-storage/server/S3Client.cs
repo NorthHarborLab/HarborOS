@@ -104,7 +104,7 @@ internal sealed class S3Client
     /// <param name="key">桶代码</param>
     /// <param name="ct">取消信号</param>
     /// <returns>短期签名客户端</returns>
-    internal static async Task<S3Client> Open(IHarborKernelSdkClient sdk, Provider provider, string key, CancellationToken ct)
+    internal static async Task<S3Client> Open(IMistyBerryKernelSdkClient sdk, Provider provider, string key, CancellationToken ct)
     {
         var raw = (await sdk.GetSecretAsync(provider.SecretReference!, ct)).Plaintext;
         var access = provider.Key;

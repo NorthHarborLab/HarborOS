@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>harbor-ark</AssemblyName>
+    <AssemblyName>mistyberry-ark</AssemblyName>
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>

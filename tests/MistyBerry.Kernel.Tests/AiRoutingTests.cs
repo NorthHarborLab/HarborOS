@@ -56,7 +56,7 @@ public sealed partial class M3PackageRuntimeTests
     /// 构造无用户数据的试验场请求, 调用号不复用
     /// </summary>
     /// <returns>仅使用合成标签</returns>
-    private static HarborAiCandidateRequest ExampleRequest() =>
+    private static MistyBerryAiCandidateRequest ExampleRequest() =>
         new(Guid.NewGuid(), "decision", "playground", "这次用英文",
             [new("once", "仅本轮"), new("project", "项目偏好"), new("confirm", "待确认")]);
 
@@ -65,11 +65,11 @@ public sealed partial class M3PackageRuntimeTests
     /// </summary>
     /// <param name="request">本次限定</param>
     /// <returns>反序列化的公开回执</returns>
-    private async Task<HarborAiCandidateResult> TryRouteAsync(HarborAiCandidateRequest request)
+    private async Task<MistyBerryAiCandidateResult> TryRouteAsync(MistyBerryAiCandidateRequest request)
     {
-        var body = JsonSerializer.Serialize(request, HarborAppSdkJsonContext.Default.HarborAiCandidateRequest);
+        var body = JsonSerializer.Serialize(request, MistyBerryAppSdkJsonContext.Default.MistyBerryAiCandidateRequest);
         var response = await SendJsonAsync("system/ai/routing/test", body);
-        return response.Deserialize(HarborAppSdkJsonContext.Default.HarborAiCandidateResult)!;
+        return response.Deserialize(MistyBerryAppSdkJsonContext.Default.MistyBerryAiCandidateResult)!;
     }
 
     /// <summary>
@@ -202,7 +202,7 @@ public sealed partial class M3PackageRuntimeTests
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         var policy = await PutRouteAsync(new("ai-playground", account, "decision", "playground",
             [cpu.Channel.Key], "order", false, 0, true, 0));
-        var body = JsonSerializer.Serialize(ExampleRequest(), HarborAppSdkJsonContext.Default.HarborAiCandidateRequest);
+        var body = JsonSerializer.Serialize(ExampleRequest(), MistyBerryAppSdkJsonContext.Default.MistyBerryAiCandidateRequest);
         var preview = await SendJsonAsync("system/ai/routing/test?preview=1", body);
         Assert.Equal("preview", preview.GetProperty("status").GetString());
         Assert.Equal(0, (await SendJsonAsync("system/ai/routing/usage")).GetArrayLength());
@@ -239,7 +239,7 @@ public sealed partial class M3PackageRuntimeTests
             () => Task.FromResult(true), disconnect.Token);
         Assert.Equal("unconfirmed", interrupted.Status);
         Assert.Empty(interrupted.Ids);
-        HarborAiCandidateResult? nested = null;
+        MistyBerryAiCandidateResult? nested = null;
         cpu.Respond = async token =>
         {
             nested = await host.RouteCandidatesAsync("ai-playground", uid, null, ExampleRequest(), true,

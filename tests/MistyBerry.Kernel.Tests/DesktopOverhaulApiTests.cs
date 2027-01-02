@@ -19,7 +19,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
     /// <summary>
     /// 隔离测试数据目录
     /// </summary>
-    private readonly string _directory = Directory.CreateTempSubdirectory("harbor-overhaul-").FullName;
+    private readonly string _directory = Directory.CreateTempSubdirectory("mistyberry-overhaul-").FullName;
 
     /// <summary>
     /// 测试微内核宿主
@@ -83,11 +83,11 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
 
         await SendRawAsync(
             "auth/profile",
-            """{"displayName":"MistyBerry Admin","email":"admin@harbor.local","phone":"13800000000","birthday":"1995-05-01","notificationPolicyJson":"{\"info\":true}"}""",
+            """{"displayName":"MistyBerry Admin","email":"admin@mistyberry.local","phone":"13800000000","birthday":"1995-05-01","notificationPolicyJson":"{\"info\":true}"}""",
             204,
             "PUT");
         var updatedProfile = await SendJsonAsync("auth/profile");
-        Assert.Equal("admin@harbor.local", updatedProfile.GetProperty("email").GetString());
+        Assert.Equal("admin@mistyberry.local", updatedProfile.GetProperty("email").GetString());
 
         var sessions = await SendJsonAsync("auth/sessions");
         Assert.True(sessions.GetArrayLength() >= 1);
@@ -361,7 +361,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
         using var resp = await _client!.SendAsync(req);
         if (resp.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
-            var token = cookies.Select(c => c.Split(';', 2)[0]).FirstOrDefault(c => c.StartsWith("harbor_session=", StringComparison.Ordinal));
+            var token = cookies.Select(c => c.Split(';', 2)[0]).FirstOrDefault(c => c.StartsWith("mistyberry_session=", StringComparison.Ordinal));
             if (token is not null)
             {
                 _client.DefaultRequestHeaders.Remove("Cookie");

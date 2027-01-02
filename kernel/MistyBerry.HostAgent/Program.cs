@@ -29,9 +29,9 @@ public static class Program
             return await MistyBerry.HostBridge.Disks.HostDiskOperationCoordinator.RunOperationWorkerModeAsync().ConfigureAwait(false);
         }
 
-        var socketPath = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_SOCKET")
-                         ?? "/run/harbor/host-agent.sock";
-        var authTokenFile = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_AUTH_TOKEN_FILE");
+        var socketPath = Environment.GetEnvironmentVariable("MISTYBERRY_HOST_AGENT_SOCKET")
+                         ?? "/run/mistyberry/host-agent.sock";
+        var authTokenFile = Environment.GetEnvironmentVariable("MISTYBERRY_HOST_AGENT_AUTH_TOKEN_FILE");
         var allowedUids = new List<uint>();
 
         for (var i = 0; i < args.Length; i++)

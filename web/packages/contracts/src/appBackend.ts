@@ -1,4 +1,4 @@
-/** 描述已安装全栈 .hpkg 软件访问自身按需唤醒后端进程的查询参数字典。 */
+/** 描述已安装全栈 .mbpkg 软件访问自身按需唤醒后端进程的查询参数字典。 */
 export type DesktopAppBackendQuery = Record<string, string | number | boolean | null | undefined>;
 
 /** 描述跨窗口桥接传输的后端请求参数（不含不可克隆的 AbortSignal）。 */
@@ -12,12 +12,12 @@ export interface DesktopAppBackendWireRequest {
   responseType?: "text" | "bytes";
 }
 
-/** 描述已安装全栈 .hpkg 软件访问自身按需唤醒后端进程的客户端请求参数。 */
+/** 描述已安装全栈 .mbpkg 软件访问自身按需唤醒后端进程的客户端请求参数。 */
 export interface DesktopAppBackendRequest extends DesktopAppBackendWireRequest {
   signal?: AbortSignal;
 }
 
-/** 描述宿主侧返回的已安装全栈 .hpkg 软件后端响应信封。 */
+/** 描述宿主侧返回的已安装全栈 .mbpkg 软件后端响应信封。 */
 export interface DesktopAppBackendResponse {
   status: number;
   headers: Record<string, string>;
@@ -87,7 +87,7 @@ export interface DesktopAppBackendHost {
   ): Promise<DesktopAppBackendStreamTicketResponse>;
 }
 
-/** 面向全栈 .hpkg 前端的受控后端调用桥。 */
+/** 面向全栈 .mbpkg 前端的受控后端调用桥。 */
 export interface DesktopAppBackend {
   request(input: DesktopAppBackendRequest): Promise<DesktopAppBackendClientResponse>;
   requestBytes(

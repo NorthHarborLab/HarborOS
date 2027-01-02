@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>harbor-host-agent</AssemblyName>
+    <AssemblyName>mistyberry-host-agent</AssemblyName>
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>

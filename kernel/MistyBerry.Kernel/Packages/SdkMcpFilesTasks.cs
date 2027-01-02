@@ -33,7 +33,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="call">已校验参数摘要的单次工具票</param>
     /// <param name="ct">调用撤销或超时信号</param>
     /// <returns>可公开的任务摘要, 文件名或限时引用</returns>
-    private async Task<string> McpFilesTasksAsync(HttpContext ctx, HarborSdkContextResponse identity, McpToolCall call, CancellationToken ct)
+    private async Task<string> McpFilesTasksAsync(HttpContext ctx, MistyBerrySdkContextResponse identity, McpToolCall call, CancellationToken ct)
     {
         var app = identity.AppId;
         if (call.Account <= 0 || supervisor.DevSessions.ContainsKey(app) ||
@@ -105,7 +105,7 @@ public sealed partial class KernelSdkSocketHost
         proxy.Request.ContentType = "application/json";
         proxy.Request.ContentLength = bytes.Length;
         proxy.Request.Body = payload;
-        proxy.Request.Headers[HarborAppHost.HeaderTraceId] = ctx.Request.Headers[HarborAppHost.HeaderTraceId];
+        proxy.Request.Headers[MistyBerryAppHost.HeaderTraceId] = ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId];
         proxy.Request.RouteValues["targetAppId"] = "local-files";
         proxy.Request.RouteValues["serviceId"] = "discovery";
         proxy.Request.RouteValues["subPath"] = "query";

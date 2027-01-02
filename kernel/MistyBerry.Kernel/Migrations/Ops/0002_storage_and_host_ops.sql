@@ -1,4 +1,4 @@
--- HarborOS 运维数据库 (os_ops.db) M2-B 对象存储桶挂载与宿主机 APT 运维历史表
+-- MistyBerry 运维数据库 (os_ops.db) M2-B 对象存储桶挂载与宿主机 APT 运维历史表
 
 CREATE TABLE storage_buckets (
     id INTEGER PRIMARY KEY,

@@ -103,7 +103,7 @@ test("live logs keep the previous entry through a temporary error and resume", a
 
 for (const sample of [
   {
-    id: "harbor-apiman",
+    id: "mistyberry-apiman",
     path: "workspace",
     loading: "正在读取请求记录…",
     item: "sample.test",
@@ -123,14 +123,14 @@ for (const sample of [
     },
   },
   {
-    id: "harbor-agent",
+    id: "mistyberry-agent",
     path: "sessions",
     loading: "正在读取最近会话…",
     item: "Sample session",
     data: [{ id: "s", title: "Sample session", engine: "codex", status: "idle" }],
   },
   {
-    id: "harbor-devkit",
+    id: "mistyberry-devkit",
     path: "snippets",
     loading: "正在读取代码片段…",
     item: "Sample snippet",
@@ -155,7 +155,7 @@ for (const sample of [
     release();
     const retry = widget.getByRole("button", { name: /重试/ });
     await expect(retry).toBeVisible();
-    if (sample.id !== "harbor-devkit") await retry.click();
+    if (sample.id !== "mistyberry-devkit") await retry.click();
     await expect(widget.getByText(sample.item)).toBeVisible({ timeout: 8000 });
     await expect(retry).toHaveCount(0);
   });
@@ -166,7 +166,7 @@ test("Docker keeps the last reading across failed polls and clears it on denial"
 }) => {
   await page.clock.install();
   let requests = 0;
-  await page.route("**/api/apps/harbor-docker/overview**", (route) => {
+  await page.route("**/api/apps/mistyberry-docker/overview**", (route) => {
     const n = ++requests;
     if (n === 2 || n === 4) return json(route, { message: "offline" }, n === 2 ? 503 : 403);
     return json(route, {
@@ -176,7 +176,7 @@ test("Docker keeps the last reading across failed polls and clears it on denial"
       serverVersion: "1.0",
     });
   });
-  const widget = await setup(page, "harbor-docker");
+  const widget = await setup(page, "mistyberry-docker");
   await expect(widget.getByText(/1 \/ 9/)).toBeVisible();
   await page.clock.fastForward(30000);
   await expect(widget.getByText(/显示上次结果/)).toBeVisible();
@@ -207,7 +207,7 @@ test("Ladder recovers a failed initial read and starts sampling without a click"
   };
   let reads = 0;
   let samples = 0;
-  await page.route("**/api/apps/harbor-ladder/state", (route) => {
+  await page.route("**/api/apps/mistyberry-ladder/state", (route) => {
     if (++reads === 1) return json(route, { message: "offline" }, 503);
     return json(route, {
       version: 3,
@@ -233,14 +233,14 @@ test("Ladder recovers a failed initial read and starts sampling without a click"
       },
     });
   });
-  await page.route("**/api/apps/harbor-ladder/traffic/history", (route) =>
+  await page.route("**/api/apps/mistyberry-ladder/traffic/history", (route) =>
     json(route, { now: Date.now(), points: [] }),
   );
-  await page.route("**/api/apps/harbor-ladder/snapshot", (route) => {
+  await page.route("**/api/apps/mistyberry-ladder/snapshot", (route) => {
     samples++;
     return json(route, runtime);
   });
-  const app = await setup(page, "harbor-ladder", true);
+  const app = await setup(page, "mistyberry-ladder", true);
   await expect(app.getByText("正在重试连接…")).toBeVisible();
   await expect.poll(() => samples, { timeout: 6500 }).toBeGreaterThanOrEqual(2);
   expect(reads).toBe(2);

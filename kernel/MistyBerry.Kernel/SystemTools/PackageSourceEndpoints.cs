@@ -36,7 +36,7 @@ internal sealed partial class CoreApi
                 await CacheIndex(source, index);
             }
 
-            return Results.Json(index, KernelJsonContext.Default.HarborRepositoryIndexDto);
+            return Results.Json(index, KernelJsonContext.Default.MistyBerryRepositoryIndexDto);
         }
         catch (Exception ex) when (SourceFailure(ex))
         {
@@ -80,7 +80,7 @@ internal sealed partial class CoreApi
     /// </summary>
     /// <param name="id">指定的软件源</param>
     /// <returns>软件源列表</returns>
-    private Task<List<(PackageSourceDto Source, HarborRepositoryIndexDto? Index)>> LoadSources(string? id = null) =>
+    private Task<List<(PackageSourceDto Source, MistyBerryRepositoryIndexDto? Index)>> LoadSources(string? id = null) =>
         db.QueryListAsync("""
             SELECT id,name,kind,url,enabled,is_builtin,last_synced_at_ms,last_error,created_at_ms,updated_at_ms,cached_index_json,
                 index_key_id,EXISTS(SELECT 1 FROM trusted_publishers WHERE key_id=index_key_id)
@@ -88,7 +88,7 @@ internal sealed partial class CoreApi
             """, r =>
         {
             var index = r.GetNullableString(10) is { } json
-                ? JsonSerializer.Deserialize(json, KernelJsonContext.Default.HarborRepositoryIndexDto) : null;
+                ? JsonSerializer.Deserialize(json, KernelJsonContext.Default.MistyBerryRepositoryIndexDto) : null;
             var pin = r.GetNullableString(11);
             var verified = pin != null && r.GetBoolean(12) && index?.IndexDigest != null && index.ExpiresAtMs > Now;
             var usable = pin == null || verified;
@@ -211,9 +211,9 @@ internal sealed partial class CoreApi
     /// <param name="source">软件源快照</param>
     /// <param name="index">成功时的新索引</param>
     /// <returns>是否成功更新</returns>
-    private async Task<bool> CacheIndex(PackageSourceDto source, HarborRepositoryIndexDto? index)
+    private async Task<bool> CacheIndex(PackageSourceDto source, MistyBerryRepositoryIndexDto? index)
     {
-        var json = index == null ? null : JsonSerializer.Serialize(index, KernelJsonContext.Default.HarborRepositoryIndexDto);
+        var json = index == null ? null : JsonSerializer.Serialize(index, KernelJsonContext.Default.MistyBerryRepositoryIndexDto);
         var now = source.IsBuiltin && index != null ? index.UpdatedAtMs : Now;
         return await db.ExecuteWriteAsync("""
             UPDATE package_sources SET cached_index_json=coalesce($json,cached_index_json),
@@ -385,10 +385,10 @@ internal sealed partial class CoreApi
     /// <param name="locale">当前语言</param>
     /// <returns>软件中心目录</returns>
     private async Task<StoreCatalogPackageDto[]> SourceCatalog(
-        List<(PackageSourceDto Source, HarborRepositoryIndexDto? Index)> sources,
+        List<(PackageSourceDto Source, MistyBerryRepositoryIndexDto? Index)> sources,
         IReadOnlyDictionary<string, string> publishers, IReadOnlyDictionary<string, string> versions, string locale)
     {
-        var entries = new List<(PackageSourceDto Source, HarborRepositoryPackageItemDto Item, bool Trusted)>();
+        var entries = new List<(PackageSourceDto Source, MistyBerryRepositoryPackageItemDto Item, bool Trusted)>();
         for (var i = 0; i < sources.Count; i++)
         {
             var (source, index) = sources[i];

@@ -3,8 +3,8 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import type { AppManifest } from "@desktop/core";
 import { fixtureCatalog, installSession, json } from "./helpers/session";
 
-const moduleUrl = process.env.HARBOR_SECRET_MANAGEMENT_URL ?? "http://127.0.0.1:5726/";
-process.env.HARBOR_SECRET_MANAGEMENT_URL ??= moduleUrl;
+const moduleUrl = process.env.MISTYBERRY_SECRET_MANAGEMENT_URL ?? "http://127.0.0.1:5726/";
+process.env.MISTYBERRY_SECRET_MANAGEMENT_URL ??= moduleUrl;
 const app: AppManifest = {
   id: "secret-management",
   packageName: "@mistyberry/secret-management",
@@ -744,7 +744,7 @@ test("folders, SSH generation and terminal approval keep private material out of
   await apply.getByLabel("登录账号").fill("deploy");
   await apply.getByLabel("来源网段").fill("192.0.2.1/32");
   await apply.getByRole("button", { name: "提交申请" }).click();
-  await expect(apply).toContainText("harbor-auth approve");
+  await expect(apply).toContainText("mistyberry-auth approve");
   await page.screenshot({ path: "test-results/secret-management/approval.png" });
   await apply.getByRole("button", { name: "检查审批" }).click();
   await apply.getByRole("button", { name: "签发证书" }).click();
@@ -799,10 +799,10 @@ test("master password setup, folder editing and encrypted recovery layout", asyn
       expect(body.password).toBe(recovery);
     }
     if (op === "restore") {
-      expect(body.archive).toBe("harbor1.fixture");
+      expect(body.archive).toBe("mistyberry1.fixture");
       folder = body.folder;
     }
-    return json(route, { result: op === "export" ? "harbor1.fixture" : 1 });
+    return json(route, { result: op === "export" ? "mistyberry1.fixture" : 1 });
   });
   const frame = await openSecretManagement(page);
   const button = (name: string) => frame.getByRole("button", { name, exact: true });
@@ -837,12 +837,12 @@ test("master password setup, folder editing and encrypted recovery layout", asyn
   await frame.getByLabel("个人主密码").fill(password);
   const download = page.waitForEvent("download");
   await button("加密并下载").click();
-  expect((await download).suggestedFilename()).toMatch(/\.harborvault$/);
+  expect((await download).suggestedFilename()).toMatch(/\.mistyberryvault$/);
   await button("导入恢复包").click();
   await frame.locator('input[type="file"]').setInputFiles({
-    name: "test.harborvault",
+    name: "test.mistyberryvault",
     mimeType: "application/octet-stream",
-    buffer: Buffer.from("harbor1.fixture"),
+    buffer: Buffer.from("mistyberry1.fixture"),
   });
   await frame.getByLabel("恢复包密码", { exact: true }).fill(recovery);
   await frame.getByLabel("个人主密码").fill(password);

@@ -4,7 +4,7 @@
   "menuId": "ai.settings",
   "name": "AI 配置",
   "description": "接入 AI 供应商与本机 CLI 引擎，统一管理模型、能力、计费规则及 CLI 扩展",
-  "icon": "harbor:ai-settings",
+  "icon": "mistyberry:ai-settings",
   "version": "1.0.54",
   "entry": "index.html",
   "protocolVersion": 1,

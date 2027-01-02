@@ -210,7 +210,7 @@ internal sealed partial class FileIndex
     /// <param name="path">文件路径</param>
     /// <returns>属于忽略标记文件时返回真</returns>
     private static bool IsIgnoreMarkerFile(string path) =>
-        Path.GetFileName(path) is ".gitignore" or ".harborignore" or ".nomedia";
+        Path.GetFileName(path) is ".gitignore" or ".mistyberryignore" or ".nomedia";
 
     /// <summary>
     /// 沿根目录到目标父目录逐级编译忽略规则并检查无条件排除标记
@@ -463,10 +463,10 @@ internal sealed partial class FileIndex
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 await sdk.PublishEventAsync(
-                    new HarborSdkEventPublishRequest("local-files.changed", payloadJson),
+                    new MistyBerrySdkEventPublishRequest("local-files.changed", payloadJson),
                     timeout.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException or IOException or InvalidOperationException)
+            catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException or IOException or InvalidOperationException)
             {
                 // 事件总线不可用时忽略通知失败
             }

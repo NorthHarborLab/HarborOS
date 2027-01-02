@@ -77,7 +77,7 @@ describe("useAppLayout", () => {
     expect(layout.isCollapsed.value).toBe(false);
     layout.toggleCollapsed();
     expect(layout.isCollapsed.value).toBe(true);
-    expect(storage.data.get("harbor:layout:collapsed:audit-rail")).toBe("1");
+    expect(storage.data.get("mistyberry:layout:collapsed:audit-rail")).toBe("1");
     expect(collapsedChanges).toEqual([true]);
 
     // Restores persisted collapsed state in a new instance.

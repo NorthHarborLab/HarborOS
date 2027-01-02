@@ -38,7 +38,7 @@ export type ServicePresetKey =
   | "http"
   | "https"
   | "ssh"
-  | "harbor"
+  | "mistyberry"
   | "postgres"
   | "mysql"
   | "redis"

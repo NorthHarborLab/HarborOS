@@ -12,7 +12,7 @@
 | 菜单绑定            | `laboratory`                                                            |
 | 启动权限            | 无（空数组）                                                            |
 | 可选动作            | `desktop.package/read`                                                  |
-| SDK 制品            | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) |
+| SDK 制品            | [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz) |
 
 清单同时声明本人资料读取/编辑、服务状态只读摘要与模块范围通知能力，所有真实调用继续由桌面 `Shell` 与后端逐请求鉴权。权威声明见 [desktop-package.jsonc](desktop-package.jsonc)、[package.json](package.json) 与 [pnpm-lock.yaml](pnpm-lock.yaml)；不加入桌面 workspace，不直接导入宿主源码。
 

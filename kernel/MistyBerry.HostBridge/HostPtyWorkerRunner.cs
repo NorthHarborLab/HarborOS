@@ -15,7 +15,7 @@ public static class HostPtyWorkerRunner
     /// <summary>
     /// 命令行参数中引用匿名内存私钥描述符路径的占位符
     /// </summary>
-    public const string SshKeyMemFdPlaceholder = "__HARBOR_SSH_KEY_MEMFD__";
+    public const string SshKeyMemFdPlaceholder = "__MISTYBERRY_SSH_KEY_MEMFD__";
 
     /// <summary>
     /// 解析工作模式并将生命周期限制在单次终端会话内
@@ -119,7 +119,7 @@ public static class HostPtyWorkerRunner
                 var pemBytes = Encoding.UTF8.GetBytes(normalizedPem);
                 try
                 {
-                    keyMemFd = LinuxPtyInterop.CreateSecretMemFd("harbor_ssh_key", pemBytes);
+                    keyMemFd = LinuxPtyInterop.CreateSecretMemFd("mistyberry_ssh_key", pemBytes);
                 }
                 finally
                 {

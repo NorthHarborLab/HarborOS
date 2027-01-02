@@ -1,6 +1,6 @@
 # 系统日志
 
-[`@mistyberry/host-logs@1.1.3`](package.json) 是 MistyBerry.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
+[`@mistyberry/host-logs@1.1.3`](package.json) 是 MistyBerry.Host 的独立桌面应用。菜单 `host.logs` 通过 [清单](desktop-package.jsonc) 声明 `hostLogs` 能力和 `host.logs/read` 权限。应用通过 [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz) 访问宿主，在握手前订阅主题。未获授权时不加载日志或工具链，权限撤销时关闭当前视图并停止轮询。
 
 ## 使用
 
@@ -15,10 +15,10 @@
 
 [日志维护](src/host-logs/components/JournalMaintenance.vue)额外需要可选权限 `host.logs/manage`、完整日志读取权限、有效 Sudo 提权和支持日志维护的 [HostAgent](../../../kernel/MistyBerry.HostAgent/Program.cs)。操作作用于本机默认 Journald 命名空间的全部服务，与当前查询范围无关。
 
-- 「备份」调用 `POST /api/host/logs/backup`，将 Journal Export 数据压缩为 `.export.gz` 文件。成功后显示宿主机路径和压缩字节数。备份保存在 `/var/backups/harbor-journal`，目录权限为 0700，文件权限为 0600。备份包含原始日志，未加密，需由主机管理员妥善保管和转移。目录额度为 4 GiB，空间不足、空日志或超时均不会发布未完成的文件。
+- 「备份」调用 `POST /api/host/logs/backup`，将 Journal Export 数据压缩为 `.export.gz` 文件。成功后显示宿主机路径和压缩字节数。备份保存在 `/var/backups/mistyberry-journal`，目录权限为 0700，文件权限为 0600。备份包含原始日志，未加密，需由主机管理员妥善保管和转移。目录额度为 4 GiB，空间不足、空日志或超时均不会发布未完成的文件。
 - 「清理」默认保留 30 天并先备份，可选择其他保留期。勾选确认后才可提交。若勾选了先备份且备份失败，界面停止清理。`POST /api/host/logs/cleanup` 接受 `{ "retainDays": 30, "confirmed": true }`，保留天数允许 1 至 3650。代理按文件清理已超期的归档日志，不强制轮转，不删除活动文件或备份。成功表示命令执行完成，实际释放空间取决于符合条件的文件。
 - 更新时同步发布 Host、HostAgent 和桌面 Shell，并安装新版应用包。只授予 `host.logs/read` 的账号仍可使用日志流与工具链页签。
-- 「自动计划」弹窗（[LogScheduleModal.vue](src/host-logs/components/LogScheduleModal.vue)）通过窗口标题栏设置入口打开，使用 `GET/PUT /api/host/logs/maintenance-policy` 自行配置日志定时清理与宿主日分区维护计划，同步托管至 `MistyBerry.Tasks`（`harbor-host.logs-cleanup` / `harbor-host.partitions`，任务中心仅只读展示）。
+- 「自动计划」弹窗（[LogScheduleModal.vue](src/host-logs/components/LogScheduleModal.vue)）通过窗口标题栏设置入口打开，使用 `GET/PUT /api/host/logs/maintenance-policy` 自行配置日志定时清理与宿主日分区维护计划，同步托管至 `MistyBerry.Tasks`（`mistyberry-host.logs-cleanup` / `mistyberry-host.partitions`，任务中心仅只读展示）。
 
 ## 工程入口
 
@@ -38,4 +38,4 @@ corepack pnpm build
 corepack pnpm package
 ```
 
-打包生成 `host-logs-1.1.3.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 MistyBerry 桌面中打开。
+打包生成 `host-logs-1.1.3.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `MISTYBERRY_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 MistyBerry 桌面中打开。

@@ -855,7 +855,7 @@ async function copyText(text: string, label: string) {
                 {{ host.username }}@{{ host.host }}:{{ host.port }}
               </div>
               <div class="target-meta mono">
-                {{ t("defaultRemoteDir", { path: host.defaultPath || "/var/backups/harbor" }) }}
+                {{ t("defaultRemoteDir", { path: host.defaultPath || "/var/backups/mistyberry" }) }}
               </div>
             </div>
           </div>

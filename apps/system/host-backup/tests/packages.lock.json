@@ -78,8 +78,8 @@
       },
       "MistyBerry.AppSdk": {
         "type": "Transitive",
-        "resolved": "0.6.1",
-        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+        "resolved": "1.0.0",
+        "contentHash": "3Afv7zFxZWa6Kh6xW+6wvGch4n1F0LJW9MrO9b5J+L7kV09ccXffKZKIfvBjqpOIqmZ7MRlDiXtogQgAk+uD8A=="
       },
       "SQLite": {
         "type": "Transitive",
@@ -156,12 +156,12 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "harbor-backup-server": {
+      "mistyberry-backup-server": {
         "type": "Project",
         "dependencies": {
           "Cronos": "[0.13.0, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
-          "MistyBerry.AppSdk": "[0.6.1, )"
+          "MistyBerry.AppSdk": "[1.0.0, )"
         }
       }
     },

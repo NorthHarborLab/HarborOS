@@ -16,7 +16,7 @@ public sealed partial class M3PackageRuntimeTests
     /// <returns>临时内核的模型目录</returns>
     private string StageDecisionModels()
     {
-        var source = Environment.GetEnvironmentVariable("HARBOR_DECISION_STAGE") ?? throw new InvalidOperationException();
+        var source = Environment.GetEnvironmentVariable("MISTYBERRY_DECISION_STAGE") ?? throw new InvalidOperationException();
         var target = Directory.CreateDirectory(Path.Combine(_tempDir, "decision-models")).FullName;
         Directory.CreateSymbolicLink(Path.Combine(target, "ort"), Path.GetFullPath(Path.Combine(source, "ort")));
         foreach (var file in new[] { "scope-1.json", "scope-2.json", "worker.mjs" })

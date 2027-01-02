@@ -1,6 +1,6 @@
 {
   "name": "@mistyberry/host-terminal",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-2.0.0.tgz",
+    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-3.0.0.tgz",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "lucide-vue-next": "^0.577.0",

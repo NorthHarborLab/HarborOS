@@ -1,4 +1,4 @@
-"""仅测试索引发布协议。使用模拟签名清单，不代替 harbor-packager verify。"""
+"""仅测试索引发布协议。使用模拟签名清单，不代替 mistyberry-packager verify。"""
 
 import hashlib
 import json

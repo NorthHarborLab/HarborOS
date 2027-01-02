@@ -14,7 +14,7 @@
 
 只读卡片按服务端返回的字段显示，未授权的值显示“无权查看”。立即清理需 `audit.settings/cleanup` 和服务端清理许可，确认后按批次回收过期数据。
 
-“编辑配置”只提交 `editableFields` 允许的字段。`retentionDays` 控制审计记录和投递历史的保留天数（1–3650 天），以及自动清理和日分区维护计划。两项计划可使用 Cron 表达式或固定间隔（至少 60 秒），共用调度时区。任务中心只读展示 `harbor-audit.retention` 与 `harbor-audit.partitions`。`exportMaxRows` 可单独编辑，范围为 1–10000 行。
+“编辑配置”只提交 `editableFields` 允许的字段。`retentionDays` 控制审计记录和投递历史的保留天数（1–3650 天），以及自动清理和日分区维护计划。两项计划可使用 Cron 表达式或固定间隔（至少 60 秒），共用调度时区。任务中心只读展示 `mistyberry-audit.retention` 与 `mistyberry-audit.partitions`。`exportMaxRows` 可单独编辑，范围为 1–10000 行。
 
 统计通过 SDK 的 `audit.stats` 访问 `GET /api/audit/stats`（`catalogVersion: 19`），默认近 30 个北京时间自然日。仅展示有明文权限的维度，读取权限撤销后清除对应数据。
 
@@ -30,7 +30,7 @@
 | 启动权限模式 | `any`                                                                                        |
 | 启动权限     | `audit.event/read`, `audit.system/read`, `audit.settings/read`                               |
 | 可选动作     | `audit.event/export`, `audit.system/export`, `audit.settings/edit`, `audit.settings/cleanup` |
-| SDK 制品     | [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz)                      |
+| SDK 制品     | [mistyberry-desktop-sdk-1.0.221.tgz](vendor/mistyberry-desktop-sdk-1.0.221.tgz)                      |
 
 桌面启动需要上表中的任一读取权限。若应用运行期间只剩 `audit.settings/edit`，仍可编辑获准字段，配置值保持隐藏。
 

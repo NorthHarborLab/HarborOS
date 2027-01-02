@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "mistyberry-devkit",
+  "name": "开发者工作箱",
+  "description": "集成本地代码片段笔记、API 调试草稿、桌面小组件与 MistyBerry 文件关联打开的全栈独立软件包",
+  "version": "1.1.8",
+  "icon": "mistyberry:mistyberry-devkit",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 980, "height": 640 },
+  "minSize": { "width": 680, "height": 460 },
+  "capabilities": ["notifications.send", "workspace.read", "ai.invoke", "secrets.read"],
+  "aptDependencies": [
+    { "package": "curl", "minVersion": "7.80" },
+    { "package": "git", "minVersion": "2.30" }
+  ],
+  "widgets": [
+    {
+      "id": "devkit-snippets",
+      "name": "代码片段速览",
+      "icon": "lucide:code-xml",
+      "defaultSize": { "columns": 2, "rows": 2 },
+      "minSize": { "columns": 2, "rows": 1 },
+      "maxSize": { "columns": 4, "rows": 3 },
+      "locales": {
+        "zh-CN": { "name": "代码片段速览", "description": "实时查看工作箱内保存的代码片段" },
+        "en-US": { "name": "DevKit Snippets", "description": "Quickly preview saved code snippets" }
+      }
+    }
+  ],
+  "fileHandlers": [
+    {
+      "id": "open-in-devkit",
+      "name": "用开发者工作箱导入",
+      "icon": "lucide:code-xml",
+      "extensions": [".md", ".json", ".txt", ".ts", ".js", ".cs", ".sh", ".yaml", ".yml"],
+      "supportsDirectories": false,
+      "locales": {
+        "zh-CN": { "name": "用开发者工作箱导入", "description": "将文件内容导入代码片段草稿" },
+        "en-US": { "name": "Import into DevKit", "description": "Open file content as a DevKit snippet draft" }
+      }
+    }
+  ],
+  "backend": { "entrypoint": "mistyberry-devkit-server", "idleTimeoutSeconds": 300 },
+  "locales": {
+    "zh-CN": {
+      "name": "开发者工作箱",
+      "description": "独立全栈 .mbpkg 软件包：私有数据持久化、桌面小组件、文件关联与 OS 系统能力桥接"
+    },
+    "en-US": {
+      "name": "MistyBerry DevKit",
+      "description": "Self-contained full-stack .mbpkg package: snippets widget, file handler & OS capability bridge"
+    }
+  }
+}

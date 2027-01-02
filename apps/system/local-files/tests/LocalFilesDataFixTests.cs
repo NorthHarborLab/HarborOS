@@ -18,10 +18,10 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
     /// </summary>
     public LocalFilesDataFixTests()
     {
-        _tempRoot = Path.Combine(Path.GetTempPath(), "harbor-files-tests-" + Guid.NewGuid().ToString("N"));
+        _tempRoot = Path.Combine(Path.GetTempPath(), "mistyberry-files-tests-" + Guid.NewGuid().ToString("N"));
         var dataDir = Path.Combine(_tempRoot, "app-data");
         Directory.CreateDirectory(dataDir);
-        Environment.SetEnvironmentVariable(HarborAppHost.EnvAppDataDir, dataDir);
+        Environment.SetEnvironmentVariable(MistyBerryAppHost.EnvAppDataDir, dataDir);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
         Assert.Single(deleted["removed"]!.AsArray());
         Assert.Null(index.Changes("grant", first["cursor"]!.ToString(), initial, default)["removed"]);
         Assert.Throws<FileFault>(() => executor.SourceSnapshot(_tempRoot, default));
-        foreach (var marker in new[] { ".harborignore", ".nomedia" })
+        foreach (var marker in new[] { ".mistyberryignore", ".nomedia" })
         {
             var path = Path.Combine(home, marker);
             File.WriteAllText(path, "");
@@ -134,14 +134,14 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
     }
 
     /// <summary>
-    /// 验证零字节 .harborignore 即使在关闭 respectGitignore 时仍无条件排除整棵子树
+    /// 验证零字节 .mistyberryignore 即使在关闭 respectGitignore 时仍无条件排除整棵子树
     /// </summary>
     [Fact]
-    public void EmptyHarborIgnore_ShortCircuitsSubtreeEvenWhenRespectGitignoreIsFalse()
+    public void EmptyMistyBerryIgnore_ShortCircuitsSubtreeEvenWhenRespectGitignoreIsFalse()
     {
         var dir = Path.Combine(_tempRoot, "empty-ignore");
         Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, ".harborignore"), []);
+        File.WriteAllBytes(Path.Combine(dir, ".mistyberryignore"), []);
         File.WriteAllText(Path.Combine(dir, "secret.txt"), "hidden");
 
         var rootMatcher = GitIgnoreMatcher.Parse("");
@@ -175,8 +175,8 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
     /// <param name="marker">无条件排除标记名称</param>
     /// <param name="respect">是否同时启用普通忽略规则</param>
     [Theory]
-    [InlineData(".harborignore", true)]
-    [InlineData(".harborignore", false)]
+    [InlineData(".mistyberryignore", true)]
+    [InlineData(".mistyberryignore", false)]
     [InlineData(".nomedia", true)]
     [InlineData(".nomedia", false)]
     public void MarkerOverridesRulesAndStaleAccess(string marker, bool respect)
@@ -293,7 +293,7 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
         var child = Directory.CreateDirectory(Path.Combine(source, "travel")).FullName;
         var hidden = Directory.CreateDirectory(Path.Combine(source, "private")).FullName;
         File.WriteAllText(Path.Combine(child, "nested.jpg"), "nested");
-        File.WriteAllText(Path.Combine(hidden, ".harborignore"), "");
+        File.WriteAllText(Path.Combine(hidden, ".mistyberryignore"), "");
         File.WriteAllText(Path.Combine(source, "note.txt"), "original");
         File.WriteAllText(Path.Combine(source, ".hidden"), "hidden");
         Directory.CreateSymbolicLink(Path.Combine(source, "link"), _tempRoot);
@@ -325,7 +325,7 @@ public sealed partial class LocalFilesDataFixTests : IDisposable
     public void LibraryDiscoveryGroupsByKeyAndRequiresCapability()
     {
         const string capability = "service.files.libraries";
-        var service = new HarborSdkAppServiceInfo("editor", "library-development", "开发", null, capability, true);
+        var service = new MistyBerrySdkAppServiceInfo("editor", "library-development", "开发", null, capability, true);
         var groups = FileApi.GroupLibraries([service, service, service with { AppId = "agent" },
             service with { ServiceId = "library-work" }, service with { ServiceId = "library-../escape" },
             service with { ServiceId = "library-disabled", HasBackend = false },

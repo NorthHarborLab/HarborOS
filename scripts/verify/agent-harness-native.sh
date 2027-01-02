@@ -2,14 +2,14 @@
 # 在断网沙箱演练 Agent 升级, 模型记账及回退
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-kernel="${HARBOR_KERNEL_DIR:-kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish}"
-packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
-current="${HARBOR_AGENT_STAGE:?请指定 Agent 候选包目录}"
-baseline="${HARBOR_AGENT_BASELINE_STAGE:?请指定正在使用的旧版 Agent 候选目录}"
-runtime="${HARBOR_AI_RUNTIME_STAGE:?请指定 Runtime 候选目录}"
+kernel="${MISTYBERRY_KERNEL_DIR:-kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish}"
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/mistyberry-packager
+current="${MISTYBERRY_AGENT_STAGE:?请指定 Agent 候选包目录}"
+baseline="${MISTYBERRY_AGENT_BASELINE_STAGE:?请指定正在使用的旧版 Agent 候选目录}"
+runtime="${MISTYBERRY_AI_RUNTIME_STAGE:?请指定 Runtime 候选目录}"
 cmp "$runtime/manifest.json" apps/system/ai-runtime/manifest.json
-cmp "$current/manifest.json" apps/harbor-agent/manifest.json
-test "$(jq -r .id "$baseline/manifest.json")" = harbor-agent
+cmp "$current/manifest.json" apps/mistyberry-agent/manifest.json
+test "$(jq -r .id "$baseline/manifest.json")" = mistyberry-agent
 dpkg --compare-versions "$(jq -r .version "$baseline/manifest.json")" lt "$(jq -r .version "$current/manifest.json")"
 test "$(id -u)" -ne 0
 bwrap --unshare-all --die-with-parent --clearenv --new-session \
@@ -18,7 +18,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --ro-bind /etc/os-release /etc/os-release --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
   --ro-bind /var/lib/dpkg/status /var/lib/dpkg/status \
   --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --dir /home/test --tmpfs /run \
-  --ro-bind "$kernel/harbor-kernel" /kernel/harbor-kernel --ro-bind "$kernel/libe_sqlite3.so" /kernel/libe_sqlite3.so \
+  --ro-bind "$kernel/mistyberry-kernel" /kernel/mistyberry-kernel --ro-bind "$kernel/libe_sqlite3.so" /kernel/libe_sqlite3.so \
   --ro-bind "$runtime" /runtime --ro-bind "$packager" /packager --ro-bind "$baseline" /factory --ro-bind "$current" /candidate \
   --setenv PATH /usr/bin:/usr/sbin --setenv HOME /home/test --chdir /tmp bash -seu <<'SANDBOX'
 set -o pipefail
@@ -38,15 +38,15 @@ done
 install_agent() {
   local version=$1 downgrade=$2
   {
-    printf '{"fileName":"harbor-agent.mbpkg","contentBase64":"'
+    printf '{"fileName":"mistyberry-agent.mbpkg","contentBase64":"'
     base64 -w0 "$version.mbpkg"
     printf '","grantedCapabilities":%s,"autoInstallAptDependencies":false,"allowDowngrade":%s}' \
       "$(jq -c .capabilities "/$version/manifest.json")" "$downgrade"
   } > install.json
   call system/apps/install '2*' --data-binary @install.json
-  call apps/harbor-agent/status 200
+  call apps/mistyberry-agent/status 200
   jq -e --arg expected "$(jq -r .version "/$version/manifest.json")" \
-    '.id=="harbor-agent" and .version==$expected' response >/dev/null
+    '.id=="mistyberry-agent" and .version==$expected' response >/dev/null
   jq -r '"installed \(.id) \(.version)"' response
 }
 python3 - <<'PY' &
@@ -68,7 +68,7 @@ class LocalModel(BaseHTTPRequestHandler):
         assert body["stream"] and messages[0]["role"] == "system"
         assert "MistyBerry Agent" in messages[0]["content"] and body["max_tokens"] == 4096
         last = messages[-1]
-        change = {"content": "checked\n[HARBOR_NEXT]"}
+        change = {"content": "checked\n[MISTYBERRY_NEXT]"}
         if body.get("tools"):
             assert {tool["function"]["name"] for tool in body["tools"]} == {"read_file","list_files","apply_patch"}
             if last["role"] == "user":
@@ -95,11 +95,11 @@ class LocalModel(BaseHTTPRequestHandler):
 HTTPServer(('127.0.0.1',18089),LocalModel).serve_forever()
 PY
 model=$!
-export Harbor__DataDirectory=/tmp/native Harbor__SystemPackagesDirectory=/tmp/packages
-export Harbor__WebRootDirectory=/tmp/web Harbor__BindAddress=127.0.0.1
-export Harbor__ShellPort=18081 Harbor__PackagePort=18082 Harbor__DevPreviewPort=18083
-export Harbor__AutoSyncLinuxUsersOnStartup=false
-/kernel/harbor-kernel >kernel.log 2>&1 &
+export MistyBerry__DataDirectory=/tmp/native MistyBerry__SystemPackagesDirectory=/tmp/packages
+export MistyBerry__WebRootDirectory=/tmp/web MistyBerry__BindAddress=127.0.0.1
+export MistyBerry__ShellPort=18081 MistyBerry__PackagePort=18082 MistyBerry__DevPreviewPort=18083
+export MistyBerry__AutoSyncLinuxUsersOnStartup=false
+/kernel/mistyberry-kernel >kernel.log 2>&1 &
 pid=$!
 origin=http://127.0.0.1:18081
 for attempt in {1..120}; do
@@ -111,7 +111,7 @@ call() {
   local route=$1 expected=$2 status
   shift 2
   status=$(curl -sS --max-time 90 -o response -w '%{http_code}' -c session -b session -H "Origin: $origin" \
-    -H "X-Harbor-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@")
+    -H "X-MistyBerry-Shell: 1" -H "Content-Type: application/json" "$origin/api/$route" "$@")
   if [[ $status != $expected ]]; then
     echo "unexpected $route $status" >&2
     jq -c '{code,message}' response >&2 || true
@@ -128,18 +128,18 @@ call system/ai/providers 201 -d '{"name":"test","protocol":"openai-compatible","
 provider=$(jq -er .id response)
 call system/ai/models 201 -d "{\"providerId\":\"$provider\",\"logicalName\":\"runtime\",\"upstreamModel\":\"fixture\",\"inputPricePer1M\":\"1\",\"outputPricePer1M\":\"1\",\"isDefault\":true,\"enabled\":true}" >/dev/null
 install_agent factory false
-route=apps/harbor-agent
+route=apps/mistyberry-agent
 mkdir -p /home/test/project
 call "$route/projects" 200 -d '{"name":"test","rootPath":"/home/test/project","defaultEngine":"custom","defaultApiMode":"assistant"}'
 workspace=$(jq -er .id response)
 call "$route/sessions" 200 -d "{\"workspaceId\":\"$workspace\",\"engine\":\"custom\",\"model\":\"runtime\",\"apiMode\":\"assistant\",\"title\":\"before\"}"
 id=$(jq -er .id response)
-call system/apps/harbor-agent/runtime '2*' -d '{"action":"stop"}'
+call system/apps/mistyberry-agent/runtime '2*' -d '{"action":"stop"}'
 database=$(find /tmp/native -name agent.db -type f)
 test -f "$database"
 sqlite3 "$database" ".backup /tmp/baseline.db"
 install_agent candidate false
-call system/ai/budgets 204 -X PUT -d '{"scopeKey":"app:harbor-agent","dailyLimitUsd":"1","maxOutputTokens":4096,"maxConcurrency":1,"updatedAtMs":0}'
+call system/ai/budgets 204 -X PUT -d '{"scopeKey":"app:mistyberry-agent","dailyLimitUsd":"1","maxOutputTokens":4096,"maxConcurrency":1,"updatedAtMs":0}'
 call "$route/workspaces?projectId=$workspace" 200
 jq -e '.[0].existsOnDisk' response >/dev/null
 call "$route/sessions/$id" 200
@@ -163,7 +163,7 @@ jq -e '.events | any(.metadata.type=="usage" and .payload.total.outputTokens==7)
 printf before > /home/test/project/demo.txt
 call "$route/sessions/$id/turns" 200 -d '{"apiMode":"assistant","skipHistory":true,"mode":"accept-edits","workspaceTools":true,"prompt":"edit"}'
 key=$(jq -er .turnKey response)
-curl -fsS --max-time 30 -b session -H "Origin: $origin" -H "X-Harbor-Shell: 1" -H "Content-Type: application/json" \
+curl -fsS --max-time 30 -b session -H "Origin: $origin" -H "X-MistyBerry-Shell: 1" -H "Content-Type: application/json" \
   "$origin/api/$route/sessions/$id/run" -d "{\"turnKey\":\"$key\"}" >turn.json &
 turn=$!
 for attempt in {1..80}; do
@@ -185,7 +185,7 @@ test "$(cat /home/test/project/demo.txt)" = after
 jq -e '.status=="completed"' turn.json >/dev/null
 call "$route/sessions/$id" 200
 jq -e '.events | any(.content=="patch confirmed")' response >/dev/null
-call system/apps/harbor-agent/runtime '2*' -d '{"action":"stop"}'
+call system/apps/mistyberry-agent/runtime '2*' -d '{"action":"stop"}'
 sqlite3 "$database" ".restore /tmp/baseline.db"
 test "$(sqlite3 "$database" 'PRAGMA integrity_check')" = ok
 install_agent factory true

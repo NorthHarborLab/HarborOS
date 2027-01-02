@@ -38,7 +38,7 @@ const originPort = computed(() => window.location.port || "80");
     </header>
 
     <div class="about-hero">
-      <img class="about-mark" src="/login-assets/mistyberry-mark.png" alt="MistyBerry Desktop Logo" />
+      <img class="about-mark mistyberry-mark" src="/login-assets/mistyberry-mark.png" alt="MistyBerry Desktop Logo" />
       <div>
         <h3>MistyBerry Desktop</h3>
         <p>
@@ -140,7 +140,7 @@ const originPort = computed(() => window.location.port || "80");
 }
 .about-hero h3 {
   margin: 0;
-  color: var(--text-strong);
+  color: var(--brand-ink);
   font-size: 18px;
   font-weight: 600;
 }

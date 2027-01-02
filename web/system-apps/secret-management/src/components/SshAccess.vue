@@ -39,7 +39,7 @@ const selected = computed(() => keys.value.find((row) => row.path === form.value
 const double = computed(
   () =>
     form.value.environment === "prod" ||
-    ["root", "sshd", "daemon", "postgres", "harbor"].includes(form.value.principal),
+    ["root", "sshd", "daemon", "postgres", "mistyberry"].includes(form.value.principal),
 );
 const [Grid, api] = useVbenVxeGrid<DesktopSshCertificate>({
   tableFeatures: { export: false, filter: false, refresh: false, settings: false, views: false },
@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
             请在已绑定的终端核对并批准请求。确认码 <strong>{{ pending.bindingCode }}</strong>
           </p>
           <code
-            >harbor-auth approve --challenge {{ pending.challengeId }} --code
+            >mistyberry-auth approve --challenge {{ pending.challengeId }} --code
             {{ pending.bindingCode }}</code
           >
           <p class="form-help">

@@ -20,7 +20,7 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
     /// <summary>
     /// 隔离的临时数据目录
     /// </summary>
-    private readonly string directory = Directory.CreateTempSubdirectory("harbor-realtime-sse-").FullName;
+    private readonly string directory = Directory.CreateTempSubdirectory("mistyberry-realtime-sse-").FullName;
 
     /// <summary>
     /// 当前测试启动的隔离内核宿主实例
@@ -228,9 +228,9 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
 
         using var resp = await adminClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        Assert.True(resp.Headers.TryGetValues("X-Harbor-Stream-Id", out var streamIds));
+        Assert.True(resp.Headers.TryGetValues("X-MistyBerry-Stream-Id", out var streamIds));
         Assert.False(string.IsNullOrWhiteSpace(streamIds.FirstOrDefault()));
-        Assert.True(resp.Headers.TryGetValues("X-Harbor-Stream-Capabilities", out var caps));
+        Assert.True(resp.Headers.TryGetValues("X-MistyBerry-Stream-Capabilities", out var caps));
         var capHeader = caps.FirstOrDefault() ?? string.Empty;
         Assert.Contains("monitor", capHeader, StringComparison.Ordinal);
         Assert.Contains("notification", capHeader, StringComparison.Ordinal);
@@ -278,7 +278,7 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
         using var adminReq = new HttpRequestMessage(HttpMethod.Get, "desktop/events/stream");
         using var adminResp = await adminClient.SendAsync(adminReq, HttpCompletionOption.ResponseHeadersRead, cts.Token);
         Assert.Equal(HttpStatusCode.OK, adminResp.StatusCode);
-        var adminStreamId = adminResp.Headers.GetValues("X-Harbor-Stream-Id").Single();
+        var adminStreamId = adminResp.Headers.GetValues("X-MistyBerry-Stream-Id").Single();
 
         var hub = app.Services.GetRequiredService<DesktopRealtimeHub>();
         Assert.Equal(0, hub.ActiveMonitorSubscriberCount);
@@ -315,7 +315,7 @@ public sealed class DesktopRealtimeSseTests : IAsyncDisposable
             TimeSpan.FromSeconds(5));
         Assert.Contains("\"status\"", pausedJson, StringComparison.Ordinal);
 
-        // 无 harbor-resources 授权的普通账号订阅监控时必须收到 forbidden 帧
+        // 无 mistyberry-resources 授权的普通账号订阅监控时必须收到 forbidden 帧
         using var memberReq = new HttpRequestMessage(HttpMethod.Get, "desktop/events/stream");
         memberReq.Headers.Add("X-Desktop-Monitor", Convert.ToBase64String(Encoding.UTF8.GetBytes("""{"interval":2000}""")));
         using var memberResp = await memberClient.SendAsync(memberReq, HttpCompletionOption.ResponseHeadersRead, cts.Token);

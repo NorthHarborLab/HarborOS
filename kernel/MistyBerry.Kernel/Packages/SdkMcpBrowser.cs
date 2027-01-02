@@ -20,7 +20,7 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 提供受控浏览器 MCP 服务的固定系统软件包标识
     /// </summary>
-    private const string BrowserProviderAppId = "harbor-browser";
+    private const string BrowserProviderAppId = "mistyberry-browser";
 
     /// <summary>
     /// 清单声明的受控浏览器跨应用服务标识
@@ -30,7 +30,7 @@ public sealed partial class KernelSdkSocketHost
     /// <summary>
     /// 调用 MistyBerry Browser 受控自动化服务所需的显式能力名称
     /// </summary>
-    private const string BrowserMcpCapability = "service.harbor-browser.browser-mcp";
+    private const string BrowserMcpCapability = "service.mistyberry-browser.browser-mcp";
 
     /// <summary>
     /// 浏览器敏感写操作在治理中心审批票据中绑定的固定操作类别标识
@@ -47,12 +47,12 @@ public sealed partial class KernelSdkSocketHost
     /// <returns>经白名单字段投影后的 JSON 响应文本</returns>
     private async Task<string> McpBrowserAsync(
         HttpContext ctx,
-        HarborSdkContextResponse identity,
+        MistyBerrySdkContextResponse identity,
         McpToolCall call,
         CancellationToken ct)
     {
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
-        var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var isDelegated = ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         if (call.Account <= 0 ||
             caller is null ||
             caller.AccountId != call.Account ||
@@ -504,7 +504,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 复核 harbor-browser 服务清单与双方账号/能力授权后将请求经内核监督器转发至 browser-mcp 服务
+    /// 复核 mistyberry-browser 服务清单与双方账号/能力授权后将请求经内核监督器转发至 browser-mcp 服务
     /// </summary>
     /// <param name="ctx">当前 SDK 请求上下文</param>
     /// <param name="identity">调用应用身份</param>
@@ -513,11 +513,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="subPath">固定服务子路径 (observe, interact 或 takeover)</param>
     /// <param name="forwardBody">重构后的白名单 JSON 请求载荷</param>
     /// <param name="ct">异步取消令牌</param>
-    /// <returns>harbor-browser 返回的 JSON 响应对象</returns>
+    /// <returns>mistyberry-browser 返回的 JSON 响应对象</returns>
     private async Task<JsonObject> ForwardToBrowserMcpServiceAsync(
         HttpContext ctx,
-        HarborSdkContextResponse identity,
-        HarborCallerIdentity caller,
+        MistyBerrySdkContextResponse identity,
+        MistyBerryCallerIdentity caller,
         long accountId,
         string subPath,
         JsonObject forwardBody,
@@ -537,10 +537,10 @@ public sealed partial class KernelSdkSocketHost
             throw new FileNotFoundException("MistyBerry Browser package is not installed or has no backend.");
         }
 
-        HarborPackageManifest? manifest;
+        MistyBerryPackageManifest? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize(row.ManifestJson, Sdk.HarborPackageManifest);
+            manifest = JsonSerializer.Deserialize(row.ManifestJson, Sdk.MistyBerryPackageManifest);
         }
         catch (JsonException)
         {
@@ -572,7 +572,7 @@ public sealed partial class KernelSdkSocketHost
         proxyCtx.Response.Body = replyStream;
         proxyCtx.Features.Set(new BrowserMcpDispatch());
 
-        if (!ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken))
+        if (!ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken))
         {
             tidalGate.PrioritizeForeground();
             await ReportPressureAsync(true, "foreground", ct).ConfigureAwait(false);
@@ -613,7 +613,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 按工具类别对 harbor-browser 返回的响应执行严格字段白名单投影
+    /// 按工具类别对 mistyberry-browser 返回的响应执行严格字段白名单投影
     /// </summary>
     /// <param name="toolName">静态目录中的浏览器工具名</param>
     /// <param name="response">上游返回的原始 JSON 对象</param>
@@ -707,7 +707,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 实时复核当前账号活跃状态, 调用方与 harbor-browser 双端启用及用户访问权与能力授权
+    /// 实时复核当前账号活跃状态, 调用方与 mistyberry-browser 双端启用及用户访问权与能力授权
     /// </summary>
     /// <param name="accountId">调用归属账号编号</param>
     /// <param name="callerAppId">调用应用标识</param>

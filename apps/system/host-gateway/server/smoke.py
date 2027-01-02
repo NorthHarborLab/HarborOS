@@ -13,7 +13,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parent
-BINARY = ROOT / "bin/Release/net11.0/linux-x64/publish/harbor-gateway-server"
+BINARY = ROOT / "bin/Release/net11.0/linux-x64/publish/mistyberry-gateway-server"
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):
@@ -69,9 +69,9 @@ class Kernel(http.server.BaseHTTPRequestHandler):
 def check(path, method="GET", data=None, expected=200, caller=True, sudo=False):
     headers = {"Content-Type": "application/json", "Accept-Language": "en-US"}
     if caller:
-        headers["X-Harbor-Account-Id"] = "17"
+        headers["X-MistyBerry-Account-Id"] = "17"
     if sudo:
-        headers["X-Harbor-Sudo-Active"] = "1"
+        headers["X-MistyBerry-Sudo-Active"] = "1"
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(10)
         sock.connect("app.sock")
@@ -166,8 +166,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "obj", prefix="gw") as temp:
           socketserver.UnixStreamServer("sdk.sock", Kernel) as sdk):
         threading.Thread(target=sdk.serve_forever, daemon=True).start()
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
-        env = dict(os.environ, HARBOR_APP_SOCKET="app.sock", HARBOR_APP_DATA_DIR=temp,
-                   HARBOR_APP_INSTANCE_TOKEN="test", HARBOR_KERNEL_SDK_SOCKET="sdk.sock",
+        env = dict(os.environ, MISTYBERRY_APP_SOCKET="app.sock", MISTYBERRY_APP_DATA_DIR=temp,
+                   MISTYBERRY_APP_INSTANCE_TOKEN="test", MISTYBERRY_KERNEL_SDK_SOCKET="sdk.sock",
                    Logging__LogLevel__Default="Warning")
         with subprocess.Popen([BINARY], env=env) as server:
             try:

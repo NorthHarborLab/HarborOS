@@ -17,7 +17,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
     /// <summary>
     /// 隔离测试数据目录路径
     /// </summary>
-    private readonly string _tempDir = Directory.CreateTempSubdirectory("harbor-m2b-").FullName;
+    private readonly string _tempDir = Directory.CreateTempSubdirectory("mistyberry-m2b-").FullName;
 
     /// <summary>
     /// 内嵌宿主机特权守护服务实例
@@ -140,7 +140,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.OK, ticketResp.StatusCode);
         using var ticketDoc = JsonDocument.Parse(await ticketResp.Content.ReadAsStringAsync());
         var bootstrapUrl = ticketDoc.RootElement.GetProperty("bootstrapUrl").GetString()!;
-        Assert.StartsWith("http://192.168.31.88:83/_harbor/preview/bootstrap?ticket=", bootstrapUrl, StringComparison.Ordinal);
+        Assert.StartsWith("http://192.168.31.88:83/_mistyberry/preview/bootstrap?ticket=", bootstrapUrl, StringComparison.Ordinal);
 
         using var rawClient = _app!.GetTestClient();
         using var bootstrapResp = await rawClient.GetAsync(bootstrapUrl);
@@ -149,7 +149,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
         var setCookie = Assert.Single(bootstrapResp.Headers.GetValues("Set-Cookie")).Split(';')[0];
 
         using var forgedReq = new HttpRequestMessage(HttpMethod.Get, "http://192.168.31.88:83/app?hot=1");
-        forgedReq.Headers.Add("Cookie", $"__harbor_preview=port={localDevPort}");
+        forgedReq.Headers.Add("Cookie", $"__mistyberry_preview=port={localDevPort}");
         using var forgedResp = await rawClient.SendAsync(forgedReq);
         Assert.Equal(HttpStatusCode.Unauthorized, forgedResp.StatusCode);
 
@@ -172,7 +172,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
         await _hostAgent.StartAsync();
 
         _app = await KernelApplication.BuildInitializedAsync(
-            ["--Harbor:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
+            ["--MistyBerry:HostAgentAuthTokenFile=" + _hostAgent.AuthTokenFile],
             opts =>
             {
                 opts.DataDirectory = _tempDir;

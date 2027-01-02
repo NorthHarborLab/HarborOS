@@ -5,7 +5,7 @@ import {
   AppSidebarLayout,
   EmptyState,
   useAppLoading,
-  useHarborDesktop,
+  useMistyBerryDesktop,
   type AppNavItem,
   type DesktopHostServiceControlAction,
   type DesktopHostServiceDetail,
@@ -46,7 +46,7 @@ import HostServiceConfirmModal from "./HostServiceConfirmModal.vue";
 import HostServiceDetailModal, { type ServiceDetailTab } from "./HostServiceDetailModal.vue";
 import ServiceTablePane from "./ServiceTablePane.vue";
 
-const { client, feedback, readyPromise } = useHarborDesktop();
+const { client, feedback, readyPromise } = useMistyBerryDesktop();
 const bootLoading = useAppLoading({ delayMs: 100 });
 
 const ready = ref(false);

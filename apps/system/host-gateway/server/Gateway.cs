@@ -12,7 +12,7 @@ namespace MistyBerry.Gateway.Server;
 /// <param name="http">专用探测客户端</param>
 /// <param name="directory">配置目录</param>
 /// <param name="tlsFolder">证书目录</param>
-internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, HttpClient http, string directory, string tlsFolder)
+internal sealed class Gateway(GatewayStore store, IMistyBerryKernelSdkClient sdk, HttpClient http, string directory, string tlsFolder)
 {
     /// <summary>
     /// 防止并行发布覆盖已验证的配置
@@ -102,14 +102,14 @@ internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, Ht
                 secrets = data.Items.Select(item => new SecretOption(item.SecretKey,
                     string.IsNullOrEmpty(item.Name) ? item.SecretKey : item.Name, item.SecretKey)).ToArray();
             }
-            catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException)
+            catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException)
             {
                 ct.ThrowIfCancellationRequested();
             }
         }
         var caddyActive = await ca == "active";
         var nginxActive = await na == "active";
-        return new Overview(File.Exists("/run/harbor/host-agent.sock"), true, $".NET {Environment.Version} Kestrel",
+        return new Overview(File.Exists("/run/mistyberry/host-agent.sock"), true, $".NET {Environment.Version} Kestrel",
             false, [], caddy != null, await cv, caddyActive, nginx != null, await nv, nginxActive,
             nginxActive ? "nginx" : caddyActive ? "caddy" : "builtin", true, store.Sites(), store.Certificates(), secrets);
     }
@@ -162,7 +162,7 @@ internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, Ht
     /// <param name="english">是否使用英文消息</param>
     /// <param name="ct">请求取消令牌</param>
     /// <returns>真实的发布与重载状态</returns>
-    internal async Task<ApplyResult> ApplyAsync(string engine, HarborCallerIdentity caller, bool english, CancellationToken ct)
+    internal async Task<ApplyResult> ApplyAsync(string engine, MistyBerryCallerIdentity caller, bool english, CancellationToken ct)
     {
         ConfigRenderer.Engine(engine);
         if (engine != "builtin" && !caller.SudoActive)
@@ -223,7 +223,7 @@ internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, Ht
     /// <returns>命令是否执行成功</returns>
     private async Task<bool> ExecuteAsync(string binary, string[] args, CancellationToken ct)
     {
-        var result = await sdk.ExecHostCommandAsync(new HarborSdkHostExecRequest(binary, args,
+        var result = await sdk.ExecHostCommandAsync(new MistyBerrySdkHostExecRequest(binary, args,
             TimeoutSeconds: 10, RunAsCallerUid: false), ct);
         return result is { ExitCode: 0, TimedOut: false };
     }
@@ -267,7 +267,7 @@ internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, Ht
                 ? (english ? "Configuration reloaded" : "配置已重载")
                 : (english ? "Reload failed" : "重载失败"));
         }
-        catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or IOException or OperationCanceledException)
+        catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or IOException or OperationCanceledException)
         {
             ct.ThrowIfCancellationRequested();
             return new ApplyResult(engine, false, false, english ? "Host operation failed" : "宿主机操作失败");
@@ -302,10 +302,10 @@ internal sealed class Gateway(GatewayStore store, IHarborKernelSdkClient sdk, Ht
         {
             try
             {
-                await sdk.WriteAuditAsync(new HarborSdkAuditWriteRequest("gateway", "gateway.apply", engine,
+                await sdk.WriteAuditAsync(new MistyBerrySdkAuditWriteRequest("gateway", "gateway.apply", engine,
                     outcome, $"account={account}"), timeout.Token);
             }
-            catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException)
+            catch (Exception ex) when (ex is MistyBerrySdkException or HttpRequestException or OperationCanceledException)
             {
                 return;
             }

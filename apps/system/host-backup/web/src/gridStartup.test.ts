@@ -20,7 +20,7 @@ vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
     permissions: { can, subscribe() {} },
     hostBackup: { list, listPlans, listTargets },
   }),
-  useHarborDesktop: ({
+  useMistyBerryDesktop: ({
     client,
     onReady,
   }: {

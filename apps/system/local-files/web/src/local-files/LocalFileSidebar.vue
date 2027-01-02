@@ -325,7 +325,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         </div>
         <div class="lf-index-card-sub">
           <template v-if="indexStatus">
-            <span v-if="!sudoMode" class="lf-mono">~/.harbor</span>
+            <span v-if="!sudoMode" class="lf-mono">~/.mistyberry</span>
             <span v-if="!sudoMode"> · </span>
             {{ indexStatus.totalEntries.toLocaleString(desktopLocale) }} 条 ·
             {{ formatBytes(indexStatus.databaseBytes) }}
@@ -333,7 +333,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           </template>
           <template v-else>
             <template v-if="sudoMode">点击管理系统索引</template>
-            <template v-else><span class="lf-mono">~/.harbor</span> · 点击管理索引</template>
+            <template v-else><span class="lf-mono">~/.mistyberry</span> · 点击管理索引</template>
           </template>
         </div>
       </button>

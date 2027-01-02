@@ -58,7 +58,7 @@ export interface AppManifest {
   fileHandlers?: DesktopFileHandlerDefinition[];
   intents?: DesktopAppIntentDefinition[];
   commands?: DesktopAppCommandDefinition[];
-  hpkgBackend?: boolean;
+  mbpkgBackend?: boolean;
   hostMonitor?: boolean;
   hostPorts?: boolean;
   hostGateway?: boolean;

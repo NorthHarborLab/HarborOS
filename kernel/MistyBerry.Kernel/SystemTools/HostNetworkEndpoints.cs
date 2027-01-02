@@ -22,9 +22,9 @@ internal sealed partial class CoreApi
     internal static void MapHostNetwork(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/network", invoke(api =>
-            api.WithAccess("harbor-net", () => api.HostResult(api.GetHostNetworkSnapshot))));
+            api.WithAccess("mistyberry-net", () => api.HostResult(api.GetHostNetworkSnapshot))));
         routes.MapPost("/system/host/network/preview-ticket", invoke(api =>
-            api.WithAccess("harbor-net", async () => await api.IssueDevPreviewTicket(await api.Read(KernelJsonContext.Default.DevPreviewTicketInput)), "network.preview-ticket")));
+            api.WithAccess("mistyberry-net", async () => await api.IssueDevPreviewTicket(await api.Read(KernelJsonContext.Default.DevPreviewTicketInput)), "network.preview-ticket")));
     }
 
     /// <summary>
@@ -90,7 +90,7 @@ internal sealed partial class CoreApi
             TimeSpan.FromSeconds(60));
         var desktopConfig = ThreeOriginResolver.BuildDesktopConfig(context, options, KernelApplication.KernelVersion);
         var previewOrigin = desktopConfig.DevPreviewOrigin.TrimEnd('/');
-        var bootstrapUrl = $"{previewOrigin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
+        var bootstrapUrl = $"{previewOrigin}/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
         var response = new DevPreviewTicketDto(
             input.Port,
             ticket,

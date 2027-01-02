@@ -322,7 +322,7 @@ public sealed class HostNetworkRollbackCoordinator : IAsyncDisposable, IDisposab
     }
 
     /// <summary>
-    /// 校验并移除指定 WireGuard 虚拟网卡及其专属策略路由和 HARBOR-WG-* 转发链规则
+    /// 校验并移除指定 WireGuard 虚拟网卡及其专属策略路由和 MISTYBERRY-WG-* 转发链规则
     /// </summary>
     /// <param name="request">WireGuard 下线请求</param>
     /// <param name="cancellationToken">异步取消令牌</param>

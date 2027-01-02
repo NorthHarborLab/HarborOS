@@ -195,7 +195,7 @@ function toggleDb(name: string, checked: boolean) {
           </div>
           <input
             v-model="draft.targetPath"
-            :placeholder="draft.targetDeviceId ? 'harbor-backups' : '/mnt/usb-backup/harbor'"
+            :placeholder="draft.targetDeviceId ? 'mistyberry-backups' : '/mnt/usb-backup/mistyberry'"
             :disabled="busy"
           />
         </div>
@@ -230,7 +230,7 @@ function toggleDb(name: string, checked: boolean) {
         </label>
         <label class="field">
           远端 SFTP 目录
-          <input v-model="draft.targetPath" placeholder="/var/backups/harbor" :disabled="busy" />
+          <input v-model="draft.targetPath" placeholder="/var/backups/mistyberry" :disabled="busy" />
         </label>
       </template>
 

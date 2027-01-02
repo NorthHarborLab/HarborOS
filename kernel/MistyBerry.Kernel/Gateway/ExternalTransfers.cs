@@ -204,11 +204,11 @@ internal static class ExternalTransfers
     /// </summary>
     private const string Landing = """
         <!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Harbor · 共享</title>
+        <title>MistyBerry · 共享</title>
         <style nonce="__NONCE__">
         :root{font:15px/1.6 system-ui;color-scheme:light dark}body{margin:4vh auto;max-width:80rem;padding:1rem;text-align:center}
         input,button{font:inherit;padding:.5rem;border-radius:.4rem;max-width:90%;margin:.5rem}img{max-height:75vh;max-width:100%}
-        </style><main><h1 id="heading">Harbor</h1><p id="notice" role="status"></p>
+        </style><main><h1 id="heading">MistyBerry</h1><p id="notice" role="status"></p>
         <input hidden id="file" type="file" accept="image/jpeg,image/png,image/webp" aria-label="照片">
         <input hidden id="code" aria-label="访问码" placeholder="访问码" maxlength="12" autocomplete="off">
         <button id="go" hidden></button><div><img id="view" alt="" hidden></div></main>

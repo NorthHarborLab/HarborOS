@@ -22,27 +22,27 @@ internal sealed partial class CoreApi
     internal static void MapHostOps(RouteGroupBuilder routes, Func<Func<CoreApi, Task<IResult>>, RequestDelegate> invoke)
     {
         routes.MapGet("/system/host/services", invoke(api =>
-            api.WithAccess("harbor-services", () => api.HostResult(api.HostServices))));
+            api.WithAccess("mistyberry-services", () => api.HostResult(api.HostServices))));
         routes.MapGet("/system/host/services/favorites", invoke(api =>
-            api.WithAccess("harbor-services", api.HostServiceFavorites)));
+            api.WithAccess("mistyberry-services", api.HostServiceFavorites)));
         routes.MapPut("/system/host/services/{unit}/favorite", invoke(api =>
-            api.WithAccess("harbor-services", api.HostSetServiceFavorite)));
+            api.WithAccess("mistyberry-services", api.HostSetServiceFavorite)));
         routes.MapGet("/system/host/services/{unit}/detail", invoke(api =>
-            api.WithAccess("harbor-services", () => api.HostResult(api.HostUnitDetail))));
+            api.WithAccess("mistyberry-services", () => api.HostResult(api.HostUnitDetail))));
         routes.MapGet("/system/host/services/{unit}/logs", invoke(api =>
-            api.WithAccess("harbor-services", () => api.HostResult(api.HostUnitLogs))));
+            api.WithAccess("mistyberry-services", () => api.HostResult(api.HostUnitLogs))));
         routes.MapPost("/system/host/services/{unit}/action", invoke(api =>
-            api.WithSudoAccess("harbor-services", () => api.HostResult(api.HostServiceAction), "host.service.action")));
+            api.WithSudoAccess("mistyberry-services", () => api.HostResult(api.HostServiceAction), "host.service.action")));
         routes.MapPost("/system/host/services/daemon-reload", invoke(api =>
-            api.WithSudoAccess("harbor-services", () => api.HostResult(api.HostServiceDaemonReload), "host.service.daemon-reload")));
+            api.WithSudoAccess("mistyberry-services", () => api.HostResult(api.HostServiceDaemonReload), "host.service.daemon-reload")));
         routes.MapGet("/system/host/apt/packages", invoke(api =>
-            api.WithAccess("harbor-apt", () => api.HostResult(api.HostPackages))));
+            api.WithAccess("mistyberry-apt", () => api.HostResult(api.HostPackages))));
         routes.MapGet("/system/host/apt/sources", invoke(api =>
-            api.WithAccess("harbor-apt", () => api.HostResult(api.HostSources))));
+            api.WithAccess("mistyberry-apt", () => api.HostResult(api.HostSources))));
         routes.MapGet("/system/host/apt/history", invoke(api =>
-            api.WithAccess("harbor-apt", api.HostAptHistory)));
+            api.WithAccess("mistyberry-apt", api.HostAptHistory)));
         routes.MapPost("/system/host/apt/action", invoke(api =>
-            api.WithSudoAccess("harbor-apt", () => api.HostResult(api.HostAptAction), "host.apt.action")));
+            api.WithSudoAccess("mistyberry-apt", () => api.HostResult(api.HostAptAction), "host.apt.action")));
         routes.MapGet("/system/host/logs", invoke(api =>
             api.WithAccess("system-logs", () => api.HostResult(api.HostJournal))));
         routes.MapGet("/system/host/toolchain", invoke(api =>

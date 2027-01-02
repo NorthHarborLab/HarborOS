@@ -108,7 +108,7 @@ internal sealed record McpTool(string Name, string Description, string? Capabili
     /// 从执行规则生成兼容现有 SDK 的静态描述符
     /// </summary>
     /// <returns>包含完整输入约束的工具条目</returns>
-    internal HarborSdkMcpToolDescriptor Describe()
+    internal MistyBerrySdkMcpToolDescriptor Describe()
     {
         var schema = new JsonObject
         {
@@ -161,11 +161,11 @@ internal static class McpToolCatalog
         var query = new McpField("query", Max: 120);
         var provider = new McpField("provider", Max: 80);
         var app = new McpField("appId", Max: 100);
-        var photos = "service.harbor-photos.media-search";
+        var photos = "service.mistyberry-photos.media-search";
         var files = "service.local-files.discovery";
-        var agentTasks = "service.harbor-agent.tasks";
-        var browserMcp = "service.harbor-browser.browser-mcp";
-        var boardMcp = "service.harbor-board.board-mcp";
+        var agentTasks = "service.mistyberry-agent.tasks";
+        var browserMcp = "service.mistyberry-browser.browser-mcp";
+        var boardMcp = "service.mistyberry-board.board-mcp";
         return
         [
             new("host.pulse", "读取宿主机资源与磁盘健康摘要", "host.pulse", [], true, AllowBackgroundRead: true),
@@ -174,44 +174,44 @@ internal static class McpToolCatalog
             new("tasks.list", "列出本账号和应用的后台任务", "tasks.write", [], true, AllowBackgroundRead: true),
             new("workspace.list", "列出受控工作区的相对目录", "workspace.read", [new("path", Max: 1024, Optional: true)], true),
             new("workspace.read", "读取受控工作区内的文本文件", "workspace.read", [new("path", Max: 1024)], true),
-            new("media.search", "在相册中查看匹配的照片", photos, [provider, query], Provider: "harbor-photos"),
+            new("media.search", "在相册中查看匹配的照片", photos, [provider, query], Provider: "mistyberry-photos"),
             new("secrets.proxy", "经受控代理访问已授权目标", "secrets.proxy", [new("method", Max: 6), new("url", Max: 4096), new("headers", "object", Optional: true), new("body", Min: 0, Max: 32768, Optional: true), new("contentType", Max: 128, Optional: true), operation with { Optional = true }]),
             new("files.search", "在授权目录内查找文件", files, [new("grantToken", Min: 64, Max: 64, Hex: true), query, new("limit", "integer", 1, 20, true)], Provider: "local-files"),
             new("files.stat", "查询文件版本的基础元数据", files, [reference], Provider: "local-files"),
             new("files.locate", "在文件管理中定位授权版本", files, [reference], Provider: "local-files"),
-            new("media.timeline", "在相册中查看时间范围内的照片", photos, [provider, new("from", "integer", 0, long.MaxValue), new("to", "integer", 1, long.MaxValue)], Provider: "harbor-photos"),
-            new("media.albums", "在相册中查看相册列表", photos, [provider], Provider: "harbor-photos"),
-            new("media.locate", "在相册中定位所选相册", photos, [provider, new("album", Min: 32, Max: 32, Hex: true)], Provider: "harbor-photos"),
+            new("media.timeline", "在相册中查看时间范围内的照片", photos, [provider, new("from", "integer", 0, long.MaxValue), new("to", "integer", 1, long.MaxValue)], Provider: "mistyberry-photos"),
+            new("media.albums", "在相册中查看相册列表", photos, [provider], Provider: "mistyberry-photos"),
+            new("media.locate", "在相册中定位所选相册", photos, [provider, new("album", Min: 32, Max: 32, Hex: true)], Provider: "mistyberry-photos"),
             new("tasks.get", "读取指定任务的进度与状态", "tasks.write", [task], AllowBackgroundRead: true),
             new("tasks.cancel", "申请取消运行中的任务", "tasks.write", [task, expected, operation]),
             new("tasks.retry", "请求执行方以新编号重试任务", "tasks.write", [task, expected, operation]),
             new("packages.list", "列出当前账号可见的已安装软件", "packages.read", [new("after", Max: 100, Optional: true)], AllowBackgroundRead: true),
             new("packages.inspect", "查看已安装软件的公开声明", "packages.read", [app], AllowBackgroundRead: true),
-            new("packages.checkUpdates", "核对受信缓存中的可用更新", "packages.read", [app], Provider: "harbor-store", AllowBackgroundRead: true),
+            new("packages.checkUpdates", "核对受信缓存中的可用更新", "packages.read", [app], Provider: "mistyberry-store", AllowBackgroundRead: true),
             new("host.storage", "读取存储容量和磁盘健康概况", "host.storage", [], Provider: "host-disks", AllowBackgroundRead: true),
             new("host.services", "查询指定系统服务的运行状态", "host.services", [new("unit", Max: 128)], Provider: "host-services", AllowBackgroundRead: true),
             new("host.pressure", "查看当前资源调度压力", "host.pulse", [], AllowBackgroundRead: true),
-            new("models.list", "查询本地模型目录", photos, [provider], Provider: "harbor-photos", AllowBackgroundRead: true),
-            new("models.status", "检查指定本地模型的状态", photos, [provider, new("model", Max: 64)], Provider: "harbor-photos", AllowBackgroundRead: true),
-            new("models.capabilities", "查看提供方公开的模型用途", photos, [provider], Provider: "harbor-photos", AllowBackgroundRead: true),
+            new("models.list", "查询本地模型目录", photos, [provider], Provider: "mistyberry-photos", AllowBackgroundRead: true),
+            new("models.status", "检查指定本地模型的状态", photos, [provider, new("model", Max: 64)], Provider: "mistyberry-photos", AllowBackgroundRead: true),
+            new("models.capabilities", "查看提供方公开的模型用途", photos, [provider], Provider: "mistyberry-photos", AllowBackgroundRead: true),
             new("approvals.request", "提交待人工决定的操作申请", null, [operation, new("operationKind", Max: 80), new("targetVersion", Max: 2048), new("inputDigest", Min: 64, Max: 64, Hex: true), new("costMicros", "integer", 0, 1000000000), new("ttlSeconds", "integer", 30, 3600)]),
             new("approvals.status", "查询当前应用的申请状态", null, [operation], AllowBackgroundRead: true),
             new("audit.query", "查询本次操作的脱敏审计", null, [operation], AllowBackgroundRead: true),
             new("operations.receipt", "查询本次操作的执行回执", null, [operation], AllowBackgroundRead: true),
-            new("agent.tasks.create", "向 MistyBerry Agent 派发受控分析或独立工作树任务", agentTasks, [new("workspaceId", Max: 128), new("mode", Max: 32), new("prompt", Max: 32768), new("engine", Max: 32, Optional: true), operation], Provider: "harbor-agent"),
-            new("agent.tasks.status", "查询 MistyBerry Agent 受控派工任务状态", agentTasks, [task], Provider: "harbor-agent", AllowBackgroundRead: true),
-            new("agent.tasks.cancel", "取消 MistyBerry Agent 受控派工任务", agentTasks, [task, operation], Provider: "harbor-agent"),
+            new("agent.tasks.create", "向 MistyBerry Agent 派发受控分析或独立工作树任务", agentTasks, [new("workspaceId", Max: 128), new("mode", Max: 32), new("prompt", Max: 32768), new("engine", Max: 32, Optional: true), operation], Provider: "mistyberry-agent"),
+            new("agent.tasks.status", "查询 MistyBerry Agent 受控派工任务状态", agentTasks, [task], Provider: "mistyberry-agent", AllowBackgroundRead: true),
+            new("agent.tasks.cancel", "取消 MistyBerry Agent 受控派工任务", agentTasks, [task, operation], Provider: "mistyberry-agent"),
             new("ai.quota", "读取当前账号和应用的 AI 预算与本机 CLI 配额只读摘要", "ai.invoke", [], true, AllowBackgroundRead: true),
-            new("browser.observe", "在受控隔离沙箱会话仓中导航网页或采集脱敏语义快照与截图", browserMcp, [new("profileKind", Min: 1, Max: 32), new("profileId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("url", Min: 1, Max: 2048, Optional: true), new("sessionId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
-            new("browser.interact", "在前台受控浏览器会话中执行带快照指纹校验的页面交互或经人工批准的敏感提交", browserMcp, [operation, new("sessionId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("refId", Min: 1, Max: 32, Optional: true), new("expectedNodeDigest", Min: 64, Max: 64, Optional: true, Hex: true), new("text", Min: 1, Max: 4096, Optional: true), new("sensitivity", Min: 1, Max: 16, Optional: true), new("consentId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
-            new("browser.takeover", "请求将指定受控浏览器会话切换为人工同屏接管并启用隐私幕布", browserMcp, [new("sessionId", Min: 1, Max: 64), new("reason", Min: 1, Max: 240)], Reusable: false, Provider: "harbor-browser", AllowBackgroundRead: false),
-            new("board.workspaces.match", "按任务关键词与语义元数据匹配候选个人白板工作空间及状态泳道", boardMcp, [new("query", Min: 1, Max: 200, Optional: true), new("includeArchived", "integer", 0, 1, Optional: true), new("limit", "integer", 1, 20, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
-            new("board.workspaces.inspect", "读取指定个人白板工作空间的状态泳道, 统计计数, 便签与近期任务快照", boardMcp, [new("workspaceId", Min: 1, Max: 64)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
-            new("board.tasks.search", "在个人白板中按工作空间, 关键词, 状态或优先级检索任务项及图片时间摘要", boardMcp, [new("workspaceId", Min: 1, Max: 64, Optional: true), new("query", Min: 1, Max: 200, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("limit", "integer", 1, 50, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: true),
-            new("board.workspaces.create", "按幂等操作号创建带默认状态泳道的个人白板工作空间", boardMcp, [operation, new("name", Min: 1, Max: 80), new("description", Min: 1, Max: 1000, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
-            new("board.tasks.create", "在目标白板工作空间或状态泳道内幂等创建任务卡片并自动排布坐标", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("title", Min: 1, Max: 200), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 1, 100000, Optional: true), new("dependsOnTaskId", Min: 1, Max: 64, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
-            new("board.tasks.update", "基于乐观锁版本号幂等更新白板任务内容, 时间或状态泳道归属", boardMcp, [operation, new("taskId", Min: 1, Max: 64), new("expectedRevision", "integer", 1, long.MaxValue), new("title", Min: 1, Max: 200, Optional: true), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 0, 100000, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false),
-            new("board.tasks.link", "在同一白板工作空间的任务卡片间建立或解除依赖与关联连线", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("fromTaskId", Min: 1, Max: 64), new("toTaskId", Min: 1, Max: 64), new("kind", Min: 1, Max: 24), new("action", Min: 1, Max: 16, Optional: true)], Reusable: false, Provider: "harbor-board", AllowBackgroundRead: false)
+            new("browser.observe", "在受控隔离沙箱会话仓中导航网页或采集脱敏语义快照与截图", browserMcp, [new("profileKind", Min: 1, Max: 32), new("profileId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("url", Min: 1, Max: 2048, Optional: true), new("sessionId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "mistyberry-browser", AllowBackgroundRead: false),
+            new("browser.interact", "在前台受控浏览器会话中执行带快照指纹校验的页面交互或经人工批准的敏感提交", browserMcp, [operation, new("sessionId", Min: 1, Max: 64), new("action", Min: 1, Max: 32), new("refId", Min: 1, Max: 32, Optional: true), new("expectedNodeDigest", Min: 64, Max: 64, Optional: true, Hex: true), new("text", Min: 1, Max: 4096, Optional: true), new("sensitivity", Min: 1, Max: 16, Optional: true), new("consentId", Min: 1, Max: 64, Optional: true)], Reusable: false, Provider: "mistyberry-browser", AllowBackgroundRead: false),
+            new("browser.takeover", "请求将指定受控浏览器会话切换为人工同屏接管并启用隐私幕布", browserMcp, [new("sessionId", Min: 1, Max: 64), new("reason", Min: 1, Max: 240)], Reusable: false, Provider: "mistyberry-browser", AllowBackgroundRead: false),
+            new("board.workspaces.match", "按任务关键词与语义元数据匹配候选个人白板工作空间及状态泳道", boardMcp, [new("query", Min: 1, Max: 200, Optional: true), new("includeArchived", "integer", 0, 1, Optional: true), new("limit", "integer", 1, 20, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: true),
+            new("board.workspaces.inspect", "读取指定个人白板工作空间的状态泳道, 统计计数, 便签与近期任务快照", boardMcp, [new("workspaceId", Min: 1, Max: 64)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: true),
+            new("board.tasks.search", "在个人白板中按工作空间, 关键词, 状态或优先级检索任务项及图片时间摘要", boardMcp, [new("workspaceId", Min: 1, Max: 64, Optional: true), new("query", Min: 1, Max: 200, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("limit", "integer", 1, 50, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: true),
+            new("board.workspaces.create", "按幂等操作号创建带默认状态泳道的个人白板工作空间", boardMcp, [operation, new("name", Min: 1, Max: 80), new("description", Min: 1, Max: 1000, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: false),
+            new("board.tasks.create", "在目标白板工作空间或状态泳道内幂等创建任务卡片并自动排布坐标", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("title", Min: 1, Max: 200), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 1, 100000, Optional: true), new("dependsOnTaskId", Min: 1, Max: 64, Optional: true), new("linkedPath", Min: 1, Max: 512, Optional: true), new("linkedUrl", Min: 1, Max: 1024, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: false),
+            new("board.tasks.update", "基于乐观锁版本号幂等更新白板任务内容, 时间或状态泳道归属", boardMcp, [operation, new("taskId", Min: 1, Max: 64), new("expectedRevision", "integer", 1, long.MaxValue), new("title", Min: 1, Max: 200, Optional: true), new("description", Min: 1, Max: 6000, Optional: true), new("sectionId", Min: 1, Max: 64, Optional: true), new("status", Min: 1, Max: 24, Optional: true), new("priority", Min: 1, Max: 16, Optional: true), new("tagsCsv", Min: 1, Max: 240, Optional: true), new("checklistLines", Min: 1, Max: 4000, Optional: true), new("startAtMs", "integer", 0, long.MaxValue, Optional: true), new("dueAtMs", "integer", 0, long.MaxValue, Optional: true), new("remindAtMs", "integer", 0, long.MaxValue, Optional: true), new("estimatedMinutes", "integer", 0, 100000, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: false),
+            new("board.tasks.link", "在同一白板工作空间的任务卡片间建立或解除依赖与关联连线", boardMcp, [operation, new("workspaceId", Min: 1, Max: 64), new("fromTaskId", Min: 1, Max: 64), new("toTaskId", Min: 1, Max: 64), new("kind", Min: 1, Max: 24), new("action", Min: 1, Max: 16, Optional: true)], Reusable: false, Provider: "mistyberry-board", AllowBackgroundRead: false)
         ];
     }
 }

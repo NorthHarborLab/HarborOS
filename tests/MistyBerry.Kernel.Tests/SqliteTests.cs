@@ -21,7 +21,7 @@ public sealed class SqliteTests : IDisposable
     /// <summary>
     /// 保存当前测试独占的临时目录
     /// </summary>
-    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("harbor-sqlite-");
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("mistyberry-sqlite-");
 
     /// <summary>
     /// 创建位于独立子目录中的测试数据库
@@ -199,15 +199,15 @@ public sealed class SqliteTests : IDisposable
     {
         await using var db = CreateDatabase();
         var mapped = await db.QuerySingleOrDefaultAsync(
-            "SELECT 5000000000, 42, 1, 'harbor', X'00FF', 1234, NULL;", row =>
+            "SELECT 5000000000, 42, 1, 'mistyberry', X'00FF', 1234, NULL;", row =>
             {
                 Assert.Equal(5000000000L, row.GetInt64(0));
                 Assert.Equal(row.GetInt64(0), row.GetNullableInt64(0));
                 Assert.Equal(42, row.GetInt32(1));
                 Assert.Equal(row.GetInt32(1), row.GetNullableInt32(1));
                 Assert.True(row.GetBoolean(2));
-                Assert.Equal("harbor", row.GetString(3));
-                Assert.Equal("harbor", row.GetNullableString(3));
+                Assert.Equal("mistyberry", row.GetString(3));
+                Assert.Equal("mistyberry", row.GetNullableString(3));
                 Assert.Equal(new byte[] { 0, 255 }, row.GetBytes(4));
                 Assert.Equal(row.GetBytes(4), row.GetNullableBytes(4));
                 Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1234), row.GetUtcFromUnixMs(5));

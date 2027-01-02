@@ -115,11 +115,11 @@ describe("devApiClient iframe protocol", () => {
     });
     await client.exportHttp({
       collectionId: "188000000000000101",
-      filePath: "/srv/harbor/api.http",
+      filePath: "/srv/mistyberry/api.http",
     });
     expect(capability.exportHttp).toHaveBeenCalledWith({
       collectionId: "188000000000000101",
-      filePath: "/srv/harbor/api.http",
+      filePath: "/srv/mistyberry/api.http",
     });
   });
 

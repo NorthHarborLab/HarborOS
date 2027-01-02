@@ -74,14 +74,14 @@ defineExpose({
 </script>
 
 <template>
-  <div class="harbor-top-tabs-layout">
-    <header class="harbor-top-tabs-layout__bar">
-      <div v-if="$slots.leading" class="harbor-top-tabs-layout__leading">
+  <div class="mistyberry-top-tabs-layout">
+    <header class="mistyberry-top-tabs-layout__bar">
+      <div v-if="$slots.leading" class="mistyberry-top-tabs-layout__leading">
         <slot name="leading" />
       </div>
 
       <div
-        class="harbor-top-tabs-layout__tablist"
+        class="mistyberry-top-tabs-layout__tablist"
         role="tablist"
         aria-orientation="horizontal"
         :aria-label="resolvedAriaLabel"
@@ -93,7 +93,7 @@ defineExpose({
           :ref="(el) => setButtonRef(item.id, el)"
           type="button"
           role="tab"
-          class="harbor-top-tabs-layout__tab"
+          class="mistyberry-top-tabs-layout__tab"
           :class="{ 'is-active': activeId === item.id }"
           :aria-selected="activeId === item.id"
           :aria-controls="`${baseId}-panel`"
@@ -104,23 +104,23 @@ defineExpose({
           @keydown="handleKeydown($event, item.id)"
         >
           <AppIcon v-if="item.icon" :name="item.icon" :size="16" />
-          <span class="harbor-top-tabs-layout__label">{{ item.label }}</span>
+          <span class="mistyberry-top-tabs-layout__label">{{ item.label }}</span>
           <span
             v-if="item.badge !== undefined && item.badge !== ''"
-            class="harbor-top-tabs-layout__badge"
+            class="mistyberry-top-tabs-layout__badge"
           >
             {{ item.badge }}
           </span>
-          <span class="harbor-top-tabs-layout__indicator" aria-hidden="true" />
+          <span class="mistyberry-top-tabs-layout__indicator" aria-hidden="true" />
         </button>
       </div>
 
-      <div v-if="$slots.actions" class="harbor-top-tabs-layout__actions">
+      <div v-if="$slots.actions" class="mistyberry-top-tabs-layout__actions">
         <slot name="actions" :active-id="activeId" :active-item="activeItem" />
       </div>
     </header>
 
-    <div v-if="$slots.toolbar" class="harbor-top-tabs-layout__subtoolbar">
+    <div v-if="$slots.toolbar" class="mistyberry-top-tabs-layout__subtoolbar">
       <slot name="toolbar" :active-id="activeId" :active-item="activeItem" />
     </div>
 
@@ -128,7 +128,7 @@ defineExpose({
       :id="`${baseId}-panel`"
       role="tabpanel"
       :aria-labelledby="activeId ? `${baseId}-tab-${activeId}` : undefined"
-      class="harbor-top-tabs-layout__content"
+      class="mistyberry-top-tabs-layout__content"
       :class="{ 'is-padded': contentPadding }"
     >
       <AppPageTransition
@@ -136,7 +136,7 @@ defineExpose({
         :direction="transitionDirection"
         :disabled="!animated"
       >
-        <div class="harbor-top-tabs-layout__page">
+        <div class="mistyberry-top-tabs-layout__page">
           <slot :active-id="activeId" :active-item="activeItem" />
         </div>
       </AppPageTransition>
@@ -146,7 +146,7 @@ defineExpose({
 </template>
 
 <style scoped>
-.harbor-top-tabs-layout {
+.mistyberry-top-tabs-layout {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -158,7 +158,7 @@ defineExpose({
   color: var(--text);
 }
 
-.harbor-top-tabs-layout__bar {
+.mistyberry-top-tabs-layout__bar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -169,14 +169,14 @@ defineExpose({
   border-bottom: 1px solid var(--border);
 }
 
-.harbor-top-tabs-layout__leading {
+.mistyberry-top-tabs-layout__leading {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
 }
 
-.harbor-top-tabs-layout__tablist {
+.mistyberry-top-tabs-layout__tablist {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -186,11 +186,11 @@ defineExpose({
   scrollbar-width: none;
 }
 
-.harbor-top-tabs-layout__tablist::-webkit-scrollbar {
+.mistyberry-top-tabs-layout__tablist::-webkit-scrollbar {
   display: none;
 }
 
-.harbor-top-tabs-layout__tab {
+.mistyberry-top-tabs-layout__tab {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -214,30 +214,30 @@ defineExpose({
     color var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-top-tabs-layout__tab:hover:not(:disabled) {
+.mistyberry-top-tabs-layout__tab:hover:not(:disabled) {
   color: var(--text);
   background-color: var(--control-hover);
 }
 
-.harbor-top-tabs-layout__tab.is-active {
+.mistyberry-top-tabs-layout__tab.is-active {
   font-weight: 600;
   color: var(--text-strong);
   background-color: var(--surface);
 }
 
-.harbor-top-tabs-layout__tab:disabled {
+.mistyberry-top-tabs-layout__tab:disabled {
   color: var(--text-subtle);
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.harbor-top-tabs-layout__tab:focus-visible {
+.mistyberry-top-tabs-layout__tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   box-shadow: none;
 }
 
-.harbor-top-tabs-layout__indicator {
+.mistyberry-top-tabs-layout__indicator {
   position: absolute;
   bottom: 0;
   left: 50%;
@@ -254,12 +254,12 @@ defineExpose({
     opacity var(--motion-fast, 120ms) var(--motion-ease-standard, ease-out);
 }
 
-.harbor-top-tabs-layout__tab.is-active .harbor-top-tabs-layout__indicator {
+.mistyberry-top-tabs-layout__tab.is-active .mistyberry-top-tabs-layout__indicator {
   transform: scaleX(1);
   opacity: 1;
 }
 
-.harbor-top-tabs-layout__badge {
+.mistyberry-top-tabs-layout__badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -274,12 +274,12 @@ defineExpose({
   border-radius: 999px;
 }
 
-.harbor-top-tabs-layout__tab.is-active .harbor-top-tabs-layout__badge {
+.mistyberry-top-tabs-layout__tab.is-active .mistyberry-top-tabs-layout__badge {
   color: var(--accent-text);
   background-color: var(--accent-soft);
 }
 
-.harbor-top-tabs-layout__actions {
+.mistyberry-top-tabs-layout__actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -287,12 +287,12 @@ defineExpose({
   margin-left: auto;
 }
 
-.harbor-top-tabs-layout__subtoolbar {
+.mistyberry-top-tabs-layout__subtoolbar {
   flex: none;
   border-bottom: 1px solid var(--border);
 }
 
-.harbor-top-tabs-layout__content {
+.mistyberry-top-tabs-layout__content {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -302,11 +302,11 @@ defineExpose({
   overflow: auto;
 }
 
-.harbor-top-tabs-layout__content.is-padded .harbor-top-tabs-layout__page {
+.mistyberry-top-tabs-layout__content.is-padded .mistyberry-top-tabs-layout__page {
   padding: 16px;
 }
 
-.harbor-top-tabs-layout__page {
+.mistyberry-top-tabs-layout__page {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -315,8 +315,8 @@ defineExpose({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .harbor-top-tabs-layout__tab,
-  .harbor-top-tabs-layout__indicator {
+  .mistyberry-top-tabs-layout__tab,
+  .mistyberry-top-tabs-layout__indicator {
     transition: none;
   }
 }

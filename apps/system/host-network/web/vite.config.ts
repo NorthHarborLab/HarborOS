@@ -8,7 +8,7 @@ const isolationHeaders = {
   "Cross-Origin-Resource-Policy": "cross-origin",
 };
 
-const port = Number(process.env.HARBOR_MODULE_PORT ?? 5748);
+const port = Number(process.env.MISTYBERRY_MODULE_PORT ?? 5748);
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),

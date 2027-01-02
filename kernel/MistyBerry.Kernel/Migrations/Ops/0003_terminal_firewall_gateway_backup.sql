@@ -1,4 +1,4 @@
--- HarborOS 运维数据库 (os_ops.db) M2-C 终端 SSH 配置、防火墙策略、反向代理网关与系统加密备份表
+-- MistyBerry 运维数据库 (os_ops.db) M2-C 终端 SSH 配置、防火墙策略、反向代理网关与系统加密备份表
 
 CREATE TABLE ssh_profiles (
     id INTEGER PRIMARY KEY,

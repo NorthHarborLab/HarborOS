@@ -123,11 +123,11 @@ test("distinguishes quoted fixture code from actual imports in Vue scripts", (t)
 test("checks each desktop SDK consumer against its own immutable release", (t) => {
   const { directory } = fixture(t);
   const lock = {
-    archives: { "1.0.0": sdkIntegrity("first"), "2.0.0": sdkIntegrity("second") },
-    applications: { first: "1.0.0", second: "2.0.0" },
+    archives: { "1.0.0": sdkIntegrity("first"), "3.0.0": sdkIntegrity("second") },
+    applications: { first: "1.0.0", second: "3.0.0" },
   };
-  const first = "vendor/harbor-desktop-sdk-1.0.0.tgz";
-  const second = "vendor/mistyberry-desktop-sdk-2.0.0.tgz";
+  const first = "vendor/mistyberry-desktop-sdk-1.0.0.tgz";
+  const second = "vendor/mistyberry-desktop-sdk-3.0.0.tgz";
   writeFileSync(resolve(directory, first), "first");
   writeFileSync(resolve(directory, second), "second");
   const check = (id, file) => checkDesktopSdk(lock, id, directory, "file:" + file);

@@ -88,11 +88,11 @@ internal static class Program
         }
         await output.WriteLineAsync("""
             MistyBerry Ark · 离线交接 / Offline handover
-            seal    SELECTION NEW.harbor-ark SHARE1 SHARE2 SHARE3
+            seal    SELECTION NEW.mistyberry-ark SHARE1 SHARE2 SHARE3
             verify  ARK SHARE1 SHARE2 ID
             find    ARK SHARE1 SHARE2 ID TERM
             restore ARK SHARE1 SHARE2 ID NEW_DIRECTORY
-            rotate  ARK SHARE1 SHARE2 ID NEW.harbor-ark NEW1 NEW2 NEW3
+            rotate  ARK SHARE1 SHARE2 ID NEW.mistyberry-ark NEW1 NEW2 NEW3
             ID = 原账号或指定收件人 / Source account or named recipient
             """);
         return 2;

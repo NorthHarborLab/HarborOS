@@ -12,22 +12,22 @@ internal sealed class HostStorageConfigurationWriter
     /// <summary>
     /// /etc/fstab 中 MistyBerry 专属托管区块起始标记
     /// </summary>
-    public const string FstabBeginMarker = "# BEGIN HARBOR MANAGED MOUNTS";
+    public const string FstabBeginMarker = "# BEGIN MISTYBERRY MANAGED MOUNTS";
 
     /// <summary>
     /// /etc/fstab 中 MistyBerry 专属托管区块结束标记
     /// </summary>
-    public const string FstabEndMarker = "# END HARBOR MANAGED MOUNTS";
+    public const string FstabEndMarker = "# END MISTYBERRY MANAGED MOUNTS";
 
     /// <summary>
     /// mdadm.conf 中 MistyBerry 专属托管区块起始标记
     /// </summary>
-    public const string MdadmBeginMarker = "# BEGIN HARBOR MANAGED ARRAYS";
+    public const string MdadmBeginMarker = "# BEGIN MISTYBERRY MANAGED ARRAYS";
 
     /// <summary>
     /// mdadm.conf 中 MistyBerry 专属托管区块结束标记
     /// </summary>
-    public const string MdadmEndMarker = "# END HARBOR MANAGED ARRAYS";
+    public const string MdadmEndMarker = "# END MISTYBERRY MANAGED ARRAYS";
 
     /// <summary>
     /// 配置文件独立锁存放目录
@@ -42,10 +42,10 @@ internal sealed class HostStorageConfigurationWriter
     /// <summary>
     /// 初始化系统存储配置原子写入器实例
     /// </summary>
-    /// <param name="lockDirectory">锁目录默认 /run/harbor/locks/disks</param>
+    /// <param name="lockDirectory">锁目录默认 /run/mistyberry/locks/disks</param>
     /// <param name="fstabValidator">可选自定义候选 fstab 语法与语义校验器</param>
     public HostStorageConfigurationWriter(
-        string lockDirectory = "/run/harbor/locks/disks",
+        string lockDirectory = "/run/mistyberry/locks/disks",
         Func<string, (bool Valid, string? ErrorMessage)>? fstabValidator = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(lockDirectory);
@@ -404,7 +404,7 @@ internal sealed class HostStorageConfigurationWriter
         ValidateSafeSingleLineTokenOrThrow(entry.Options, "Options");
 
         if (string.IsNullOrWhiteSpace(entry.MountPoint)
-            || !entry.MountPoint.StartsWith("/mnt/harbor/", StringComparison.Ordinal)
+            || !entry.MountPoint.StartsWith("/mnt/mistyberry/", StringComparison.Ordinal)
             || entry.MountPoint.Contains('\n', StringComparison.Ordinal)
             || entry.MountPoint.Contains('\r', StringComparison.Ordinal)
             || entry.MountPoint.Contains('\0', StringComparison.Ordinal))
@@ -412,7 +412,7 @@ internal sealed class HostStorageConfigurationWriter
             throw new HostBridgeException(
                 422,
                 "fstab_mountpoint_restricted",
-                $"托管持久化挂载点必须位于 /mnt/harbor/ 受控目录下: {entry.MountPoint}");
+                $"托管持久化挂载点必须位于 /mnt/mistyberry/ 受控目录下: {entry.MountPoint}");
         }
     }
 
@@ -502,9 +502,9 @@ internal sealed class HostStorageConfigurationWriter
         var parentDir = Path.GetDirectoryName(fullTarget)
                         ?? throw new HostBridgeException(500, "storage_config_invalid_dir", $"无效的配置文件路径 {targetPath}");
         var fileName = Path.GetFileName(fullTarget);
-        var tempName = $".{fileName}.harbor-{Guid.NewGuid():N}.tmp";
+        var tempName = $".{fileName}.mistyberry-{Guid.NewGuid():N}.tmp";
         var tempPath = Path.Combine(parentDir, tempName);
-        var backupPath = Path.Combine(parentDir, $".{fileName}.harbor.bak");
+        var backupPath = Path.Combine(parentDir, $".{fileName}.mistyberry.bak");
         var utf8Bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(candidateContent);
 
         var mode = 0x1a4;

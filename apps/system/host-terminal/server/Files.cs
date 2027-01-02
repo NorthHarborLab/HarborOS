@@ -297,7 +297,7 @@ internal sealed class Files(ProfileStore store, Ssh ssh, string directory)
             }
             else
             {
-                using var data = LinuxPty.MemoryFile("harbor_text", bytes.ToArray());
+                using var data = LinuxPty.MemoryFile("mistyberry_text", bytes.ToArray());
                 await target.Remote.Run($"put {Quote(LinuxPty.PathOf(data))} {Quote(full)}", ct);
             }
             return new(full, "", Convert.ToHexString(SHA256.HashData(bytes)), bytes.Length);

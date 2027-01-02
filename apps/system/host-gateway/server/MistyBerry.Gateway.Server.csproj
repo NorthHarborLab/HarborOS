@@ -2,12 +2,12 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
-    <AssemblyName>harbor-gateway-server</AssemblyName>
+    <AssemblyName>mistyberry-gateway-server</AssemblyName>
     <RootNamespace>MistyBerry.Gateway.Server</RootNamespace>
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MistyBerry.AppSdk" Version="0.6.1" />
+    <PackageReference Include="MistyBerry.AppSdk" Version="1.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 </Project>

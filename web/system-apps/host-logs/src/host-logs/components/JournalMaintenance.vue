@@ -145,7 +145,7 @@ async function submit() {
     </template>
     <p v-if="!cleaning || backupFirst">
       完整日志将压缩为 Journal Export 文件，保存在宿主机的
-      <code>/var/backups/harbor-journal</code> 目录，仅 root 可读。
+      <code>/var/backups/mistyberry-journal</code> 目录，仅 root 可读。
     </p>
     <p v-if="!connected" class="danger" role="alert">宿主代理连接已断开</p>
     <p v-if="error" class="danger" role="alert">{{ outcome }} {{ error }}</p>

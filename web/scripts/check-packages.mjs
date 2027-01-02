@@ -41,17 +41,17 @@ for (const path of globSync("apps/system/*/manifest.json").sort()) {
 }
 for (const id of expected) if (!seen.has(id)) errors.push("缺失 " + id);
 const other = new Set([
-  "harbor-agent",
-  "harbor-apiman",
-  "harbor-board",
-  "harbor-browser",
-  "harbor-code",
-  "harbor-db",
-  "harbor-devkit",
-  "harbor-docker",
-  "harbor-ladder",
-  "harbor-mind",
-  "harbor-photos",
+  "mistyberry-agent",
+  "mistyberry-apiman",
+  "mistyberry-board",
+  "mistyberry-browser",
+  "mistyberry-code",
+  "mistyberry-db",
+  "mistyberry-devkit",
+  "mistyberry-docker",
+  "mistyberry-ladder",
+  "mistyberry-mind",
+  "mistyberry-photos",
 ]);
 for (const path of globSync("apps/*/manifest.json")) {
   const { id } = JSON.parse(readFileSync(path, "utf8"));

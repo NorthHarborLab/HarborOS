@@ -42,7 +42,7 @@ internal sealed partial class CoreApi
         SqliteDatabase db,
         MasterKeyProvider keys,
         KernelOptions options,
-        IHarborHostBridge hostBridge)
+        IMistyBerryHostBridge hostBridge)
     {
         app.MapGet("/api/system/events/stream", Invoke(api => api.StreamDesktopEventsAsync()));
         app.MapGet("/api/desktop/events/stream", Invoke(api => api.StreamDesktopEventsAsync()));
@@ -77,7 +77,7 @@ internal sealed partial class CoreApi
     /// </summary>
     /// <returns>拥有访问权限时返回 true</returns>
     private bool CanReadHostMonitor() =>
-        User.Profile.IsAdmin || MatchesAppGrant("harbor-resources", User.Profile.GrantedAppIds);
+        User.Profile.IsAdmin || MatchesAppGrant("mistyberry-resources", User.Profile.GrantedAppIds);
 
     /// <summary>
     /// 在不断开 SSE 长连接的情况下原位更新指定连接的监控订阅参数
@@ -256,8 +256,8 @@ internal sealed partial class CoreApi
         context.Response.Headers["X-Accel-Buffering"] = "no";
         if (realtimeHandle is not null)
         {
-            context.Response.Headers["X-Harbor-Stream-Id"] = realtimeHandle.StreamId;
-            context.Response.Headers["X-Harbor-Stream-Capabilities"] = DesktopStreamCapabilitiesHeader;
+            context.Response.Headers["X-MistyBerry-Stream-Id"] = realtimeHandle.StreamId;
+            context.Response.Headers["X-MistyBerry-Stream-Capabilities"] = DesktopStreamCapabilitiesHeader;
         }
 
         CancellationTokenSource? heartbeatCts = null;

@@ -35,12 +35,12 @@ internal sealed class Envelope(string directory)
     /// <summary>
     /// HBK1 附加认证数据
     /// </summary>
-    private static ReadOnlySpan<byte> AadV1 => "harbor.os.backup.hbk.v1"u8;
+    private static ReadOnlySpan<byte> AadV1 => "mistyberry.os.backup.hbk.v1"u8;
 
     /// <summary>
     /// HBK2 分块附加认证数据前缀
     /// </summary>
-    private static ReadOnlySpan<byte> AadV2Prefix => "harbor.os.backup.hbk.v2"u8;
+    private static ReadOnlySpan<byte> AadV2Prefix => "mistyberry.os.backup.hbk.v2"u8;
 
     /// <summary>
     /// 主密钥文件仅允许属主读写

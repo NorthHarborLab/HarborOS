@@ -24,20 +24,20 @@ pnpm --version
 | 目录 | 定位与职责 | 构建/隔离约束 |
 | --- | --- | --- |
 | `kernel/MistyBerry.Kernel` | Native AOT 主微内核宿主（`:81` / `:82` / `:83`、Minimal APIs、SDK UDS 服务、事件总线、MCP 网关、包管理） | `<PublishAot>true</PublishAot>`，位于 `MistyBerry.slnx` |
-| `kernel/MistyBerry.HostAgent` | root 特权宿主机守护进程（`/run/harbor/host-agent.sock`） | `<PublishAot>true</PublishAot>`，**仅允许引用 `MistyBerry.HostBridge`** |
+| `kernel/MistyBerry.HostAgent` | root 特权宿主机守护进程（`/run/mistyberry/host-agent.sock`） | `<PublishAot>true</PublishAot>`，**仅允许引用 `MistyBerry.HostBridge`** |
 | `kernel/MistyBerry.HostBridge` | 零反射宿主机受控原语库（进程、PTY、磁盘、防火墙、网络、APT） | 基础库零内部反向引用，**严禁混入应用业务代码** |
 | `kernel/MistyBerry.Sqlite` | 统一嵌入式 SQLite（WAL）访问层与写门控 | 唯一允许直接实例化 `SqliteConnection` / `SqliteCommand` 的工程 |
 | `kernel/MistyBerry.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
 | `sdk/MistyBerry.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
 | `sdk/MistyBerry.Packager` | `.mbpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
 | `apps/system/` | 24 项受保护系统 `.mbpkg` 软件包源码与 `build-system-mbpkgs.sh` | **禁止**加入 `MistyBerry.slnx` 与 `web/pnpm-workspace.yaml` |
-| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-mbpkg-生态)，含 [MistyBerry Browser](../apps/harbor-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
+| `apps/mistyberry-*` | 11 款[独立应用](../README.md#内置套件与官方-mbpkg-生态)，含 [MistyBerry Browser](../apps/mistyberry-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
 | `tests/MistyBerry.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
 | `scripts/verify/` | Roslyn AST 门禁（`csharp-guard`）、离线沙箱校验、全量验收脚本 | 按[测试矩阵](testing.md)执行并记录覆盖范围 |
 | `scripts/sdk/` | SDK 制品导出脚本（`export-sdk-artifacts.sh`） | 开发环境导出与正式发布的差异见第 3 节 |
-| `deploy/systemd/` | `harbor-host-agent.service`、`harbor-kernel.service` | 生产宿主托管单元 |
+| `deploy/systemd/` | `mistyberry-host-agent.service`、`mistyberry-kernel.service` | 生产宿主托管单元 |
 | `deploy/kiosk-optional/` | 可选 Debian 开机直进 Chromium 全屏桌面脚本 | 默认无需启用 |
 
 ### 编译期强制属性（`Directory.Build.props` / `Directory.Build.targets`）
@@ -126,7 +126,7 @@ bash scripts/sdk/export-sdk-artifacts.sh
 
 [导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 MistyBerry.AppSdk、MistyBerry.Sqlite、MistyBerry.Vector、MistyBerry.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 MistyBerry Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-MistyBerry.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
+MistyBerry.AppSdk 当前版为 1.0.0。仅导出当前版本的 SDK。旧版应用必须从源码升级。版本组合见 [SDK 契约](sdk.md) 和[全新安装决策](adr/0074-mistyberry-identities.md)。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
@@ -161,14 +161,14 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 新增接口先确定调用主体、信任边界、能力、失败响应、审计和撤销行为。按[安全规范](security.md)逐条检查授权，按[存储规范](database.md)确认数据所有者。
 
 1. **`HostAgent` 双重校验与凭据隔离**
-   - `harbor-host-agent` 通过 `--socket /run/harbor/host-agent.sock --allow-uid <内核服务UID> --auth-token-file /run/harbor/host-agent.token` 启动，强制同时校验 `SO_PEERCRED` UID 与共享鉴权令牌。
-   - `/run/harbor/host-agent.token` 权限固定 `0600 root:root`，仅经 `systemd` `LoadCredential=host-agent-token:/run/harbor/host-agent.token` 注入 `harbor-kernel.service` 的 `%d/host-agent-token`。
+   - `mistyberry-host-agent` 通过 `--socket /run/mistyberry/host-agent.sock --allow-uid <内核服务UID> --auth-token-file /run/mistyberry/host-agent.token` 启动，强制同时校验 `SO_PEERCRED` UID 与共享鉴权令牌。
+   - `/run/mistyberry/host-agent.token` 权限固定 `0600 root:root`，仅经 `systemd` `LoadCredential=host-agent-token:/run/mistyberry/host-agent.token` 注入 `mistyberry-kernel.service` 的 `%d/host-agent-token`。
    - `AppProcessSupervisor` 拉起任何 `.mbpkg` 子进程时必须剥离该凭据及相关内核敏感环境变量。
 2. **进程隔离与资源控制**
    - 使用 `cgroup v2`（`systemd-run --scope`）实施内存/CPU/进程数限制；使用 `bwrap` 运行无网或受限文件系统任务；配合 `TidalExecutionGate` 与 `host.process.control`（`SIGSTOP`/`SIGCONT`/`SIGKILL`）实现资源退让与强制止损。
 3. **零隐式调用方身份（Zero Ambient Authority）**
    - `BackendLifecycle.cs` 内的 `lastCallers` 仅用于观测，**绝不得作为后台或 SDK 接口鉴权回退来源**。
-   - SDK UDS 端点严禁轻信未经过内核核验的 `X-Harbor-Account-Id` 请求头；受托后台任务必须通过 `RegisterDelegatedCaller` 显式注册带 TTL 的任务令牌，并强制设置 `SudoActive = false`。
+   - SDK UDS 端点严禁轻信未经过内核核验的 `X-MistyBerry-Account-Id` 请求头；受托后台任务必须通过 `RegisterDelegatedCaller` 显式注册带 TTL 的任务令牌，并强制设置 `SudoActive = false`。
 4. **跨端口 Cookie / CSRF 与 `:83` 预览代理**
    - RFC 6265 Cookie 不区分端口（同一主机不同端口虽跨源，Cookie 仍可共享），因此 `:81` 状态变更请求与 `:83` WebSocket 升级必须校验 `Origin`；`:83` 代理必须剥离请求 `Authorization` 与上游响应 `Set-Cookie`。
 5. **密钥保护与硬件封存**
@@ -183,7 +183,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
    - 统一 SSE 推送流（`/api/system/events/stream`、`/api/desktop/events/stream`）及原位动态订阅端点（`POST /api/desktop/events/subscription`）必须按订阅账号与软件授权过滤，并在下发前定期复核会话、管理员降权与应用撤权状态。应用与桌面小组件除主动点击刷新、首屏初始化和恢复可见同步外，实时数据统一通过该 SSE 通道获取，禁止定时轮询或自建常驻 SSE 连接（见[前端规范](frontend.md#实时数据刷新与统一-sse-推送约束)）。
    - `McpTicketAndGateway.cs` 采用静态零反射 JSON-RPC 路由与任务级 `McpCapabilityTicket`，严禁引入反射扫描。
 8. **文件隐私边界（`local-files`）**
-   - 目录树中的 `.harborignore` / `.nomedia` 标记文件（**包括 0 字节空文件**）必须无条件短路忽略其所在子树。
+   - 目录树中的 `.mistyberryignore` / `.nomedia` 标记文件（**包括 0 字节空文件**）必须无条件短路忽略其所在子树。
    - `local_file_privacy_exclusions` 规则必须在列目录、搜索、读取、传输、文件监听全链路统一生效，且按需惰性计算 `content_sha256`。
 9. **AI 预算、调用诊断与 Embedding 错误语义**
    - [AI 运行时](../apps/system/ai-runtime/README.md) 独立发布。首次部署先准备工厂包与配套内核。兼容的模型或 CLI 协议升级只替换运行时包，不重启内核。活动调用期间升级返回 HTTP 409，待任务结束后重试。
@@ -234,4 +234,4 @@ bash scripts/verify/verify-mistyberry.sh
 
 1. 对照[测试矩阵](testing.md)补查独立应用、系统包及前端 lint。记录实际测试数量和所有跳过项。旧目录前端构建不等于已生成正式签名系统包。
 2. 按[打包规范](packaging.md)核对交付清单、签名与无网报告，按[部署手册](deployment.md)执行备份、切换、冒烟和回退。开发启动脚本不适用于生产。
-3. 由维护者确认发布结果，更新[变更日志](../CHANGELOG.md)。生产环境 `/opt/harbor/ladder/` 始终独立，禁止覆盖或清理。
+3. 由维护者确认发布结果，更新[变更日志](../CHANGELOG.md)。生产环境 `/opt/mistyberry/ladder/` 始终独立，禁止覆盖或清理。

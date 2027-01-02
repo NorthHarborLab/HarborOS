@@ -82,14 +82,14 @@ it("round-trips the fixed audit client for person and system kinds without downl
   await client.createExport(
     {
       fields: ["eventId", "occurredAtUtc"],
-      filters: { sourceService: "harbor-packages", to: undefined },
+      filters: { sourceService: "mistyberry-packages", to: undefined },
     },
     "system",
   );
   expect(audit.createExport).toHaveBeenCalledExactlyOnceWith(
     {
       fields: ["eventId", "occurredAtUtc"],
-      filters: { sourceService: "harbor-packages" },
+      filters: { sourceService: "mistyberry-packages" },
     },
     "system",
   );

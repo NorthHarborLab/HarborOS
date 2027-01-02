@@ -655,7 +655,7 @@ internal sealed partial class CoreApi
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
         }
 
-        var chat = new HarborSdkAiChatRequest(Messages: input.Messages.Select(m => new HarborSdkAiMessage(m.Role, m.Content)).ToArray(),
+        var chat = new MistyBerrySdkAiChatRequest(Messages: input.Messages.Select(m => new MistyBerrySdkAiMessage(m.Role, m.Content)).ToArray(),
             Temperature: input.Temperature);
         var policy = KernelSdkSocketHost.ChatPolicy(input.Model, chat, false);
         var (reply, usage, _, _, _) = await Supervisor.ChatRuntimeAsync(chat, policy, body =>

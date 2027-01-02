@@ -15,10 +15,10 @@ it("builds a route-bound single-message translation request without chat-only op
   };
 
   expect(
-    buildTranslationRequest(configuration, testDefinition("translation"), "  Harbor  "),
+    buildTranslationRequest(configuration, testDefinition("translation"), "  MistyBerry  "),
   ).toEqual({
     maxOutputTokens: 3000,
-    messages: [{ parts: [{ text: "Harbor", type: "text" }], role: "User" }],
+    messages: [{ parts: [{ text: "MistyBerry", type: "text" }], role: "User" }],
     mode: "complete",
     model: "translation.primary",
     requiredCapabilities: "Text, Translation",

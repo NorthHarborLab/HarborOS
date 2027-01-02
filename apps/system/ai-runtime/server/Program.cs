@@ -9,8 +9,8 @@ if (args.Length != 0)
     return;
 }
 
-var path = Environment.GetEnvironmentVariable(HarborAppHost.EnvAppSocket) ?? throw new InvalidOperationException();
-var key = Convert.FromHexString(Environment.GetEnvironmentVariable(HarborAppHost.EnvInstanceToken) ?? throw new InvalidOperationException());
+var path = Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvAppSocket) ?? throw new InvalidOperationException();
+var key = Convert.FromHexString(Environment.GetEnvironmentVariable(MistyBerryAppHost.EnvInstanceToken) ?? throw new InvalidOperationException());
 if (key.Length != 32 || !Path.IsPathFullyQualified(path))
 {
     throw new InvalidOperationException();

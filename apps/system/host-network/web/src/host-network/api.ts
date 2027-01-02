@@ -1,6 +1,6 @@
 import {
   desktopLocale,
-  isHarborBackendError,
+  isMistyBerryBackendError,
   openAppIntent,
   type createDesktopClient,
   type DesktopSudoStatus,
@@ -18,7 +18,7 @@ import type {
   WireGuardPeerInput,
 } from "./types";
 
-const ROLLBACK_TOKEN_SESSION_KEY = "harbor.host-network.rollback-token";
+const ROLLBACK_TOKEN_SESSION_KEY = "mistyberry.host-network.rollback-token";
 
 export type HostNetworkDesktopClient = ReturnType<typeof createDesktopClient>;
 
@@ -261,7 +261,7 @@ export function isUserCancelledError(error: unknown): boolean {
 }
 
 export function isSudoElevationRequiredError(error: unknown): boolean {
-  if (isHarborBackendError(error)) {
+  if (isMistyBerryBackendError(error)) {
     const lower = error.code.toLowerCase();
     if (lower === "sudo_elevation_required" || lower === "sudo-elevation-required") {
       return true;

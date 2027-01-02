@@ -46,7 +46,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseHarborMe(value: unknown, profile?: Record<string, unknown>): CurrentUser {
+function parseMistyBerryMe(value: unknown, profile?: Record<string, unknown>): CurrentUser {
   if (!isRecord(value)) throw new Error("用户响应格式错误");
   const id = String(value.id ?? "");
   const username = String(value.username ?? "");
@@ -216,7 +216,7 @@ async function sessionRequest<T>(
   if (options.signal?.aborted) controller.abort();
   const headers = new Headers(options.headers);
   headers.set("Accept", accept);
-  headers.set("X-Harbor-Shell", "1");
+  headers.set("X-MistyBerry-Shell", "1");
   if (typeof options.body === "string" && options.body && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
   const sourceInstanceId = options.signal ? desktopRequestOrigins.get(options.signal) : undefined;
@@ -390,7 +390,7 @@ export const authApi = {
   async me(): Promise<CurrentUser> {
     const rawMe = await rawRequest("/api/auth/me");
     const rawProfile = await rawRequest("/api/auth/profile").catch(() => undefined);
-    return parseHarborMe(rawMe, isRecord(rawProfile) ? rawProfile : undefined);
+    return parseMistyBerryMe(rawMe, isRecord(rawProfile) ? rawProfile : undefined);
   },
   async access(): Promise<AccessResponse> {
     const rawMe = await rawRequest("/api/auth/me");
@@ -405,7 +405,7 @@ export const authApi = {
       isRecord(rawMe) && Array.isArray(rawMe.allowedAppIds)
         ? rawMe.allowedAppIds.filter((id): id is string => typeof id === "string")
         : [];
-    return synthesizeAccess(parseHarborMe(rawMe), allowedAppIds, catalog);
+    return synthesizeAccess(parseMistyBerryMe(rawMe), allowedAppIds, catalog);
   },
   async logout(): Promise<void> {
     await rawRequest("/api/auth/logout", { method: "POST", body: "{}" });

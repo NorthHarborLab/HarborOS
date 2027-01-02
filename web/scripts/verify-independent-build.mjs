@@ -53,7 +53,7 @@ export async function verifyIndependentBuild(argv = []) {
   const shellBefore = await hashes(shellDirectory);
   const sourceBefore = await hashes(app.directory, app.directory, true);
   const temporaryRoot = await mkdtemp(
-    resolve(realpathSync.native(tmpdir()), "harbor-independent-module-"),
+    resolve(realpathSync.native(tmpdir()), "mistyberry-independent-module-"),
   );
   const repositoryRelative = relative(repositoryRoot, temporaryRoot);
   if (!repositoryRelative.startsWith("..") && !isAbsolute(repositoryRelative))
@@ -105,7 +105,7 @@ export async function verifyIndependentBuild(argv = []) {
       const content = await readFile(resolve(project, "dist", file), "utf8");
       if (
         forbidden.some((needle) => content.includes(needle)) ||
-        /src\/services\/Harbor\.[^/]+\/management\/[^/]+\/src\//.test(content)
+        /src\/services\/MistyBerry\.[^/]+\/management\/[^/]+\/src\//.test(content)
       )
         throw new Error(`Built output contains a repository or private source reference: ${file}`);
     }

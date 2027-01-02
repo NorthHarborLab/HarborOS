@@ -6,7 +6,7 @@ test("governance center supports AI settlement, dissent, break-glass ceremony, a
 }) => {
   await installSession(page);
   await page.addInitScript(() => {
-    (window as { __HARBOR_TEST_TIMELOCK_SECONDS__?: number }).__HARBOR_TEST_TIMELOCK_SECONDS__ = 1;
+    (window as { __MISTYBERRY_TEST_TIMELOCK_SECONDS__?: number }).__MISTYBERRY_TEST_TIMELOCK_SECONDS__ = 1;
   });
 
   const recordedCalls: Array<{ path: string; method: string; body: unknown }> = [];
@@ -80,7 +80,7 @@ test("governance center supports AI settlement, dissent, break-glass ceremony, a
         {
           invocationId: "ai-42",
           accountId: 1,
-          callerSource: "app:harbor-agent",
+          callerSource: "app:mistyberry-agent",
           modelLogicalName: "gpt-reasoner",
           meter: "tokens",
           costDecimal: "0.125",
@@ -171,7 +171,7 @@ test("governance center supports AI settlement, dissent, break-glass ceremony, a
   // Dissent viewer & submission
   await page.getByTestId("gov-nav-timelocks").click();
   await expect(page.getByTestId("gov-dissent-item-d-1")).toBeVisible();
-  await page.getByTestId("gov-dissent-target").fill("pkg:harbor-agent");
+  await page.getByTestId("gov-dissent-target").fill("pkg:mistyberry-agent");
   await page.getByTestId("gov-dissent-summary").fill("Upgrade pause");
   await page.getByTestId("gov-dissent-detail").fill("Hold upgrade pending integration test sign-off");
   await page.getByTestId("gov-dissent-submit").click();
@@ -209,7 +209,7 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
   await page.route("**/api/desktop/companion/snapshot", (route) =>
     json(route, {
       state: {
-        appId: "harbor-mind",
+        appId: "mistyberry-mind",
         status: "attention",
         summary: "Two proposals ready",
         updatedAtMs: Date.now(),
@@ -217,7 +217,7 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
       proposals: [
         {
           proposalId: "p-photos",
-          appId: "harbor-photos",
+          appId: "mistyberry-photos",
           dedupeKey: "k-photos",
           kind: "discovery",
           title: "Summer beach album",
@@ -234,14 +234,14 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
         },
         {
           proposalId: "p-diff",
-          appId: "harbor-agent",
+          appId: "mistyberry-agent",
           dedupeKey: "k-diff",
           kind: "proposal",
           title: "Dispatch worktree diff",
           summary: "Ready for review",
           actionPayloadJson: JSON.stringify({
             cardType: "diff",
-            title: "harbor-dispatch/dsp_1",
+            title: "mistyberry-dispatch/dsp_1",
             baseCommit: "abcdef1234567890",
             changedFilesCount: 2,
             insertions: 18,
@@ -275,7 +275,7 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
   await page.getByTestId("overlay-drop-zone").evaluate((zone) => {
     const dt = new DataTransfer();
     dt.setData(
-      "application/x-harbor-ref",
+      "application/x-mistyberry-ref",
       JSON.stringify({ kind: "file", id: "ref-1", label: "README.md", path: "/srv/README.md" }),
     );
     zone.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -292,10 +292,10 @@ test("mica overlay host renders photo and diff rich cards and handles drag-drop 
 
 test("主脑窗口隐藏底部工作条，最小化和关闭时保留草稿与折叠状态", async ({ page }) => {
   await page.addInitScript(() => {
-    if (window === window.top) sessionStorage.setItem("harbor-desktop-session", "browser-fixture");
+    if (window === window.top) sessionStorage.setItem("mistyberry-desktop-session", "browser-fixture");
   });
   await installSessionRoutes(page);
-  const app = { ...fixtureCatalog.apps[0]!, id: "harbor-mind", name: "主脑" };
+  const app = { ...fixtureCatalog.apps[0]!, id: "mistyberry-mind", name: "主脑" };
   await page.route(/\/api\/desktop\/(?:presence|companion\/snapshot)/, (route) =>
     json(route, { items: [] }),
   );
@@ -305,7 +305,7 @@ test("主脑窗口隐藏底部工作条，最小化和关闭时保留草稿与�
   await page.route("**/api/auth/me", (route) =>
     json(route, { ...primary, isAdmin: false, allowSudo: false, allowedAppIds: [app.id] }),
   );
-  await page.route("**/api/apps/harbor-mind/overview**", (route) =>
+  await page.route("**/api/apps/mistyberry-mind/overview**", (route) =>
     json(route, { persona: { brainCoreMode: "offline", voiceEnabled: false }, modulators: [], turns: [] }),
   );
   await page.route(app.entryUrl, (route) =>

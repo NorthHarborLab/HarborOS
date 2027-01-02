@@ -2,10 +2,10 @@
 # 真实 CLI 与临时 HOME, 无网且不挂载登录目录。需要本机已验证的两个 CLI。
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-stage="${HARBOR_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
-runtime="$stage/server/linux-x64/harbor-ai-runtime"
-codex="${HARBOR_CODEX_CLI:-$(command -v codex || true)}"
-agy="${HARBOR_AGY_CLI:-$(command -v agy || true)}"
+stage="${MISTYBERRY_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
+runtime="$stage/server/linux-x64/mistyberry-ai-runtime"
+codex="${MISTYBERRY_CODEX_CLI:-$(command -v codex || true)}"
+agy="${MISTYBERRY_AGY_CLI:-$(command -v agy || true)}"
 for binary in "$runtime" "$codex" "$agy"; do
   [[ -n "$binary" && -x "$binary" && -f "$binary" ]] || { echo '缺少原生 CLI 或 Runtime 候选程序' >&2; exit 1; }
 done
@@ -15,7 +15,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --ro-bind /etc/os-release /etc/os-release --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
   --ro-bind /etc/passwd /etc/passwd --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --dir /home/demo \
   --setenv HOME /home/demo --setenv USER demo --ro-bind "$(realpath "$agy")" /tools/agy \
-  --ro-bind "$(realpath "$codex")" /tools/codex --ro-bind "$runtime" /tools/harbor-ai-runtime \
+  --ro-bind "$(realpath "$codex")" /tools/codex --ro-bind "$runtime" /tools/mistyberry-ai-runtime \
   --setenv PATH /tools:/usr/bin:/usr/sbin --chdir /home/demo bash -seu <<'TEST'
 set -o pipefail
 umask 077
@@ -30,9 +30,9 @@ cat >profile.json <<'PROFILE'
 PROFILE
 sync_profile() {
   local revision
-  revision=$(harbor-ai-runtime plan profile.json | jq -er '.revision')
-  harbor-ai-runtime apply profile.json "$revision" | jq -e '.applied' >/dev/null
-  harbor-ai-runtime plan profile.json | jq -e '.changes==[]' >/dev/null
+  revision=$(mistyberry-ai-runtime plan profile.json | jq -er '.revision')
+  mistyberry-ai-runtime apply profile.json "$revision" | jq -e '.applied' >/dev/null
+  mistyberry-ai-runtime plan profile.json | jq -e '.changes==[]' >/dev/null
 }
 sync_profile
 cmp demo.md .gemini/config/skills/demo/SKILL.md
@@ -59,7 +59,7 @@ for engine, cmd in (("codex", ["codex","app-server","--stdio"]), ("agy", ["agy",
                     return reply
             raise RuntimeError("CLI disconnected")
     try:
-        init = dict(clientInfo=dict(name='harbor-test', version='1.0'))
+        init = dict(clientInfo=dict(name='mistyberry-test', version='1.0'))
         if engine == 'agy':
             init.update(protocolVersion=1, clientCapabilities={})
         result = call('initialize', init, 1)['result']

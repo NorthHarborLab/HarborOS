@@ -19,7 +19,7 @@
 | 菜单绑定    | `notification.channel`                                                          |
 | 启动权限    | `notification.channel/read`                                                     |
 | 可选动作    | `notification.channel/edit`、`notification.channel/test`、`secret.vault/read`   |
-| SDK 制品    | [harbor-desktop-sdk-1.2.3.tgz](vendor/harbor-desktop-sdk-1.2.3.tgz) |
+| SDK 制品    | [mistyberry-desktop-sdk-1.2.3.tgz](vendor/mistyberry-desktop-sdk-1.2.3.tgz) |
 
 能力声明：`notificationManagement`=`"channels"`。
 

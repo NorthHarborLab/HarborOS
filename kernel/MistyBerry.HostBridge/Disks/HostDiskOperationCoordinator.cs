@@ -280,7 +280,7 @@ public sealed class HostDiskOperationCoordinator
     {
         _runner = runner;
         _root = root;
-        _journal = new(Path.Combine(root, "var/lib/harbor/host-agent/disk-ops"), Path.Combine(root, "proc"));
+        _journal = new(Path.Combine(root, "var/lib/mistyberry/host-agent/disk-ops"), Path.Combine(root, "proc"));
     }
 
     /// <summary>
@@ -297,8 +297,8 @@ public sealed class HostDiskOperationCoordinator
     /// <returns>携带新快照的执行上下文</returns>
     private DiskExecution Context(Action<string, string?>? barrier = null) =>
         new(Scan(), Scan, _runner, barrier ?? ((_, _) => throw new InvalidOperationException()),
-            Path.Combine(_root, "dev"), Path.Combine(_root, "proc"), Path.Combine(_root, "run/harbor"),
-            Path.Combine(_root, "etc"), Path.Combine(_root, "run/harbor/locks/disks"));
+            Path.Combine(_root, "dev"), Path.Combine(_root, "proc"), Path.Combine(_root, "run/mistyberry"),
+            Path.Combine(_root, "etc"), Path.Combine(_root, "run/mistyberry/locks/disks"));
 
     /// <summary>
     /// 生成现场身份和影响范围, 安全拦截时不给出确认码

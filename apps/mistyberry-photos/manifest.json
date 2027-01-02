@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "mistyberry-photos",
+  "version": "0.9.5",
+  "name": "相册",
+  "description": "浏览照片与视频，整理相册并与指定用户共享",
+  "icon": "mistyberry:mistyberry-photos",
+  "webEntry": "index.html",
+  "defaultSize": { "width": 1080, "height": 720 },
+  "minSize": { "width": 560, "height": 420 },
+  "backend": {
+    "entrypoint": "mistyberry-photos-server",
+    "lifecycle": "daemon",
+    "maxMemoryMb": 1536,
+    "cpuQuotaPercent": 200,
+    "maxTasks": 96,
+    "lowPriorityCpuWeight": 25
+  },
+  "intents": [
+    {
+      "id": "open-results",
+      "name": "在相册中查看结果",
+      "locales": {
+        "zh-CN": { "name": "在相册中查看结果" },
+        "en-US": { "name": "Open results in Photos" }
+      }
+    }
+  ],
+  "services": [
+    {
+      "id": "media-search",
+      "name": "相册检索",
+      "pathPrefix": "/discovery",
+      "requiredCapability": "service.mistyberry-photos.media-search",
+      "locales": {
+        "zh-CN": { "name": "相册检索" },
+        "en-US": { "name": "Photo search" }
+      }
+    },
+    {
+      "id": "library-photos",
+      "name": "相册",
+      "pathPrefix": "/libraries/photos",
+      "requiredCapability": "service.files.libraries",
+      "locales": {
+        "zh-CN": { "name": "相册", "description": "相册库中的个人目录" },
+        "en-US": { "name": "Photos", "description": "Personal folders in the Photos library" }
+      }
+    }
+  ],
+  "aptDependencies": [{ "package": "ffmpeg" }, { "package": "nodejs", "minVersion": "18" },
+    { "package": "tesseract-ocr" }, { "package": "tesseract-ocr-chi-sim" }, { "package": "tesseract-ocr-eng" }
+  ],
+  "capabilities": ["db.sqlite", "service.local-files.sources", "service.local-files.share", "tasks.write"],
+  "locales": {
+    "zh-CN": { "name": "相册", "description": "浏览照片与视频，整理相册并与指定用户共享" },
+    "en-US": { "name": "Photos", "description": "Browse photos and videos, organize albums and share with selected users" }
+  }
+}

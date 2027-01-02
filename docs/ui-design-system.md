@@ -2,7 +2,7 @@
 
 本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `MistyBerry` / `MistyBerry Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
 
-> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@mistyberry/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.mbpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
+> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@mistyberry/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/mistyberry-*` 全栈 `.mbpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
 
 ---
 
@@ -11,9 +11,9 @@
 | 适用层 | 仓库路径 | 视觉承接机制 |
 | --- | --- | --- |
 | 桌面外壳（Shell） | `web/apps/shell/` | 引用 `@desktop/ui/theme.css`、`web/shared.css`、`appAppearance.ts` 与桌面主题状态 |
-| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `harbor:*` 图标、内置零依赖合成层动效引擎、页面切换与加载态原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`motionEngine.ts`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
-| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@mistyberry/desktop-sdk`（`1.2.0+`，当前基线 `1.2.1`） |
-| 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@mistyberry/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
+| 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `mistyberry:*` 图标、内置零依赖合成层动效引擎、页面切换与加载态原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`motionEngine.ts`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
+| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useMistyBerryDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@mistyberry/desktop-sdk`（`1.2.0+`，当前基线 `1.2.1`） |
+| 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/mistyberry-*` | 通过锁定版本 `@mistyberry/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
 
 **规则优先级**：
 1. 与既有工程约束（如 `FormModal` 布局、方形开关、`useVbenVxeGrid`、原生文字行操作 `.table-row-actions` / `.table-row-action`）同时适用、不得削弱。
@@ -251,8 +251,8 @@ button > svg,
 ### 6.1 唯一图标源、专属应用图标与描边规范
 
 - **常规界面图标源**：`lucide-vue-next`（规范键名 `lucide:<kebab-name>`，由 `AppIcon.vue` 与 `menuIcons.ts` 统一按需加载），用于按钮、输入框前缀、工具栏、窗口控制与常规菜单项。
-- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.mbpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
-- **包内自定义图标资源**：`.mbpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/MistyBerry.Packager` 与 `kernel/MistyBerry.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
+- **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.mbpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `mistyberry:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
+- **包内自定义图标资源**：`.mbpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `mistyberry:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/MistyBerry.Packager` 与 `kernel/MistyBerry.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
 - **语义匹配原则**：按应用/菜单名称选择明确语义图标，禁止随意填充无关图标。
 
 | 使用位置 | 图标尺寸 | 容器尺寸 | 圆角 | 描边粗细（`stroke-width`） | 视觉处理 |
@@ -269,7 +269,7 @@ button > svg,
 
 | 分类领域 | `--app-start` | `--app-end` | 典型应用 | 推荐 Lucide 语义图标 |
 | --- | --- | --- | --- | --- |
-| **1. 基础工具与软件中心** | `#60B7FF` | `#0067C0` | 计算器、日历、备忘列表、软件中心（`harbor-store`）、锁屏 | `calculator`、`calendar-days`、`list-todo`、`package`、`lock-keyhole` |
+| **1. 基础工具与软件中心** | `#60B7FF` | `#0067C0` | 计算器、日历、备忘列表、软件中心（`mistyberry-store`）、锁屏 | `calculator`、`calendar-days`、`list-todo`、`package`、`lock-keyhole` |
 | **2. 用户与安全** | `#4CC9C0` | `#0F766E` | 用户管理、密钥管理、系统设置（安全策略） | `users`、`shield-check`、`key-round` |
 | **3. 系统运维与网络** | `#8EA4B8` | `#475569` | MistyBerry Resources、MistyBerry Disks、MistyBerry Services、MistyBerry Apt、MistyBerry FW、MistyBerry Net、MistyBerry Gateway、MistyBerry Terminal、MistyBerry Backup、系统日志 | `activity`、`server-cog`、`package-check`、`shield-alert`、`terminal`、`hard-drive` |
 | **4. 审计与任务** | `#FFBE6B` | `#C86D14` | 系统审计、任务管理 | `user-round-search`、`clipboard-check`、`clock` |
@@ -378,7 +378,7 @@ input[type="radio"] {
 
 - **系统设置**（由开始菜单进入，不单设桌面图标）：左右分栏结构（对齐 `AppSidebarLayout`），左侧为垂直 Tab 导航，右侧依次承载子系统状态、桌面个性化、应用数据、多语言与时区、关于系统等面板。个性化设置区应限制最大宽度并居中展示以防壁纸拉伸；应用数据表格应占满容器剩余高度。
 - **个人中心**：由开始菜单触发的独立弹出层，不再作为独立桌面应用窗口出现。
-- **软件中心（`harbor-store`）**：左右分栏结构（`AppSidebarLayout`），左侧为分类 Tab 导航，右侧承载软件包列表、升级状态、能力授权审批与包源管理；下载进行中的实时进度条与暂停控制仅限活跃传输期展示，安装/更新完成或失败等终态必须走宿主统一 Toast 提示并自动收起已完成项，严禁在页面顶部驻留带 `[×]` 的完成提示横幅卡片。
+- **软件中心（`mistyberry-store`）**：左右分栏结构（`AppSidebarLayout`），左侧为分类 Tab 导航，右侧承载软件包列表、升级状态、能力授权审批与包源管理；下载进行中的实时进度条与暂停控制仅限活跃传输期展示，安装/更新完成或失败等终态必须走宿主统一 Toast 提示并自动收起已完成项，严禁在页面顶部驻留带 `[×]` 的完成提示横幅卡片。
 - **用户管理**：主从双栏布局（对齐 `AppSplitPaneLayout`），左侧为用户目录列表（对接宿主机 Linux 账号），右侧为概览头卡与档案卡片（含软件访问授权 `user_app_grants` 与 Sudo 提权开关）；详情区可用宽度不足 `600px` 时切换为单列。
 - **系统审计**：左侧可收起垂直标签栏（`AppSidebarLayout` 可收缩图标模式，默认选中“统计图表”，支持“人员审计”“系统操作审计”），右侧 `42px` 上下文栏展示视图切换与筛选；“审计配置”仅由窗口标题栏设置按钮切换，数值与状态词保持单行，执行时间与状态独立换行。
 
@@ -392,7 +392,7 @@ input[type="radio"] {
 ### 7.6 统一宿主级操作反馈与确认交互（强制，严禁页内手写提示条/弹窗）
 
 1. **严禁页内手写提示横幅与自建提示框**：所有系统应用与独立 `.mbpkg` 应用**严禁**在页面（Page）内部手写成功/错误/警告提示条（如 `.banner`、`.alert`、顶部常驻结果 strip）、页内自行挂载 `FeedbackToast`、手写提示小弹窗或调用浏览器原生 `window.alert` / `window.confirm`。
-2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@mistyberry/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `HarborBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
+2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@mistyberry/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `MistyBerryBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
 3. **活跃传输进度与终态收起边界**：对于包含长耗时下载/安装队列的界面（如软件中心），页面内仅允许在**活跃传输进行中**展示实时进度条与暂停/取消按钮；一旦任务到达终态（如“安装成功”或报错），必须立即通过宿主统一 Toast 弹出提示并自动收起已完成项，**不得在页面顶部驻留带 `[×]` 的常驻完成提示卡片**。
 
 ## 8. 动画效果规范（Windows 11 Fluent Motion）
@@ -460,7 +460,7 @@ input[type="radio"] {
 
 ## 9. 实现入口与复查范围
 
-以下入口用于复查桌面 Shell、22 项系统 `.mbpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/harbor-photos/manifest.json)使用专属图标 `harbor:harbor-photos`。复查时确认软件中心、桌面及任务栏均显示叠放的山景照片，其他应用的 `lucide:images` 仍为通用线框图标。
+以下入口用于复查桌面 Shell、22 项系统 `.mbpkg` 软件包与 8 款官方独立应用的视觉规范落地情况。[相册](../apps/mistyberry-photos/manifest.json)使用专属图标 `mistyberry:mistyberry-photos`。复查时确认软件中心、桌面及任务栏均显示叠放的山景照片，其他应用的 `lucide:images` 仍为通用线框图标。
 
 | 范围 | 实现 | 复查重点 |
 | --- | --- | --- |
@@ -468,7 +468,7 @@ input[type="radio"] {
 | 窗口与控件 | [shared.css](../web/shared.css)、[WindowControls](../web/packages/ui/src/WindowControls.vue)、[Shell 样式](../web/apps/shell/src/styles.css) | 标题、按钮悬停、焦点和任务栏层级 |
 | Shell 浮层与动效 | [MicaOverlayHost](../web/apps/shell/src/components/MicaOverlayHost.vue)、[CompanionCapsule](../web/apps/shell/src/components/CompanionCapsule.vue)、[motionEngine](../web/packages/ui/src/motionEngine.ts)、[useMotion](../web/packages/ui/src/useMotion.ts)、[MotionTransition](../web/packages/ui/src/MotionTransition.vue)、[interaction](../web/packages/ui/src/interaction.ts) | 减少动效、组件卸载清理、合成属性与零按键内容采集 |
 | 标准布局与加载原语 | [共享 UI 包](../web/packages/ui/src/)（`layout/*`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`）、[桌面 SDK](../web/packages/module-sdk/package.json)（`1.2.1`） | 展开 `204px` / 收缩仅图标 `52px`、命中区 `≥ 36×36px`、`3px × 16px` 激活条、`≤ 220ms` 页面过渡与 `100ms` 防闪烁加载 |
-| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/harbor-*`（8 款官方独立应用） | 逐包检查无双标题、标准布局接入、主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
+| 软件包范围 | [apps/system/](../apps/system/)（22 项系统包）、`apps/mistyberry-*`（8 款官方独立应用） | 逐包检查无双标题、标准布局接入、主题订阅、最小尺寸、多语言词条与纯 HTTP 兼容性 |
 
 ---
 
@@ -488,4 +488,4 @@ input[type="radio"] {
 - [ ] **动效、页面切换与防闪烁加载**：复用 `MotionTransition` / `AppPageTransition` / `useMotion` / `vInteractive` / `useAppLoading`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画 `width`/`height`）；页面/Tab 切换 `AppPageTransition` 总时长 `≤ 220ms`，整体加载 `useAppLoading` 启用默认 `100ms` 防闪烁延迟并配齐 `AppLoadingOverlay` / `AppLoadingState` 无障碍属性；支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
 - [ ] **纯 HTTP 与全栈 i18n 兼容**：严禁在非安全上下文（`http://<IP>`，`!window.isSecureContext`）裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS；用户可见文案全部接入 `t(...)`（覆盖 `zh-CN` / `en-US`），日期/时间/数值按当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化。
 - [ ] **键盘与辅助技术**：核对键盘全流程、焦点进入及恢复、图标按钮名称、表单错误提示、200% 文本放大和触控目标。
-- [ ] **实机双模校验**：独立应用已通过 `useHarborDesktop()` 或 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。
+- [ ] **实机双模校验**：独立应用已通过 `useMistyBerryDesktop()` 或 `bindModuleTheme()` 订阅主题变更，在浅色与暗色模式下均无白底闪烁、文字看不清或边框丢失问题。

@@ -63,7 +63,7 @@ export function auditRecord(
     occurredAtUtc: `2026-10-06T06:${String(index % 60).padStart(2, "0")}:00Z`,
     receivedAtUtc: `2026-10-06T06:${String(index % 60).padStart(2, "0")}:01Z`,
     category: "operation",
-    sourceService: "harbor-identity",
+    sourceService: "mistyberry-identity",
     operation: `identity.person.view.${index}`,
     actorId: "257324193587204103",
     actorName: "审计管理员",
@@ -301,7 +301,7 @@ export async function auditFixture(
         status: 200,
         contentType: "text/csv; charset=utf-8",
         headers: {
-          "Content-Disposition": `attachment; filename="harbor-audit-${id.replaceAll("-", "")}.csv"`,
+          "Content-Disposition": `attachment; filename="mistyberry-audit-${id.replaceAll("-", "")}.csv"`,
         },
         body: "eventId,operation\n257324193587204101,identity.person.view\n",
       });

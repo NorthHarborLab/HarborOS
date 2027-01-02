@@ -14,7 +14,7 @@ const permissionsApp = {
   menuId: "identity.role",
   name: "角色权限",
   description: "统一管理后台角色、功能与数据列授权、权限目录中文展示及接口准入策略",
-  icon: "harbor:permission-management",
+  icon: "mistyberry:permission-management",
   version: "1.1.0",
   protocolVersion: 1,
   permissions: ["identity.role/read", "identity.permission/read"],
@@ -68,29 +68,29 @@ it("uses display-only permission catalog endpoints with string concurrency versi
   });
   const target = {
     kind: "action" as const,
-    serviceId: "harbor-packages",
+    serviceId: "mistyberry-packages",
     parentKey: "desktop.package",
     key: "read",
   };
   vi.mocked(request).mockImplementation(async (path, options, parser) => {
     if (options?.method === "PUT") {
       expect(path).toBe(
-        "/api/identity/admin/permission-catalog/action/harbor-packages/read/display?parentKey=desktop.package",
+        "/api/identity/admin/permission-catalog/action/mistyberry-packages/read/display?parentKey=desktop.package",
       );
       expect(options.body).toBe(
         '{"name":"应用包","description":null,"sort":20,"expectedVersion":"9007199254740993"}',
       );
     } else if (options?.method === "DELETE") {
       expect(path).toBe(
-        "/api/identity/admin/permission-catalog/action/harbor-packages/read/display?parentKey=desktop.package&expectedVersion=9007199254740994",
+        "/api/identity/admin/permission-catalog/action/mistyberry-packages/read/display?parentKey=desktop.package&expectedVersion=9007199254740994",
       );
     } else {
       expect(path).toBe(
-        "/api/identity/admin/permission-catalog/action/harbor-packages/read/edit-access?parentKey=desktop.package",
+        "/api/identity/admin/permission-catalog/action/mistyberry-packages/read/edit-access?parentKey=desktop.package",
       );
     }
     return parser!(
-      '{"kind":"action","serviceId":"harbor-packages","parentKey":"desktop.package","key":"read","name":"查询","description":null,"sort":20,"lifecycle":"active","isOverridden":true,"version":"9007199254740994"}',
+      '{"kind":"action","serviceId":"mistyberry-packages","parentKey":"desktop.package","key":"read","name":"查询","description":null,"sort":20,"lifecycle":"active","isOverridden":true,"version":"9007199254740994"}',
     );
   });
   await bridge.permissionDisplayAccess(target);
@@ -120,21 +120,21 @@ it("uses the controlled bridge for administrator endpoint access overrides", asy
       );
     expect(path).toBe(
       options?.method === "DELETE"
-        ? "/api/identity/admin/permission-catalog/endpoints/harbor-packages/package-get/access?expectedVersion=v3"
-        : "/api/identity/admin/permission-catalog/endpoints/harbor-packages/package-get/access",
+        ? "/api/identity/admin/permission-catalog/endpoints/mistyberry-packages/package-get/access?expectedVersion=v3"
+        : "/api/identity/admin/permission-catalog/endpoints/mistyberry-packages/package-get/access",
     );
     return parser!(
-      '{"serviceId":"harbor-packages","endpointId":"package-get","kind":"admin","policy":"admin","allowedCallers":[],"editableFields":["isEnabled","permissionMode","permissions"],"default":{"permissionMode":"all","permissions":[{"resource":"desktop.package","action":"read"}]},"effective":{"isEnabled":true,"permissionMode":"all","permissions":[{"resource":"desktop.package","action":"read"}]},"isOverridden":false,"isValid":true,"validationError":null,"version":"v3"}',
+      '{"serviceId":"mistyberry-packages","endpointId":"package-get","kind":"admin","policy":"admin","allowedCallers":[],"editableFields":["isEnabled","permissionMode","permissions"],"default":{"permissionMode":"all","permissions":[{"resource":"desktop.package","action":"read"}]},"effective":{"isEnabled":true,"permissionMode":"all","permissions":[{"resource":"desktop.package","action":"read"}]},"isOverridden":false,"isValid":true,"validationError":null,"version":"v3"}',
     );
   });
-  await bridge.endpointAccess("harbor-packages", "package-get");
-  await bridge.updateEndpointAccess("harbor-packages", "package-get", {
+  await bridge.endpointAccess("mistyberry-packages", "package-get");
+  await bridge.updateEndpointAccess("mistyberry-packages", "package-get", {
     isEnabled: false,
     permissionMode: "any",
     permissions: [{ resource: "desktop.package", action: "read" }],
     expectedVersion: "v2",
   });
-  await bridge.resetEndpointAccess("harbor-packages", "package-get", "v3");
+  await bridge.resetEndpointAccess("mistyberry-packages", "package-get", "v3");
   expect(onChanged).toHaveBeenCalledTimes(2);
 });
 

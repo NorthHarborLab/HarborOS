@@ -21,11 +21,11 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>操作响应</returns>
-    private async Task<IResult> GrantMutateAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GrantMutateAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
         var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         if (grant is null || !grant.Writable || !grant.IsDirectory ||
             (caller is not null && (caller.AccountId.ToString(CultureInfo.InvariantCulture) != grant.AccountId ||
                 (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))))
@@ -36,7 +36,7 @@ public sealed partial class KernelSdkSocketHost
         var op = ctx.Request.Path.Value!.Split('/')[^1];
         if (op == "mkdir")
         {
-            var input = await Input(ctx, Sdk.HarborSdkFileGrantMkdirRequest).ConfigureAwait(false);
+            var input = await Input(ctx, Sdk.MistyBerrySdkFileGrantMkdirRequest).ConfigureAwait(false);
             var (full, _) = ResolveWorkspaceChild(grant.TargetPath, input.Path, allowEmpty: false);
             var parent = Path.GetDirectoryName(full)!;
             var name = Path.GetFileName(full);
@@ -52,7 +52,7 @@ public sealed partial class KernelSdkSocketHost
 
         if (op == "rename")
         {
-            var input = await Input(ctx, Sdk.HarborSdkFileGrantRenameRequest).ConfigureAwait(false);
+            var input = await Input(ctx, Sdk.MistyBerrySdkFileGrantRenameRequest).ConfigureAwait(false);
             var (full, _) = ResolveWorkspaceChild(grant.TargetPath, input.Path, allowEmpty: false);
             if (string.IsNullOrWhiteSpace(input.NewName) || input.NewName.IndexOfAny(['/', '\\', '\0']) >= 0)
             {
@@ -102,7 +102,7 @@ public sealed partial class KernelSdkSocketHost
             normalized = normalized[..^4];
         }
 
-        return normalized.EndsWith("/.harbor/local-file-index.db", StringComparison.OrdinalIgnoreCase);
+        return normalized.EndsWith("/.mistyberry/local-file-index.db", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -111,10 +111,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>真实路径响应</returns>
-    private async Task<IResult> GrantResolvePathAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> GrantResolvePathAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var grant = fileGrants.Resolve(ctx.Request.RouteValues["token"]!.ToString()!, identity.AppId);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         if (grant is null || (caller is not null && (caller.AccountId.ToString(CultureInfo.InvariantCulture) != grant.AccountId ||
             (caller.LinuxUid is not null && caller.LinuxUid != grant.LinuxUid))) || IsProtectedSystemDatabase(grant.TargetPath))
         {
@@ -124,8 +124,8 @@ public sealed partial class KernelSdkSocketHost
         await auditStore.RecordAsync("sdk", "file_grant.realpath", $"app:{identity.AppId}", caller?.AccountId,
             grant.TargetPath, "success", grant.Writable ? "rw" : "ro", "unix", ct: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(
-            new HarborSdkFileGrantResolvedPath(grant.TargetPath, grant.IsDirectory, grant.Writable),
-            Sdk.HarborSdkFileGrantResolvedPath);
+            new MistyBerrySdkFileGrantResolvedPath(grant.TargetPath, grant.IsDirectory, grant.Writable),
+            Sdk.MistyBerrySdkFileGrantResolvedPath);
     }
 
     /// <summary>
@@ -151,7 +151,7 @@ public sealed partial class KernelSdkSocketHost
         var headers = ctx.Request.Headers;
         var caller = supervisor.ResolveCaller(app, headers);
         if ((caller?.AccountId ?? 0) != account || caller is null &&
-            (headers.ContainsKey(HarborAppHost.HeaderTraceId) || headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken)))
+            (headers.ContainsKey(MistyBerryAppHost.HeaderTraceId) || headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken)))
         {
             return Task.FromResult(false);
         }
@@ -174,7 +174,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>SSE 事件流</returns>
-    private async Task<IResult> EventsStreamAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> EventsStreamAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         _ = identity;
         var ct = ctx.RequestAborted;
@@ -227,7 +227,7 @@ public sealed partial class KernelSdkSocketHost
                         return Results.Empty;
                     }
                     cursor = Math.Max(cursor, evt.Id);
-                    var line = "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkEvent) + "\n\n";
+                    var line = "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.MistyBerrySdkEvent) + "\n\n";
                     await ctx.Response.WriteAsync(line, ct).ConfigureAwait(false);
                 }
 
@@ -247,7 +247,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>密钥元数据集合</returns>
-    private async Task<IResult> ListSecretsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListSecretsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (string.Equals(identity.AppId, "host-terminal", StringComparison.Ordinal))
         {
@@ -281,11 +281,11 @@ public sealed partial class KernelSdkSocketHost
                     var label = isPersonal
                         ? (en ? $"Personal · {display}" : $"个人 · {display}")
                         : (en ? $"Service · {display}" : $"服务 · {display}");
-                    return new HarborSdkSecretMetadata(reference, label, r.GetString(3), r.GetString(4), r.GetInt64(5));
+                    return new MistyBerrySdkSecretMetadata(reference, label, r.GetString(3), r.GetString(4), r.GetInt64(5));
                 },
                 personalScope is not null ? p => p.AddWithValue("$personal", personalScope) : null,
                 ctx.RequestAborted).ConfigureAwait(false);
-            return Results.Json(new HarborSdkSecretListResponse(rows), Sdk.HarborSdkSecretListResponse);
+            return Results.Json(new MistyBerrySdkSecretListResponse(rows), Sdk.MistyBerrySdkSecretListResponse);
         }
 
         var activeCaller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
@@ -331,10 +331,10 @@ public sealed partial class KernelSdkSocketHost
                 var displayName = isPersonal
                     ? (enLocale ? $"Personal · {baseName}" : $"个人 · {baseName}")
                     : row.Name;
-                return new HarborSdkSecretMetadata(secretRef, displayName, row.Category, row.Desc, row.Updated);
+                return new MistyBerrySdkSecretMetadata(secretRef, displayName, row.Category, row.Desc, row.Updated);
             })
             .ToArray();
-        return Results.Json(new HarborSdkSecretListResponse(visible), Sdk.HarborSdkSecretListResponse);
+        return Results.Json(new MistyBerrySdkSecretListResponse(visible), Sdk.MistyBerrySdkSecretListResponse);
     }
 
     /// <summary>
@@ -343,7 +343,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>保存后的脱敏密钥元数据</returns>
-    private async Task<IResult> PutSecretAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> PutSecretAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var key = ctx.Request.RouteValues["secretKey"]?.ToString()?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-' or ':')))
@@ -351,14 +351,14 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 400, "invalid_request");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkSecretPutRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkSecretPutRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrEmpty(input.Plaintext))
         {
             return Error(ctx, 400, "invalid_request");
         }
 
         var ct = ctx.RequestAborted;
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var existing = await secretVault.Database.QuerySingleOrDefaultAsync(
             "SELECT id,allowed_apps_csv FROM secret_records WHERE owner_scope='service' AND secret_key=$key",
@@ -407,8 +407,8 @@ public sealed partial class KernelSdkSocketHost
         }
 
         return Results.Json(
-            new HarborSdkSecretMetadata(key, input.Name.Trim(), input.Category.Trim(), input.Description.Trim(), now),
-            Sdk.HarborSdkSecretMetadata);
+            new MistyBerrySdkSecretMetadata(key, input.Name.Trim(), input.Category.Trim(), input.Description.Trim(), now),
+            Sdk.MistyBerrySdkSecretMetadata);
     }
 
     /// <summary>
@@ -417,16 +417,16 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>写入结果</returns>
-    private async Task<IResult> WriteAuditAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> WriteAuditAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
-        var input = await Input(ctx, Sdk.HarborSdkAuditWriteRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAuditWriteRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.Category) || string.IsNullOrWhiteSpace(input.Action) || string.IsNullOrWhiteSpace(input.Target))
         {
             return Error(ctx, 400, "invalid_request");
         }
 
         var outcome = input.Outcome is "success" or "failed" or "denied" ? input.Outcome : "success";
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var actorName = caller is not null ? $"{caller.Username} ({identity.AppId})" : $"app:{identity.AppId}";
         await auditStore.RecordAsync(
             input.Category.Trim(),
@@ -447,7 +447,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>任务列表响应</returns>
-    private async Task<IResult> ListTasksAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListTasksAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
@@ -458,7 +458,7 @@ public sealed partial class KernelSdkSocketHost
         var items = await opsDb.QueryListAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
             FROM sdk_app_tasks WHERE app_id=$app AND account_id=$account ORDER BY updated_at_ms DESC LIMIT 100
-            """, r => new HarborSdkTaskItem(
+            """, r => new MistyBerrySdkTaskItem(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -473,7 +473,7 @@ public sealed partial class KernelSdkSocketHost
                 p.AddWithValue("$account", account);
                 p.AddWithValue("$app", identity.AppId);
             }, ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new HarborSdkTaskListResponse(items), Sdk.HarborSdkTaskListResponse);
+        return Results.Json(new MistyBerrySdkTaskListResponse(items), Sdk.MistyBerrySdkTaskListResponse);
     }
 
     /// <summary>
@@ -482,7 +482,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>更新后的任务快照</returns>
-    private async Task<IResult> UpsertTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> UpsertTaskAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
@@ -490,7 +490,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "access_denied");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkTaskUpsertRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkTaskUpsertRequest).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.TaskId) || string.IsNullOrWhiteSpace(input.Title) ||
             input.Status is not ("running" or "completed" or "failed" or "cancelled"))
         {
@@ -528,7 +528,7 @@ public sealed partial class KernelSdkSocketHost
         var row = await opsDb.QuerySingleOrDefaultAsync("""
             SELECT task_id,app_id,title,status,progress,message,cancellable,cancel_requested,updated_at_ms
             FROM sdk_app_tasks WHERE task_id=$id AND app_id=$app AND account_id=$account
-            """, r => new HarborSdkTaskItem(
+            """, r => new MistyBerrySdkTaskItem(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -544,7 +544,7 @@ public sealed partial class KernelSdkSocketHost
                 p.AddWithValue("$id", taskKey);
                 p.AddWithValue("$app", identity.AppId);
             }, ctx.RequestAborted).ConfigureAwait(false);
-        return row is null ? Error(ctx, 404, "task_not_found") : Results.Json(row, Sdk.HarborSdkTaskItem);
+        return row is null ? Error(ctx, 404, "task_not_found") : Results.Json(row, Sdk.MistyBerrySdkTaskItem);
     }
 
     /// <summary>
@@ -553,7 +553,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>删除响应</returns>
-    private async Task<IResult> DeleteTaskAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DeleteTaskAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var account = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         if (!await CanUseScopedSdkAsync(ctx, identity.AppId, account, "tasks.write"))
@@ -578,10 +578,10 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>预览票据响应</returns>
-    private async Task<IResult> IssuePreviewTicketAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> IssuePreviewTicketAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         _ = identity;
-        var input = await Input(ctx, Sdk.HarborSdkPreviewTicketRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkPreviewTicketRequest).ConfigureAwait(false);
         if (input.Port < 1024 || input.Port > 65535 ||
             input.Port == options.ShellPort ||
             input.Port == options.PackagePort ||
@@ -606,10 +606,10 @@ public sealed partial class KernelSdkSocketHost
             KernelApplication.DevPreviewTicketPurpose,
             $"port={input.Port.ToString(CultureInfo.InvariantCulture)}",
             TimeSpan.FromSeconds(60));
-        var bootstrapUrl = $"{previewOrigin}/_harbor/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
+        var bootstrapUrl = $"{previewOrigin}/_mistyberry/preview/bootstrap?ticket={Uri.EscapeDataString(ticket)}&redirect={Uri.EscapeDataString(redirect)}";
         return Results.Json(
-            new HarborSdkPreviewTicketResponse(input.Port, ticket, previewOrigin, bootstrapUrl, 60),
-            Sdk.HarborSdkPreviewTicketResponse);
+            new MistyBerrySdkPreviewTicketResponse(input.Port, ticket, previewOrigin, bootstrapUrl, 60),
+            Sdk.MistyBerrySdkPreviewTicketResponse);
     }
 
     /// <summary>
@@ -638,7 +638,7 @@ public sealed partial class KernelSdkSocketHost
         if (string.IsNullOrWhiteSpace(rawHost) && ctx is not null && ctx.Request.Host.HasValue)
         {
             var reqHost = ctx.Request.Host.Value;
-            if (!string.Equals(ctx.Request.Host.Host, "harbor-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(ctx.Request.Host.Host, "mistyberry-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
             {
                 rawHost = reqHost;
             }
@@ -724,7 +724,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         if (string.IsNullOrWhiteSpace(hostOnly) ||
-            string.Equals(hostOnly, "harbor-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
+            string.Equals(hostOnly, "mistyberry-kernel-sdk.local", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -831,7 +831,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>逻辑模型清单</returns>
-    private async Task<IResult> ListAiModelsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListAiModelsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         _ = identity;
         var items = await aiDb.QueryListAsync("""
@@ -839,7 +839,7 @@ public sealed partial class KernelSdkSocketHost
             FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id
             WHERE m.enabled=1 AND p.enabled=1
             ORDER BY m.is_default DESC,m.logical_name ASC
-            """, r => new HarborSdkAiModelInfo(
+            """, r => new MistyBerrySdkAiModelInfo(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
@@ -847,7 +847,7 @@ public sealed partial class KernelSdkSocketHost
                 r.GetBoolean(4),
                 r.GetString(5),
                 r.GetString(6), ModelInputs(r.GetNullableString(7))), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new HarborSdkAiModelListResponse(items), Sdk.HarborSdkAiModelListResponse);
+        return Results.Json(new MistyBerrySdkAiModelListResponse(items), Sdk.MistyBerrySdkAiModelListResponse);
     }
 
     /// <summary>
@@ -856,22 +856,22 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>AI 引擎目录</returns>
-    private async Task<IResult> ListAiCliEnginesAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListAiCliEnginesAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         var ct = ctx.RequestAborted;
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var refresh = string.Equals(ctx.Request.Query["refresh"], "true", StringComparison.OrdinalIgnoreCase);
         var modelCount = await aiDb.QueryScalarInt64Async(
             "SELECT count(*) FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1",
             cancellationToken: ct).ConfigureAwait(false);
 
-        var items = new List<HarborSdkAiCliEngineInfo>();
+        var items = new List<MistyBerrySdkAiCliEngineInfo>();
         if (aiCli is not null)
         {
             var probe = await aiCli.ProbeEnginesAsync(caller?.AccountId ?? 0, caller?.LinuxUid, caller?.SudoActive == true, refresh, ct).ConfigureAwait(false);
             foreach (var entry in probe.Engines)
             {
-                items.Add(new HarborSdkAiCliEngineInfo(
+                items.Add(new MistyBerrySdkAiCliEngineInfo(
                     entry.Engine,
                     entry.DisplayName,
                     entry.Enabled && entry.Available,
@@ -890,7 +890,7 @@ public sealed partial class KernelSdkSocketHost
             items.Add(ProbeCliEngine("agy", "Antigravity CLI", "agy", ct));
         }
 
-        items.Add(new HarborSdkAiCliEngineInfo(
+        items.Add(new MistyBerrySdkAiCliEngineInfo(
             "custom",
             "MistyBerry AI",
             modelCount > 0,
@@ -900,7 +900,7 @@ public sealed partial class KernelSdkSocketHost
             Enabled: true,
             SupportedModes: ["plan", "accept-edits"],
             SupportedEfforts: []));
-        return Results.Json(new HarborSdkAiCliEngineListResponse(items), Sdk.HarborSdkAiCliEngineListResponse);
+        return Results.Json(new MistyBerrySdkAiCliEngineListResponse(items), Sdk.MistyBerrySdkAiCliEngineListResponse);
     }
 
     /// <summary>
@@ -909,15 +909,15 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>完整引擎目录</returns>
-    private async Task<IResult> DiscoverAiCliEngineAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> DiscoverAiCliEngineAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliDiscoverRequest).ConfigureAwait(false);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliDiscoverRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
         var catalog = await aiCli.DiscoverEngineAsync(
             caller?.AccountId ?? 0,
             caller?.LinuxUid,
@@ -926,20 +926,20 @@ public sealed partial class KernelSdkSocketHost
             input.WorkingDirectory,
             input.Refresh,
             ctx.RequestAborted).ConfigureAwait(false);
-        var mapped = new HarborSdkAiCliCatalogResponse(
+        var mapped = new MistyBerrySdkAiCliCatalogResponse(
             catalog.Engine,
             catalog.Protocol,
             catalog.AccountType,
             catalog.LoginRequired,
-            catalog.Models.Select(m => new HarborSdkAiCliModelOption(
+            catalog.Models.Select(m => new MistyBerrySdkAiCliModelOption(
                 m.Id, m.DisplayName, m.Description, m.IsDefault, m.Efforts, m.DefaultEffort, m.InputModalities, m.ServiceTiers)).ToArray(),
             catalog.Modes,
-            catalog.Commands.Select(c => new HarborSdkAiCliCommand(c.Name, c.Description, c.InputHint, c.Scope)).ToArray(),
-            catalog.Quotas.Select(q => new HarborSdkAiCliQuotaWindow(q.Label, q.RemainingPercent, q.ResetsAt)).ToArray(),
+            catalog.Commands.Select(c => new MistyBerrySdkAiCliCommand(c.Name, c.Description, c.InputHint, c.Scope)).ToArray(),
+            catalog.Quotas.Select(q => new MistyBerrySdkAiCliQuotaWindow(q.Label, q.RemainingPercent, q.ResetsAt)).ToArray(),
             catalog.CapturedAt,
             catalog.FromCache,
             catalog.Warnings, catalog.SessionOperations);
-        return Results.Json(mapped, Sdk.HarborSdkAiCliCatalogResponse);
+        return Results.Json(mapped, Sdk.MistyBerrySdkAiCliCatalogResponse);
     }
 
     /// <summary>
@@ -948,14 +948,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>生成的纯文本结果或前置校验错误</returns>
-    private async Task<IResult> CompleteAiCliTextAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> CompleteAiCliTextAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliCompleteRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliCompleteRequest).ConfigureAwait(false);
         var ct = ctx.RequestAborted;
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
         if (caller is not { AccountId: > 0 })
@@ -963,7 +963,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "ai_budget_required");
         }
 
-        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         var billingTask = hasDelegatedHeader ? supervisor.BillingTask(identity.AppId, ctx.Request.Headers) : null;
         if (hasDelegatedHeader && billingTask is null)
         {
@@ -1029,8 +1029,8 @@ public sealed partial class KernelSdkSocketHost
                 ct,
                 scene).ConfigureAwait(false);
             return Results.Json(
-                new HarborSdkAiCliCompleteResponse(engine, model, text, completedAt),
-                Sdk.HarborSdkAiCliCompleteResponse);
+                new MistyBerrySdkAiCliCompleteResponse(engine, model, text, completedAt),
+                Sdk.MistyBerrySdkAiCliCompleteResponse);
         }
         catch (ArgumentException)
         {
@@ -1064,14 +1064,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>流式 SSE 响应或前置校验错误</returns>
-    private async Task<IResult> StreamAiCliTurnAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> StreamAiCliTurnAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliTurnRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliTurnRequest).ConfigureAwait(false);
         var ct = ctx.RequestAborted;
         var caller = supervisor.ResolveCaller(identity.AppId, ctx.Request.Headers);
         if (caller is not { AccountId: > 0 })
@@ -1079,7 +1079,7 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "ai_budget_required");
         }
 
-        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
+        var hasDelegatedHeader = ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken);
         var billingTask = hasDelegatedHeader
             ? supervisor.BillingTask(identity.AppId, ctx.Request.Headers)
             : !string.IsNullOrWhiteSpace(input.TaskId)
@@ -1124,7 +1124,7 @@ public sealed partial class KernelSdkSocketHost
                 return Error(ctx, 403, "capability_denied");
             }
 
-            HarborSdkSharedWorkspace? workspace;
+            MistyBerrySdkSharedWorkspace? workspace;
             try
             {
                 workspace = await ResolveWorkspaceAsync(input.WorkspaceId.Trim(), ctx, identity).ConfigureAwait(false);
@@ -1143,7 +1143,7 @@ public sealed partial class KernelSdkSocketHost
         }
 
         if (input.Images is { Count: > 0 } images && (prepared.ExecutionMode != "workspace" || hasDelegatedHeader ||
-            !HarborSdkAiImage.Valid(images)))
+            !MistyBerrySdkAiImage.Valid(images)))
         {
             return Error(ctx, 400, "invalid_image_input");
         }
@@ -1247,7 +1247,7 @@ public sealed partial class KernelSdkSocketHost
                     token));
         }
 
-        HarborSdkAiCliTurnEvent? terminal = null;
+        MistyBerrySdkAiCliTurnEvent? terminal = null;
         try
         {
             summary = await aiCli.StreamTurnAsync(
@@ -1264,7 +1264,7 @@ public sealed partial class KernelSdkSocketHost
                         return;
                     }
                     await ctx.Response.WriteAsync(
-                        "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n",
+                        "data: " + JsonSerializer.Serialize(evt, KernelJsonContext.Default.MistyBerrySdkAiCliTurnEvent) + "\n\n",
                         token).ConfigureAwait(false);
                     await ctx.Response.Body.FlushAsync(token).ConfigureAwait(false);
                 },
@@ -1284,7 +1284,7 @@ public sealed partial class KernelSdkSocketHost
             recordError = AiFailureCode(ex, ct.IsCancellationRequested);
             logger.LogWarning("AI CLI failed for {AppId} with {Engine}: {FailureCode} after {DurationMs} ms",
                 identity.AppId, prepared.Engine, recordError, sw.ElapsedMilliseconds);
-            terminal = new HarborSdkAiCliTurnEvent("error", Content: ex is TimeoutException ? "timeout" : "cli_failed", Done: true);
+            terminal = new MistyBerrySdkAiCliTurnEvent("error", Content: ex is TimeoutException ? "timeout" : "cli_failed", Done: true);
             return Results.Empty;
         }
         finally
@@ -1307,7 +1307,7 @@ public sealed partial class KernelSdkSocketHost
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    terminal = new HarborSdkAiCliTurnEvent("error", Content: "ledger_unavailable", Done: true);
+                    terminal = new MistyBerrySdkAiCliTurnEvent("error", Content: "ledger_unavailable", Done: true);
                 }
             }
 
@@ -1317,7 +1317,7 @@ public sealed partial class KernelSdkSocketHost
                 try
                 {
                     await ctx.Response.WriteAsync(
-                        "data: " + JsonSerializer.Serialize(terminal, KernelJsonContext.Default.HarborSdkAiCliTurnEvent) + "\n\n", ct);
+                        "data: " + JsonSerializer.Serialize(terminal, KernelJsonContext.Default.MistyBerrySdkAiCliTurnEvent) + "\n\n", ct);
                     await ctx.Response.Body.FlushAsync(ct);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
@@ -1333,16 +1333,16 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>扩展列表</returns>
-    private async Task<IResult> ListAiCliExtensionsAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ListAiCliExtensionsAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionsRequest).ConfigureAwait(false);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliExtensionsRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
+        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
             (input.Kind == "mcp" && !await HasCapabilityAsync(identity.AppId, "mcp.invoke", ctx.RequestAborted)))
         {
             return Error(ctx, 403, "capability_denied");
@@ -1355,10 +1355,10 @@ public sealed partial class KernelSdkSocketHost
             input.Kind,
             input.WorkingDirectory,
             ctx.RequestAborted).ConfigureAwait(false);
-        var mapped = new HarborSdkAiCliExtensionsResponse(
+        var mapped = new MistyBerrySdkAiCliExtensionsResponse(
             result.Engine,
             result.Kind,
-            result.Items.Select(item => new HarborSdkAiCliExtensionItem(
+            result.Items.Select(item => new MistyBerrySdkAiCliExtensionItem(
                 item.Name,
                 item.Transport,
                 item.Enabled,
@@ -1366,14 +1366,14 @@ public sealed partial class KernelSdkSocketHost
                 item.Lifecycle,
                 item.Hook is null
                     ? null
-                    : new HarborSdkAiCliHookInfo(
+                    : new MistyBerrySdkAiCliHookInfo(
                         item.Hook.EventName,
                         item.Hook.HandlerType,
                         item.Hook.Source,
                         item.Hook.TrustStatus,
                         item.Hook.Managed,
                         item.Hook.DisplayOrder))).ToArray());
-        return Results.Json(mapped, Sdk.HarborSdkAiCliExtensionsResponse);
+        return Results.Json(mapped, Sdk.MistyBerrySdkAiCliExtensionsResponse);
     }
 
     /// <summary>
@@ -1382,16 +1382,16 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>确认码或完成状态</returns>
-    private async Task<IResult> ChangeAiCliExtensionAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> ChangeAiCliExtensionAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliExtensionChangeRequest).ConfigureAwait(false);
-        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[HarborAppHost.HeaderTraceId]);
-        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken) ||
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliExtensionChangeRequest).ConfigureAwait(false);
+        var caller = supervisor.Caller(identity.AppId, ctx.Request.Headers[MistyBerryAppHost.HeaderTraceId]);
+        if (caller is not { AccountId: > 0 } || ctx.Request.Headers.ContainsKey(MistyBerryAppHost.HeaderDelegatedTaskToken) ||
             (input.Kind == "mcp" && !await HasCapabilityAsync(identity.AppId, "mcp.invoke", ctx.RequestAborted)))
         {
             return Error(ctx, 403, "capability_denied");
@@ -1405,8 +1405,8 @@ public sealed partial class KernelSdkSocketHost
             new MistyBerry.Kernel.Contracts.AiCliExtensionChangeRequest(input.Name, input.Enabled, input.ReviewId),
             ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(
-            new HarborSdkAiCliExtensionChangeResponse(result.Engine, result.Kind, result.Name, result.Enabled, result.ReviewId),
-            Sdk.HarborSdkAiCliExtensionChangeResponse);
+            new MistyBerrySdkAiCliExtensionChangeResponse(result.Engine, result.Kind, result.Name, result.Enabled, result.ReviewId),
+            Sdk.MistyBerrySdkAiCliExtensionChangeResponse);
     }
 
     /// <summary>
@@ -1415,14 +1415,14 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="ctx">HTTP 上下文</param>
     /// <param name="identity">调用应用身份</param>
     /// <returns>无内容响应</returns>
-    private async Task<IResult> RecordAiCliInvocationAsync(HttpContext ctx, HarborSdkContextResponse identity)
+    private async Task<IResult> RecordAiCliInvocationAsync(HttpContext ctx, MistyBerrySdkContextResponse identity)
     {
         if (aiCli is null)
         {
             return Error(ctx, 503, "sdk_failed");
         }
 
-        var input = await Input(ctx, Sdk.HarborSdkAiCliInvocationRecordRequest).ConfigureAwait(false);
+        var input = await Input(ctx, Sdk.MistyBerrySdkAiCliInvocationRecordRequest).ConfigureAwait(false);
         var accountId = supervisor.ResolveAttributionAccountId(identity.AppId, ctx.Request.Headers);
         await aiCli.RecordInvocationAsync(
             accountId,
@@ -1446,7 +1446,7 @@ public sealed partial class KernelSdkSocketHost
     /// <param name="binaryName">可执行文件名</param>
     /// <param name="ct">取消信号</param>
     /// <returns>探测到的引擎信息</returns>
-    private static HarborSdkAiCliEngineInfo ProbeCliEngine(string engine, string displayName, string binaryName, CancellationToken ct)
+    private static MistyBerrySdkAiCliEngineInfo ProbeCliEngine(string engine, string displayName, string binaryName, CancellationToken ct)
     {
         var searchDirs = new[]
         {
@@ -1494,9 +1494,9 @@ public sealed partial class KernelSdkSocketHost
             }
 
             _ = ct;
-            return new HarborSdkAiCliEngineInfo(engine, displayName, true, full, version, null);
+            return new MistyBerrySdkAiCliEngineInfo(engine, displayName, true, full, version, null);
         }
 
-        return new HarborSdkAiCliEngineInfo(engine, displayName, false, null, null, $"未在宿主机找到 {binaryName} 可执行文件");
+        return new MistyBerrySdkAiCliEngineInfo(engine, displayName, false, null, null, $"未在宿主机找到 {binaryName} 可执行文件");
     }
 }

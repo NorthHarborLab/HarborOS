@@ -203,7 +203,7 @@ export interface DesktopDevExtensionCatalog {
 export interface DesktopDevEngineCatalog {
   loginRequired?: boolean;
   engine: DesktopDevEngineKind;
-  protocol: "acp" | "app-server" | "harbor-ai";
+  protocol: "acp" | "app-server" | "mistyberry-ai";
   accountType: string | null;
   models: {
     id: string;

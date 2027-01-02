@@ -28,12 +28,12 @@ public static class KernelApplication
     /// <summary>
     /// 开发预览引导票据固定用途标识
     /// </summary>
-    public const string DevPreviewTicketPurpose = "harbor.dev-preview.bootstrap";
+    public const string DevPreviewTicketPurpose = "mistyberry.dev-preview.bootstrap";
 
     /// <summary>
     /// 开发预览会话 HttpOnly Cookie 名称
     /// </summary>
-    public const string DevPreviewCookieName = "__harbor_preview";
+    public const string DevPreviewCookieName = "__mistyberry_preview";
 
     /// <summary>
     /// 构建并完成核心 SQLite 数据库迁移的 MistyBerry.Kernel WebApplication 实例
@@ -80,7 +80,7 @@ public static class KernelApplication
         });
 
         var authTokenFile = ResolveHostAgentAuthTokenFile(builder.Configuration);
-        IHarborHostBridge hostBridge = UnixSocketHostClient.CreateFromTokenFile(options.HostAgentSocketPath, authTokenFile);
+        IMistyBerryHostBridge hostBridge = UnixSocketHostClient.CreateFromTokenFile(options.HostAgentSocketPath, authTokenFile);
         MistyBerry.Kernel.SystemTools.AiCliRpcClient.DefaultHostAgentAuthToken = (hostBridge as UnixSocketHostClient)?.AuthToken;
         var keys = new MasterKeyProvider(options.SystemDatabaseDirectory, hostBridge);
         var ticketStore = new OneTimeTicketStore(keys.Tickets);
@@ -111,7 +111,7 @@ public static class KernelApplication
             sp.GetRequiredService<ILogger<HostMonitorHistoryRing>>()));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<HostMonitorHistoryRing>());
         builder.Services.AddSingleton(sp => new DesktopRealtimeHub(
-            sp.GetRequiredService<IHarborHostBridge>(),
+            sp.GetRequiredService<IMistyBerryHostBridge>(),
             sp.GetRequiredService<HostResourceMonitor>(),
             sp.GetRequiredService<ILogger<DesktopRealtimeHub>>()));
         builder.Services.AddSingleton<FileOperations>();
@@ -174,7 +174,7 @@ public static class KernelApplication
                 """);
             await ops.ExecuteWriteAsync("""
                 INSERT OR IGNORE INTO storage_buckets(id,name,provider,endpoint,bucket_name,region,access_key_id,prefix,enabled,created_at_ms,updated_at_ms)
-                SELECT $id,'本地对象存储','local','local://~/.harbor/oss','local-oss','local','local','',1,$now,$now
+                SELECT $id,'本地对象存储','local','local://~/.mistyberry/oss','local-oss','local','local','',1,$now,$now
                 WHERE NOT EXISTS(SELECT 1 FROM storage_buckets WHERE provider='local' AND bucket_name='local-oss')
                 """, p =>
             {
@@ -216,13 +216,13 @@ public static class KernelApplication
             await app.Services.GetRequiredService<SystemPackageSeeder>().SeedAsync();
             await app.Services.GetRequiredService<CronSchedulerService>().SeedAsync();
             options.AutoSyncLinuxUsersOnStartup ??= bindKestrelPorts;
-            var resolvedBridge = app.Services.GetRequiredService<IHarborHostBridge>();
+            var resolvedBridge = app.Services.GetRequiredService<IMistyBerryHostBridge>();
             if (options.AutoSyncLinuxUsersOnStartup == true && resolvedBridge.IsSocketPresent)
             {
                 await LinuxAccountSynchronizer.SyncAllAsync(
                     coreDb,
                     resolvedBridge,
-                    app.Configuration["Harbor:BootstrapSuperAdminUser"],
+                    app.Configuration["MistyBerry:BootstrapSuperAdminUser"],
                     CancellationToken.None);
             }
 
@@ -250,44 +250,44 @@ public static class KernelApplication
     private static KernelOptions BindKernelOptions(IConfiguration configuration)
     {
         var options = new KernelOptions();
-        var bindAddress = configuration["Harbor:BindAddress"];
+        var bindAddress = configuration["MistyBerry:BindAddress"];
         if (!string.IsNullOrWhiteSpace(bindAddress))
         {
             options.BindAddress = bindAddress;
         }
 
-        if (int.TryParse(configuration["Harbor:ShellPort"], out var shellPort) && shellPort > 0)
+        if (int.TryParse(configuration["MistyBerry:ShellPort"], out var shellPort) && shellPort > 0)
         {
             options.ShellPort = shellPort;
         }
 
-        if (int.TryParse(configuration["Harbor:PackagePort"], out var packagePort) && packagePort > 0)
+        if (int.TryParse(configuration["MistyBerry:PackagePort"], out var packagePort) && packagePort > 0)
         {
             options.PackagePort = packagePort;
         }
 
-        if (int.TryParse(configuration["Harbor:DevPreviewPort"], out var previewPort) && previewPort > 0)
+        if (int.TryParse(configuration["MistyBerry:DevPreviewPort"], out var previewPort) && previewPort > 0)
         {
             options.DevPreviewPort = previewPort;
         }
 
-        var dataDir = configuration["Harbor:DataDirectory"];
+        var dataDir = configuration["MistyBerry:DataDirectory"];
         if (!string.IsNullOrWhiteSpace(dataDir))
         {
             options.DataDirectory = dataDir;
         }
 
-        var socketPath = configuration["Harbor:HostAgentSocketPath"];
+        var socketPath = configuration["MistyBerry:HostAgentSocketPath"];
         if (!string.IsNullOrWhiteSpace(socketPath))
         {
             options.HostAgentSocketPath = socketPath;
         }
 
-        options.WebRootDirectory = configuration["Harbor:WebRootDirectory"] ?? options.WebRootDirectory;
-        options.SystemPackagesDirectory = configuration["Harbor:SystemPackagesDirectory"] ?? options.SystemPackagesDirectory;
-        options.PublicPackageOrigin = configuration["Harbor:PublicPackageOrigin"];
-        options.PublicDevPreviewOrigin = configuration["Harbor:PublicDevPreviewOrigin"];
-        options.ExternalShareOrigin = configuration["Harbor:ExternalShareOrigin"];
+        options.WebRootDirectory = configuration["MistyBerry:WebRootDirectory"] ?? options.WebRootDirectory;
+        options.SystemPackagesDirectory = configuration["MistyBerry:SystemPackagesDirectory"] ?? options.SystemPackagesDirectory;
+        options.PublicPackageOrigin = configuration["MistyBerry:PublicPackageOrigin"];
+        options.PublicDevPreviewOrigin = configuration["MistyBerry:PublicDevPreviewOrigin"];
+        options.ExternalShareOrigin = configuration["MistyBerry:ExternalShareOrigin"];
         return options;
     }
 
@@ -348,7 +348,7 @@ public static class KernelApplication
                 string.Equals(path, "/packages", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/system-packages/", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(path, "/system-packages", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("/_harbor/preview", StringComparison.OrdinalIgnoreCase))
+                path.StartsWith("/_mistyberry/preview", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
@@ -498,9 +498,9 @@ public static class KernelApplication
         OneTimeTicketStore ticketStore,
         MasterKeyProvider keys)
     {
-        var aad = System.Text.Encoding.UTF8.GetBytes("harbor.dev-preview.cookie.v1");
+        var aad = System.Text.Encoding.UTF8.GetBytes("mistyberry.dev-preview.cookie.v1");
         var path = context.Request.Path.Value ?? string.Empty;
-        if (string.Equals(path, "/_harbor/preview/bootstrap", StringComparison.Ordinal))
+        if (string.Equals(path, "/_mistyberry/preview/bootstrap", StringComparison.Ordinal))
         {
             var ticket = context.Request.Query["ticket"].ToString();
             if (string.IsNullOrWhiteSpace(ticket) ||
@@ -616,13 +616,13 @@ public static class KernelApplication
     /// <returns>存在时返回令牌文件路径, 否则返回空</returns>
     private static string? ResolveHostAgentAuthTokenFile(IConfiguration configuration)
     {
-        var configured = configuration["Harbor:HostAgentAuthTokenFile"];
+        var configured = configuration["MistyBerry:HostAgentAuthTokenFile"];
         if (!string.IsNullOrWhiteSpace(configured))
         {
             return configured.Trim();
         }
 
-        var envPath = Environment.GetEnvironmentVariable("HARBOR_HOST_AGENT_AUTH_TOKEN_FILE");
+        var envPath = Environment.GetEnvironmentVariable("MISTYBERRY_HOST_AGENT_AUTH_TOKEN_FILE");
         if (!string.IsNullOrWhiteSpace(envPath))
         {
             return envPath.Trim();
@@ -642,7 +642,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 对 :81 主管理源上的状态变更接口, WebSocket 升级请求与应用代理网关执行严格 Origin/Referer CSRF 边界校验 (防御 RFC 6265 跨端口 Cookie 越权, 并允许携带单次 __harbor_ticket 的受信任 :82/:83 应用流请求进入端点验票)
+    /// 对 :81 主管理源上的状态变更接口, WebSocket 升级请求与应用代理网关执行严格 Origin/Referer CSRF 边界校验 (防御 RFC 6265 跨端口 Cookie 越权, 并允许携带单次 __mistyberry_ticket 的受信任 :82/:83 应用流请求进入端点验票)
     /// </summary>
     /// <param name="context">当前 HTTP 请求上下文</param>
     /// <param name="options">微内核三源端口配置</param>
@@ -764,7 +764,7 @@ public static class KernelApplication
                 return true;
             }
 
-            if (string.Equals(context.Request.Headers["X-Harbor-Shell"].ToString().Trim(), "1", StringComparison.Ordinal))
+            if (string.Equals(context.Request.Headers["X-MistyBerry-Shell"].ToString().Trim(), "1", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -874,7 +874,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 判断请求路径是否允许使用单次流票据 (__harbor_ticket) 跨源访问 (/api/apps/{appId}/... 或 /api/apps/{appId}, 且严格排除 _stream-ticket 及其任意子路径)
+    /// 判断请求路径是否允许使用单次流票据 (__mistyberry_ticket) 跨源访问 (/api/apps/{appId}/... 或 /api/apps/{appId}, 且严格排除 _stream-ticket 及其任意子路径)
     /// </summary>
     /// <param name="rawPath">原始请求路径</param>
     /// <returns>命中允许验票的应用代理路由时返回 true</returns>
@@ -903,7 +903,7 @@ public static class KernelApplication
     }
 
     /// <summary>
-    /// 从查询参数集合中提取唯一且非空的单次流票据 (__harbor_ticket), 拒绝缺失, 空白或重复参数
+    /// 从查询参数集合中提取唯一且非空的单次流票据 (__mistyberry_ticket), 拒绝缺失, 空白或重复参数
     /// </summary>
     /// <param name="query">HTTP 请求查询参数集合</param>
     /// <param name="ticket">解析出的唯一非空票据文本</param>
@@ -911,7 +911,7 @@ public static class KernelApplication
     internal static bool TryGetSingleStreamTicket(IQueryCollection query, out string ticket)
     {
         ticket = string.Empty;
-        if (!query.TryGetValue("__harbor_ticket", out var values) || values.Count != 1)
+        if (!query.TryGetValue("__mistyberry_ticket", out var values) || values.Count != 1)
         {
             return false;
         }

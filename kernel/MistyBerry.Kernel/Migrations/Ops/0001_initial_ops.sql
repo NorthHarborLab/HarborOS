@@ -1,4 +1,4 @@
--- HarborOS 运维与通知数据库 (os_ops.db) 初始基线结构
+-- MistyBerry 运维与通知数据库 (os_ops.db) 初始基线结构
 -- 承载外部通知渠道配置与桌面统一站内信收件箱
 
 CREATE TABLE notification_channels (

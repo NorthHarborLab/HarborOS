@@ -8,7 +8,7 @@ import { resolvePnpmCommand } from "./pnpm-command.mjs";
 
 const pnpmCommand = resolvePnpmCommand();
 const outRoot = resolve(desktopRoot, ".artifacts/system-packages");
-const concurrency = Math.max(1, Number(process.env.HARBOR_BUILD_CONCURRENCY ?? 4));
+const concurrency = Math.max(1, Number(process.env.MISTYBERRY_BUILD_CONCURRENCY ?? 4));
 const skipExample = !process.argv.includes("--include-example");
 
 function run(cwd, args) {
