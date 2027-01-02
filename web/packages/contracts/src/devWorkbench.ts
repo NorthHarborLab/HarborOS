@@ -1,4 +1,6 @@
-export type DesktopDevEngineKind = "agy" | "codex" | "custom";
+import type { DesktopAiCliEngineCode } from "./aiAdmin";
+
+export type DesktopDevEngineKind = DesktopAiCliEngineCode | "custom";
 
 export type DesktopDevEffortLevel =
   | "low"
@@ -8,6 +10,7 @@ export type DesktopDevEffortLevel =
   | "max"
   | "ultra"
   | "persistent"
+  | "off"
   | "none";
 
 export type DesktopDevSessionMode = "plan" | "accept-edits" | "auto" | "default" | "sandbox";
@@ -198,6 +201,7 @@ export interface DesktopDevExtensionCatalog {
   }[];
 }
 export interface DesktopDevEngineCatalog {
+  loginRequired?: boolean;
   engine: DesktopDevEngineKind;
   protocol: "acp" | "app-server" | "harbor-ai";
   accountType: string | null;

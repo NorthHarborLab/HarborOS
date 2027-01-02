@@ -50,14 +50,25 @@ const engines = computed(() =>
             : props.auth || catalog?.loginRequired
               ? authState(catalog)
               : "available";
-    const commands =
-      id === "codex"
-        ? {
-            login: "codex login --device-auth",
-            check: "codex login status",
-            logout: "codex logout",
-          }
-        : { login: "agy login --no-browser", check: "agy login --status", logout: "agy logout" };
+    const commands = {
+      codex: {
+        login: "codex login --device-auth",
+        check: "codex login status",
+        logout: "codex logout",
+      },
+      agy: { login: "agy login --no-browser", check: "agy login --status", logout: "agy logout" },
+      opencode: {
+        login: "opencode auth login",
+        check: "opencode auth list",
+        logout: "opencode auth logout",
+      },
+      "deepseek-harness": { providerSetup: "dsh web" },
+      cursor: {
+        login: "cursor-agent login",
+        check: "cursor-agent status",
+        logout: "cursor-agent logout",
+      },
+    }[id];
     const features = describeFeatures(definition?.features ?? []);
     return { id, live, setting, catalog, definition, status, commands, features };
   }),
@@ -133,6 +144,10 @@ async function open(app: string) {
           {{ t("configure") }}<ChevronRight :size="14" />
         </button>
       </div>
+      <p v-if="auth && item.id === 'deepseek-harness'" class="muted">{{ t("dshAuth") }}</p>
+      <p v-if="!auth && item.id !== 'agy' && item.id !== 'codex'" class="muted">
+        {{ t("acpNative") }}
+      </p>
       <div v-if="auth" class="runtime-commands">
         <div v-for="(command, key) in item.commands" :key="key" class="runtime-line">
           <span class="muted">{{ t(key) }}</span
@@ -142,7 +157,7 @@ async function open(app: string) {
             type="button"
             :aria-label="t('copy') + ' ' + command"
             :title="t('copy')"
-            @click="copy(command)"
+            @click="command && copy(command)"
           >
             <Copy :size="14" />
           </button>

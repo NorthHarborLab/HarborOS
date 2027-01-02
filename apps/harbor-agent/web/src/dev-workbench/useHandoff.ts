@@ -60,8 +60,8 @@ export function useHandoff(source: () => HandoffSource | undefined) {
   const options = computed(() => {
     const origin = source();
     const engines: DesktopDevEngineKind[] = origin?.custom
-      ? ["agy", "codex", "custom"]
-      : ["agy", "codex"];
+      ? ["agy", "codex", "opencode", "cursor", "custom"]
+      : ["agy", "codex", "opencode", "cursor"];
     return engines.filter((item) => item !== origin?.session.engine);
   });
   const refreshKey = ref(0);

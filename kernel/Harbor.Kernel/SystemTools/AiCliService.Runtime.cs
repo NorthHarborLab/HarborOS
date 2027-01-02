@@ -60,8 +60,7 @@ public sealed partial class AiCliService
         {
             ["operation"] = "catalog", ["engine"] = prepared.Engine, ["cwd"] = root,
             ["request"] = JsonSerializer.SerializeToNode(input, HarborAppSdkJsonContext.Default.HarborSdkCodexRequest)
-        }, prepared.Actor!, prepared.ExecutablePath!, prepared.Engine == EngineAgy
-            ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"], root, ct);
+        }, prepared.Actor!, prepared.ExecutablePath!, Launch(prepared.Engine).Arguments, root, ct);
     }
 
     /// <summary>

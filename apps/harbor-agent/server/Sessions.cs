@@ -164,8 +164,9 @@ internal sealed partial class Agent
     /// <param name="id">现有会话标识或空串</param>
     /// <param name="input">轮次参数</param>
     /// <param name="dispatch">是否从队首派发</param>
+    /// <param name="claim">目标入口持有的派工凭证</param>
     /// <returns>已接受的会话快照</returns>
-    public async Task<JsonObject> Submit(string id, JsonObject input, bool dispatch = false)
+    public async Task<JsonObject> Submit(string id, JsonObject input, bool dispatch = false, GoalClaim? claim = null)
     {
         var isNew = id == "";
         var workspace = await Resolve(isNew ? input.Need("workspaceId") : Get("session", id).Need("workspaceId"));
@@ -242,6 +243,7 @@ internal sealed partial class Agent
             {
                 throw new NotSupportedException();
             }
+            Check(!Merging.ContainsKey((owner, projectId)));
             Check(!session.Flag("archived"));
             ValidateTurn(session, input);
             if (engine == "custom")
@@ -251,7 +253,7 @@ internal sealed partial class Agent
             }
             else
             {
-                if (engine == "agy" && !input.ContainsKey("effort"))
+                if (engine != "codex" && !input.ContainsKey("effort"))
                 {
                     session["effort"] = null;
                 }
@@ -290,10 +292,16 @@ internal sealed partial class Agent
             {
                 session["title"] = string.Concat(prompt.EnumerateRunes().Take(64));
             }
+            var nextTurn = (session.Num("latestSequence") + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            session["goalDeadline"] = null;
+            if (claim is not null)
+            {
+                ChargeGoal(session, claim, nextTurn);
+            }
             session["lastError"] = null;
             session["status"] = "running";
             launch = true;
-            session["turnKey"] = (session.Num("latestSequence") + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            session["turnKey"] = nextTurn;
             session["approvals"] = new JsonArray();
             var payload = context.Sources;
             payload["turnId"] = session.Str("turnKey");
@@ -304,6 +312,8 @@ internal sealed partial class Agent
             }
             if (session.Str("apiMode") == "assistant")
             {
+                session["skipHistory"] = input.Flag("skipHistory");
+                payload["skipHistory"] = input.Flag("skipHistory");
                 payload["policyVersion"] = PolicyVersion;
             }
             if (engine == "codex" && prompt == "/compact")
@@ -320,7 +330,7 @@ internal sealed partial class Agent
                 prompt += PlanInstruction;
             }
             prompt += context.Text;
-            var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            var cancellation = new CancellationTokenSource(TurnTimeout(accepted));
             Running[id] = cancellation;
             if (engine == "custom")
             {

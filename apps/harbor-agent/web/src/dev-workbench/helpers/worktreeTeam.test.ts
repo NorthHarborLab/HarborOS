@@ -1,3 +1,4 @@
+import { turnSignalFixture } from "./turnSignalFixture";
 import type {
   DesktopDevGitStatus,
   DesktopDevSession,
@@ -95,6 +96,7 @@ function fixture() {
   );
   const advanceGoal = vi.fn(async () => sessions[1]!);
   const api: TeamApi = {
+    ...turnSignalFixture().api,
     sessions: async () => sessions,
     workspaces: async () => workspaces,
     sessionGoal: async (id) => ({ ...goals.find((g) => g.sessionId === id)! }),
@@ -357,7 +359,7 @@ it.each(["empty", "duplicate", "unknown", "limit", "paused", "peer", "dependency
   },
 );
 
-it("轮询进行中的目标时可即时停止，既不重试也不发送下一位", async () => {
+it("等待进行中的目标时可即时停止，既不重试也不发送下一位", async () => {
   const { api, run, advance, controller, goals } = await online();
   run.accepted.mockImplementationOnce(async () => {
     goals[0]!.status = "running";

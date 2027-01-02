@@ -44,7 +44,7 @@ internal sealed partial class RuntimeSession
         var buffer = new StringBuilder();
         var result = await RunAcpAsync(new JsonObject
         {
-            ["cwd"] = rpcCwd, ["model"] = model, ["prompt"] = prompt, ["mode"] = "plan", ["cleanroom"] = true
+            ["engine"] = "agy", ["cwd"] = rpcCwd, ["model"] = model, ["prompt"] = prompt, ["mode"] = "plan", ["cleanroom"] = true
         }, (item, _) =>
         {
             if (item.Kind == "assistant")

@@ -1,3 +1,4 @@
+import { isDesktopCliEngine } from "@desktop/contracts";
 import { isDevExtensionBindingName } from "@desktop/contracts";
 import type {
   DesktopDevBrowserPlan,
@@ -135,7 +136,7 @@ function extractList(value: unknown, label: string): unknown[] {
 
 function parseEngineKind(value: unknown): DesktopDevEngineKind {
   const raw = asString(value).toLowerCase();
-  if (raw === "custom" || raw === "agy" || raw === "codex") return raw;
+  if (raw === "custom" || isDesktopCliEngine(raw)) return raw;
   throw new Error(`不支持的研发引擎类型: ${raw}`);
 }
 
@@ -149,6 +150,7 @@ function parseEffortLevel(value: unknown): DesktopDevEffortLevel {
     raw === "max" ||
     raw === "ultra" ||
     raw === "persistent" ||
+    raw === "off" ||
     raw === "none"
   )
     return raw;
@@ -236,7 +238,9 @@ function parseEngineInfo(value: unknown): DesktopDevEngineInfo {
           ? "Antigravity CLI"
           : engine === "codex"
             ? "Codex CLI"
-            : "自定义 AI",
+            : engine === "custom"
+              ? "自定义 AI"
+              : engine,
     available: asBool(r.available),
     executablePath: asNullableString(r.executablePath),
     version: asNullableString(r.version),
@@ -268,7 +272,7 @@ export function parseDevEngineCatalog(value: unknown): DesktopDevEngineCatalog {
   const engine = parseEngineKind(result.engine);
   if (
     (protocol !== "acp" && protocol !== "app-server" && protocol !== "harbor-ai") ||
-    protocol !== ({ agy: "acp", codex: "app-server", custom: "harbor-ai" } as const)[engine]
+    protocol !== (engine === "codex" ? "app-server" : engine === "custom" ? "harbor-ai" : "acp")
   )
     throw new Error("引擎协议与标识不匹配");
   const models = extractList(result.models, "模型").map((item) => {
@@ -286,10 +290,11 @@ export function parseDevEngineCatalog(value: unknown): DesktopDevEngineCatalog {
         : {}),
     };
   });
-  if (!models.length) throw new Error("引擎未提供模型");
+  if (!models.length && result.loginRequired !== true) throw new Error("引擎未提供模型");
   return {
     engine,
     protocol,
+    ...(result.loginRequired === undefined ? {} : { loginRequired: asBool(result.loginRequired) }),
     models,
     modes: extractList(result.modes, "执行模式").map(catalogMode),
     accountType: asNullableString(result.accountType),
@@ -737,7 +742,7 @@ function parsePendingApproval(value: unknown): DesktopDevPendingApproval | null 
     title: asNullableString(r.title),
     command: asNullableString(r.command),
     cwd: asNullableString(r.cwd),
-    description: asNullableString(r.reason),
+    description: asNullableString(r.description ?? r.reason),
     payload:
       r.payload && typeof r.payload === "object" && !Array.isArray(r.payload)
         ? (r.payload as Record<string, unknown>)
@@ -1503,7 +1508,7 @@ export function parseWorkflow(value: unknown, sessionId: string, name: string): 
   if (
     r.sessionId !== sessionId ||
     r.name !== name ||
-    !["agy", "codex", "custom"].includes(asString(engine)) ||
+    (engine !== "custom" && !isDesktopCliEngine(engine)) ||
     !/^[A-F0-9]{64}$/u.test(revision) ||
     !Number.isSafeInteger(sequence) ||
     sequence < 0 ||

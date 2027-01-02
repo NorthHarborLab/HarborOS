@@ -229,7 +229,9 @@ public sealed class ManagementTests : IDisposable
     /// <param name="item">未受支持的声明</param>
     [Theory]
     [InlineData("""{"name":"a","targets":["api"],"command":"example"}""")]
-    [InlineData("""{"name":"a","targets":["cursor"],"command":"example"}""")]
+    [InlineData("""{"name":"a","targets":["deepseek-harness"],"command":"relative"}""")]
+    [InlineData("""{"name":"a","targets":["cursor"],"url":"https://example.invalid","bearerTokenEnv":"KEY"}""")]
+    [InlineData("""{"name":"a","targets":["unknown"],"command":"example"}""")]
     [InlineData("""{"name":"a","targets":["codex","agy"],"url":"https://example.invalid","bearerTokenEnv":"TOKEN"}""")]
     [InlineData("""{"name":"a","targets":["codex"],"url":"https://user:pass@example.invalid"}""")]
     [InlineData("""{"name":"a","targets":["agy"],"command":"example","args":["--token","value"]}""")]
@@ -239,6 +241,47 @@ public sealed class ManagementTests : IDisposable
     {
         Put("profile.json", "{\"schema\":1,\"skills\":[],\"mcp\":[" + item + "]}");
         Assert.Throws<ArgumentException>(() => Plan());
+    }
+
+    /// <summary>
+    /// 同一声明生成五种原生配置, 撤销后新轮次看不到已移除的工具
+    /// </summary>
+    [Fact]
+    public void WorkspaceProfilesRoundTripWithScopedAcpServers()
+    {
+        const string file = ".config/harbor-ai-runtime/deepseek-harness.json";
+        Put(".cursor/mcp.json", """{"mcpServers":{"keep":{"command":"old"}}}""");
+        Put("profile.json", """
+            {"schema":1,"skills":[{"name":"review","source":"default.md","targets":["codex","agy","cursor","opencode","deepseek-harness"]}],
+             "mcp":[{"name":"docs","url":"https://example.invalid/mcp","targets":["codex","agy","cursor","opencode","deepseek-harness"]},
+                    {"name":"local","command":"/usr/bin/node","args":["--stdio"],"targets":["cursor","opencode","deepseek-harness"]}]}
+            """);
+        Commit(Plan());
+        Assert.Empty(Plan()["changes"]!.AsArray());
+        foreach (var id in new[] { "opencode", "deepseek-harness", "cursor" })
+        {
+            var adapter = RuntimeSession.Resolve(id);
+            Assert.True(LocalProfile.IsWorkspaceEngine(id));
+            Assert.Equal("acp", adapter.Definition.Transport);
+            Assert.Contains("control", adapter.Handlers.Keys);
+            Assert.DoesNotContain("complete", adapter.Handlers.Keys);
+            Assert.Equal(Get("default.md"), Get($"{adapter.Definition.Skills}/review/SKILL.md"));
+        }
+        var open = Profile.Parse(Get(".config/opencode/opencode.json"))["mcp"]!;
+        Assert.Equal("remote", open["docs"]!["type"]!.ToString());
+        Assert.Equal("--stdio", open["local"]!["command"]![1]!.ToString());
+        Assert.Equal("https://example.invalid/mcp", Profile.Parse(Get(".cursor/mcp.json"))["mcpServers"]!["docs"]!["url"]!.ToString());
+        var saved = Get(file);
+        var servers = SyncPlan.AcpServers(home.FullName);
+        Assert.Equal("http", servers[0]!["type"]!.ToString());
+        Assert.Empty(servers[1]!["env"]!.AsArray());
+        Put(file, saved.Replace("/usr/bin/node", "/different"));
+        Assert.Throws<InvalidDataException>(() => SyncPlan.AcpServers(home.FullName));
+        Put(file, saved);
+        Put("profile.json", """{"schema":1,"mcp":[],"skills":[]}""");
+        Commit(Plan());
+        Assert.Empty(SyncPlan.AcpServers(home.FullName));
+        Assert.Equal("old", Profile.Parse(Get(".cursor/mcp.json"))["mcpServers"]!["keep"]!["command"]!.ToString());
     }
 
     /// <summary>
@@ -254,7 +297,7 @@ public sealed class ManagementTests : IDisposable
         Assert.True(RuntimeSession.Resolve("codex").Handlers.ContainsKey("control"));
         Assert.True(RuntimeSession.Resolve("agy").Handlers.ContainsKey("control"));
         Assert.Throws<ArgumentException>(() => RuntimeSession.Resolve("deepseek-cli"));
-        Assert.Equal(3, RuntimeSession.Capabilities().Count);
+        Assert.Equal(6, RuntimeSession.Capabilities().Count);
     }
 
     /// <summary>

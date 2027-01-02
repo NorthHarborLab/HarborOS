@@ -4,8 +4,15 @@ import { t } from "./labels";
 
 export type Manager = ReturnType<typeof useAiSettingsManagement>;
 export type Target = DesktopAiCliEngineCode;
-export const targets: Target[] = ["codex", "agy"];
-export const names = { codex: "Codex", agy: "Antigravity (agy)", api: "API" };
+export const targets: Target[] = ["codex", "agy", "opencode", "deepseek-harness", "cursor"];
+export const names = {
+  codex: "Codex",
+  agy: "Antigravity (agy)",
+  opencode: "OpenCode",
+  "deepseek-harness": "DeepSeek Harness",
+  cursor: "Cursor",
+  api: "API",
+};
 export const sections = ["engines", "skills", "mcp", "sync", "auth"] as const;
 export type Section = (typeof sections)[number];
 export const isSection = (id: unknown): id is Section => sections.some((key) => id === key);
@@ -60,7 +67,7 @@ export interface Plan {
     state: "grant" | "revoke" | "update" | "synced" | "conflict";
   }[];
   changes: { file: string; action: "create" | "remove" | "update" }[];
-  inventory: { skills: string[]; mcp: Record<Target, string[]> };
+  inventory: { skills: string[]; mcp: Partial<Record<Target, string[]>> };
 }
 
 export function validEntry(item: Entry, existing: Entry[], index: number): string {
@@ -70,6 +77,11 @@ export function validEntry(item: Entry, existing: Entry[], index: number): strin
   if (!item.targets.length || item.targets.some((target) => !targets.includes(target)))
     return t("pickTargets");
   if ("body" in item) {
+    if (
+      item.targets.includes("opencode") &&
+      (item.name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(item.name))
+    )
+      return t("openCodeName");
     if (!item.description.trim() || !item.body.trim()) return t("skillRequired");
     if (Object.values(item.variants ?? {}).some((text) => !text.trim())) return t("emptyVariant");
     if (
@@ -80,6 +92,11 @@ export function validEntry(item: Entry, existing: Entry[], index: number): strin
       return t("noSecrets");
     return "";
   }
+  if (
+    item.targets.includes("deepseek-harness") &&
+    (item.name.length > 32 || (item.url === undefined && !item.command?.startsWith("/")))
+  )
+    return t("deepSeekServer");
   if (item.url !== undefined) {
     let url: URL;
     try {
@@ -100,7 +117,8 @@ export function validEntry(item: Entry, existing: Entry[], index: number): strin
       return t("badUrl");
     if (
       item.bearerTokenEnv &&
-      (item.targets.includes("agy") || !/^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(item.bearerTokenEnv))
+      (item.targets.some((id) => id !== "codex") ||
+        !/^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(item.bearerTokenEnv))
     )
       return t("badBearer");
   } else {

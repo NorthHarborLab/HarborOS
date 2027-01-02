@@ -3,7 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { DesktopDevGoal, DesktopDevSession } from "@harbor/desktop-sdk";
 import { useSessionGoal } from "./useSessionGoal";
 
+import { turnSignalFixture } from "./helpers/turnSignalFixture";
 function fixture() {
+  const events = turnSignalFixture();
   vi.useFakeTimers();
   const selected = ref<string | null>("1");
   const enabled = ref(true);
@@ -30,9 +32,15 @@ function fixture() {
   });
   const sessionGoal = vi.fn(async () => ({ ...state }));
   const goal = scope.run(() =>
-    useSessionGoal({ sessionGoal, advanceGoal }, selected, enabled, async () => {}, vi.fn()),
+    useSessionGoal(
+      { ...events.api, sessionGoal, advanceGoal },
+      selected,
+      enabled,
+      async () => {},
+      vi.fn(),
+    ),
   )!;
-  return { goal, sessionGoal, advanceGoal, scope, state, selected, enabled };
+  return { events, goal, sessionGoal, advanceGoal, scope, state, selected, enabled };
 }
 
 afterEach(() => {
@@ -40,15 +48,18 @@ afterEach(() => {
 });
 
 it("自动续发要求相同版本与明确继续信号，达到预算后解除", async () => {
-  const { goal, state, advanceGoal, scope } = fixture();
+  const { goal, state, advanceGoal, scope, events, sessionGoal } = fixture();
   await goal.refresh();
   await goal.run("continuous");
   await vi.advanceTimersByTimeAsync(2500);
   expect(advanceGoal).toHaveBeenCalledTimes(1);
+  expect(sessionGoal).toHaveBeenCalledTimes(2);
   state.status = "next";
-  await vi.advanceTimersByTimeAsync(2500);
+  events.signal();
+  await vi.advanceTimersByTimeAsync(0);
   expect(advanceGoal).toHaveBeenLastCalledWith("1", expect.any(String), 2, 4, true);
   state.status = "limit";
+  events.signal();
   await vi.advanceTimersByTimeAsync(2500);
   expect(goal.automatic.value).toBe(false);
   scope.stop();
@@ -56,7 +67,7 @@ it("自动续发要求相同版本与明确继续信号，达到预算后解除"
 it.each(["single", "changed", "approval", "switch", "denied", "dispose", "error"])(
   "停止条件 %s 不产生额外派发",
   async (reason) => {
-    const { goal, sessionGoal, state, advanceGoal, scope, selected, enabled } = fixture();
+    const { events, goal, sessionGoal, state, advanceGoal, scope, selected, enabled } = fixture();
     await goal.refresh();
     await goal.run(reason === "single" ? "single" : "continuous");
     state.status = reason === "approval" ? "approval" : "next";
@@ -65,6 +76,7 @@ it.each(["single", "changed", "approval", "switch", "denied", "dispose", "error"
     if (reason === "denied") enabled.value = false;
     if (reason === "dispose") scope.stop();
     if (reason === "error") sessionGoal.mockRejectedValueOnce(new Error("离线"));
+    events.signal();
     await vi.advanceTimersByTimeAsync(5000);
     expect(advanceGoal).toHaveBeenCalledTimes(1);
     expect(goal.automatic.value).toBe(false);
@@ -85,7 +97,7 @@ it.each(["once", "reminder", "stale", "changed", "switch", "denied", "missed", "
     );
     expect(goal.waiting.value).toBe(!["reminder", "stale"].includes(reason));
     await vi.advanceTimersByTimeAsync(90000);
-    expect(sessionGoal).toHaveBeenCalledTimes(2);
+    expect(sessionGoal).toHaveBeenCalledTimes(1);
     expect(advanceGoal).not.toHaveBeenCalled();
     if (reason === "switch") selected.value = "2";
     if (reason === "denied") enabled.value = false;
@@ -104,29 +116,15 @@ it.each(["once", "reminder", "stale", "changed", "switch", "denied", "missed", "
   },
 );
 
-it("离线预约只轮询进度，关闭原窗口或重新打开都不代发", async () => {
-  const { goal, state, advanceGoal, scope } = fixture();
-  state.revision = 2;
-  state.status = "scheduled";
-  state.scheduledFor = new Date(Date.now() + 10000).toISOString();
-  state.offline = true;
-  expect(
-    await goal.run(
-      { action: "schedule", revision: 1, expectedSequence: 1, delaySeconds: 10, offline: true },
-      true,
-    ),
-  ).toBe(true);
-  expect(goal.waiting.value).toBe(false);
-  state.status = "due";
-  await vi.advanceTimersByTimeAsync(12000);
-  expect(await goal.run("single")).toBe(false);
+it("轮次事件断开后停止续发并释放订阅", async () => {
+  const { goal, events, scope, advanceGoal } = fixture();
   await goal.refresh();
-  state.status = "next";
-  state.revision++;
-  state.offline = false;
-  await vi.advanceTimersByTimeAsync(3000);
-  expect(goal.current.value?.status).toBe("next");
-  expect(advanceGoal).not.toHaveBeenCalled();
+  await goal.run("continuous");
+  events.signal("error");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(goal.automatic.value).toBe(false);
+  expect(events.streams.size).toBe(0);
+  expect(advanceGoal).toHaveBeenCalledTimes(1);
   scope.stop();
 });
 it("服务未确认离线授权时保留错误并停止", async () => {

@@ -43,6 +43,9 @@ describe("package transport", () => {
     await client.devWorkbench.sendTurn("s", { prompt: "next" });
     api.request.mockResolvedValueOnce(response);
     await client.devWorkbench.dispatchQueuedTurn("s", "q", 1, 1);
+    api.request.mockResolvedValueOnce(response);
+    await client.devWorkbench.advanceGoal("s", "step", 3, 7, true, 4);
+    expect(api.request.mock.calls[6]![0].body).toEqual({ args: ["s", "step", 3, 7, true, 4] });
     expect(api.request.mock.calls[0]![0].body).toEqual({ ...input, workspaceId: "w" });
     expect(api.request.mock.calls.map(([req]) => req.path)).toEqual([
       "/sessions",
@@ -51,8 +54,10 @@ describe("package transport", () => {
       "/sessions/s/run",
       "/sessions/s/dispatch",
       "/sessions/s/run",
+      "/workbench/advanceGoal",
+      "/sessions/s/run",
     ]);
-    for (const index of [1, 3, 5])
+    for (const index of [1, 3, 5, 7])
       expect(api.request.mock.calls[index]![0]).toMatchObject({
         method: "POST",
         body: { turnKey: "2" },

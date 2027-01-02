@@ -20,6 +20,12 @@ internal abstract record McpFormat(string Path, bool Bearer)
     internal void Validate(JsonObject item)
     {
         Profile.CheckKeys(item, "name", "targets", "command", "args", "url", "bearerTokenEnv");
+        if (this is JsonMcp { Platform: "deepseek-harness" } &&
+            (Profile.Text(item, "name").Length > 32 || item.ContainsKey("command") &&
+                !System.IO.Path.IsPathFullyQualified(Profile.Text(item, "command"))))
+        {
+            throw new ArgumentException("invalid_acp_server");
+        }
         if (item.ContainsKey("url"))
         {
             if (item.ContainsKey("command") || item.ContainsKey("args") ||
@@ -206,12 +212,37 @@ internal sealed record CodexMcp() : McpFormat(".codex/config.toml", true)
 }
 
 /// <summary>
-/// 按名称合并 Antigravity 配置, 仅替换上次提交后未变动的项
+/// 按名称合并各平台的 JSON 配置, 仅替换上次提交后未变动的项
 /// </summary>
-internal sealed record AgyMcp() : McpFormat(".gemini/config/mcp_config.json", false)
+/// <param name="Platform">固定的平台代码</param>
+/// <param name="File">相对用户主目录的配置文件</param>
+internal sealed record JsonMcp(string Platform, string File) : McpFormat(File, false)
 {
     /// <summary>
-    /// 生成原生 serverUrl 或 stdio 配置并保留用户自有服务
+    /// 将单项配置映射到原生结构, DeepSeek 仅暂存待复核的声明
+    /// </summary>
+    /// <param name="server">已通过目标格式校验的声明</param>
+    /// <returns>不包含授权目标或凭据的服务项</returns>
+    private JsonObject Project(JsonObject server)
+    {
+        if (server["url"] is { } url)
+        {
+            return Platform == "opencode"
+                ? new JsonObject { ["type"] = "remote", ["url"] = url.ToString() }
+                : new JsonObject { [Platform == "agy" ? "serverUrl" : "url"] = url.ToString() };
+        }
+        var command = server["command"]!.ToString();
+        var args = server["args"]?.DeepClone().AsArray() ?? new JsonArray();
+        if (Platform == "opencode")
+        {
+            args.Insert(0, command);
+            return new JsonObject { ["type"] = "local", ["command"] = args };
+        }
+        return new JsonObject { ["command"] = command, ["args"] = args };
+    }
+
+    /// <summary>
+    /// 按平台选择顶层映射与服务格式, 保留用户自有服务
     /// </summary>
     /// <param name="original">当前 JSON 文件</param>
     /// <param name="prior">上一次托管服务摘要</param>
@@ -221,16 +252,17 @@ internal sealed record AgyMcp() : McpFormat(".gemini/config/mcp_config.json", fa
     internal override string Merge(string original, JsonObject prior, SortedDictionary<string, JsonObject> servers, JsonObject next)
     {
         var root = string.IsNullOrWhiteSpace(original) ? new JsonObject() : Profile.Parse(original);
-        if (!root.ContainsKey("mcpServers"))
+        var key = Platform == "opencode" ? "mcp" : "mcpServers";
+        if (!root.ContainsKey(key))
         {
-            root["mcpServers"] = new JsonObject();
+            root[key] = new JsonObject();
         }
-        var items = root["mcpServers"]?.AsObject() ?? throw new InvalidDataException("invalid_agy_config");
+        var items = root[key]?.AsObject() ?? throw new InvalidDataException($"invalid_{Platform}_config");
         foreach (var (name, digest) in prior["entries"]?.AsObject() ?? [])
         {
             if (items[name] is not JsonObject entry || Profile.Hash(entry.ToJsonString()) != digest?.ToString())
             {
-                throw new InvalidDataException("agy_managed_entry_changed");
+                throw new InvalidDataException($"{Platform}_managed_entry_changed");
             }
             items.Remove(name);
         }
@@ -239,11 +271,9 @@ internal sealed record AgyMcp() : McpFormat(".gemini/config/mcp_config.json", fa
         {
             if (items.ContainsKey(name))
             {
-                throw new InvalidDataException("agy_name_conflict");
+                throw new InvalidDataException($"{Platform}_name_conflict");
             }
-            var projected = server["url"] is { } url
-                ? new JsonObject { ["serverUrl"] = url.ToString() }
-                : new JsonObject { ["command"] = server["command"]!.ToString(), ["args"] = server["args"]?.DeepClone() ?? new JsonArray() };
+            var projected = Project(server);
             items[name] = projected;
             entries[name] = Profile.Hash(projected.ToJsonString());
         }

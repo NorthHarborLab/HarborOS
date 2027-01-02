@@ -1,5 +1,7 @@
 import {
   isDevExtensionBindingName,
+  isDesktopCliEngine,
+  desktopCliEngines,
   isDevIsolatedInput,
   isEntityId,
   type DesktopCreateDevProjectInput,
@@ -56,7 +58,7 @@ import {
   type DesktopUpdateDevProjectInput,
 } from "@desktop/contracts";
 
-const validEngines = new Set<DesktopDevEngineKind>(["agy", "codex"]);
+const validEngines = new Set<DesktopDevEngineKind>(desktopCliEngines);
 const validEfforts = new Set<DesktopDevEffortLevel>([
   "low",
   "medium",
@@ -65,6 +67,7 @@ const validEfforts = new Set<DesktopDevEffortLevel>([
   "max",
   "ultra",
   "persistent",
+  "off",
   "none",
 ]);
 const validModes = new Set<DesktopDevSessionMode>(["plan", "accept-edits", "auto", "default"]);
@@ -874,7 +877,7 @@ function teamCommand(value: unknown): DesktopDevTeamCommand {
         seen.has(sessionId) ||
         spaces.has(workspaceId) ||
         (after && !seen.has(after)) ||
-        (engine !== "agy" && engine !== "codex" && !(engine === "custom" && custom))
+        (!isDesktopCliEngine(engine) && !(engine === "custom" && custom))
       )
         throw invalid();
       seen.add(sessionId);
@@ -1018,7 +1021,7 @@ function knowledgeSelection(value: unknown, model?: string | null): DesktopDevKn
   exact(r, ["projectId", "revision", "ids", "engine", "model"]);
   const { engine } = r;
   if (
-    (engine !== "custom" && engine !== "agy" && engine !== "codex") ||
+    (engine !== "custom" && !isDesktopCliEngine(engine)) ||
     !model ||
     r.model !== model ||
     !Array.isArray(r.ids) ||
@@ -1503,8 +1506,7 @@ export async function dispatchDevWorkbench(
       return capability.extensions(entityId(params.workspaceId), params.engine, params.kind);
     case "devWorkbench.discoverEngine":
       exact(params, ["workspaceId", "engine", "refresh"]);
-      if (params.engine !== "custom" && params.engine !== "agy" && params.engine !== "codex")
-        throw invalid();
+      if (params.engine !== "custom" && !isDesktopCliEngine(params.engine)) throw invalid();
       if (params.refresh !== undefined && typeof params.refresh !== "boolean") throw invalid();
       return params.refresh === undefined
         ? capability.discoverEngine(entityId(params.workspaceId), params.engine)
@@ -2181,7 +2183,7 @@ export async function dispatchDevWorkbench(
     case "devWorkbench.connectHistory": {
       const id = entityId(params.workspaceId);
       const engine = params.engine;
-      if (engine !== "codex" && engine !== "agy") throw invalid();
+      if (!isDesktopCliEngine(engine)) throw invalid();
       if (method === "devWorkbench.nativeHistory") {
         exact(params, ["workspaceId", "engine", "cursor"]);
         return capability.nativeHistory(id, engine, historyCursor(params.cursor));
@@ -2246,8 +2248,8 @@ export async function dispatchDevWorkbench(
         reference = quoteReferences([r.reference], true)[0],
         expectedSequence = integer(r.expectedSequence, 1, Number.MAX_SAFE_INTEGER);
       if (
-        (sourceEngine !== "agy" && sourceEngine !== "codex" && sourceEngine !== "custom") ||
-        (engine !== "agy" && engine !== "codex" && engine !== "custom") ||
+        (!isDesktopCliEngine(sourceEngine) && sourceEngine !== "custom") ||
+        (!isDesktopCliEngine(engine) && engine !== "custom") ||
         sourceEngine === engine ||
         (engine === "custom" && (effort !== undefined || !/^[A-F0-9]{64}$/u.test(model))) ||
         (effort !== undefined && !validEfforts.has(effort as DesktopDevEffortLevel)) ||

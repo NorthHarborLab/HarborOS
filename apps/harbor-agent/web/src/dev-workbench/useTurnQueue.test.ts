@@ -15,7 +15,9 @@ const turn = {
   mode: "plan",
   native: true,
 } as const;
+import { turnSignalFixture } from "./helpers/turnSignalFixture";
 function setup(restored = false) {
+  const events = turnSignalFixture();
   const owner = ref<string | null>("a");
   const allowed = ref(true);
   const scope = effectScope();
@@ -46,7 +48,7 @@ function setup(restored = false) {
   const notify = vi.fn();
   const queue = scope.run(() =>
     useTurnQueue(
-      { turnQueue: read, dispatchQueuedTurn: send },
+      { ...events.api, turnQueue: read, dispatchQueuedTurn: send },
       owner,
       allowed,
       async () => {},
@@ -54,6 +56,7 @@ function setup(restored = false) {
     ),
   )!;
   return {
+    events,
     queue,
     send,
     owner,
@@ -63,6 +66,7 @@ function setup(restored = false) {
     notify,
     update: (patch: Partial<DesktopDevTurnQueue>) => {
       state = { ...state, ...patch };
+      if (patch.status === "completed") events.signal();
     },
   };
 }
@@ -125,7 +129,7 @@ describe("工作台待发续发策略", () => {
     scope.stop();
   });
   it.each(["close", "revoke", "failed"])("读取待发内容期间发生 %s 时禁止派发", async (reason) => {
-    const { queue, send, read, scope, allowed } = setup();
+    const { events, queue, send, read, scope, allowed } = setup();
     await vi.advanceTimersByTimeAsync(0);
     await queue.enqueue(turn);
     let resolve!: (state: DesktopDevTurnQueue) => void;
@@ -133,6 +137,7 @@ describe("工作台待发续发策略", () => {
       resolve = finished;
     });
     read.mockReturnValueOnce(promise);
+    events.signal();
     await vi.advanceTimersByTimeAsync(2000);
     const before = queue.current.value!;
     if (reason === "close") scope.stop();

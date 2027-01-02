@@ -1,0 +1,9 @@
+diff --git a/src/editor/helpers/commitMessage.ts b/src/editor/helpers/commitMessage.ts
+--- a/src/editor/helpers/commitMessage.ts
++++ b/src/editor/helpers/commitMessage.ts
+@@ -8,4 +8,4 @@
+-export const engineLabels: Record<DesktopDevEngineKind, string> = {
++export const engineLabels: Record<Extract<DesktopDevEngineKind, "codex" | "agy" | "custom">, string> = {
+   codex: "Codex",
+   agy: "Antigravity",
+   custom: "自定义 AI",

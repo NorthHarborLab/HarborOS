@@ -1,14 +1,21 @@
+import { isDesktopCliEngine, desktopCliEngines } from "@harbor/desktop-sdk";
 import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import { tAgent } from "../agentLocale";
 import type { ComposerParameters, ApiMode } from "../definitions/types";
 
 export type { ApiMode };
 export type EngineRoute = Exclude<DesktopDevEngineKind, "custom"> | ApiMode;
+export const engineRoutes: EngineRoute[] = [
+  "codex",
+  ...desktopCliEngines.filter((id) => id !== "codex"),
+  "assistant",
+  "direct",
+];
 export type AiSection = "engines" | "skills" | "mcp" | "sync" | "auth" | "providers";
 
 export interface AgentCatalog extends DesktopDevEngineCatalog {
   runtime?: {
-    id: "codex" | "agy" | "api";
+    id: Exclude<DesktopDevEngineKind, "custom"> | "api";
     protocol: string;
     features: string[];
     skills: string | null;
@@ -19,6 +26,10 @@ export interface AgentCatalog extends DesktopDevEngineCatalog {
     systemPrompt: string;
     contextChars: number;
     historyTurns: number;
+    maxCalls: number;
+    maxTools: number;
+    maxOutputTokens: number;
+    maxTokensPerCall: number;
   };
 }
 
@@ -44,6 +55,12 @@ export function routeName(route?: EngineRoute): string {
       return tAgent("Harbor 编程助手", "Harbor coding assistant");
     case "codex":
       return "Codex";
+    case "opencode":
+      return "OpenCode";
+    case "deepseek-harness":
+      return "DeepSeek Harness";
+    case "cursor":
+      return "Cursor";
     case "agy":
       return "Antigravity";
     default:
@@ -54,11 +71,11 @@ export function routeName(route?: EngineRoute): string {
 export function selectRoute(route: EngineRoute): ComposerParameters {
   const mode = route === "direct" || route === "assistant" ? route : undefined;
   return {
-    engine: route === "codex" || route === "agy" ? route : "custom",
+    engine: isDesktopCliEngine(route) ? route : "custom",
     apiMode: mode,
     model: "",
-    mode: "plan",
-    effort: "medium",
+    mode: route === "deepseek-harness" ? "default" : "plan",
+    effort: route === "deepseek-harness" ? "high" : "medium",
   };
 }
 

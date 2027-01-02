@@ -27,6 +27,7 @@ import {
 } from "lucide-vue-next";
 import {
   routeName,
+  engineRoutes,
   type EngineRoute,
   type ApiMode,
   type AgentCatalog,
@@ -59,8 +60,16 @@ const emit = defineEmits<{
 }>();
 const custom = computed(() => props.engine === "custom");
 const current = computed(() => (props.engine === "custom" ? props.apiMode : props.engine));
-const engineIcons = { codex: SquareTerminal, agy: Orbit, assistant: Cpu, direct: Cable };
-const engines: EngineRoute[] = ["codex", "agy", "assistant", "direct"];
+const engineIcons = {
+  codex: SquareTerminal,
+  agy: Orbit,
+  opencode: SquareTerminal,
+  cursor: SquareTerminal,
+  "deepseek-harness": Cpu,
+  assistant: Cpu,
+  direct: Cable,
+};
+const engines = engineRoutes;
 const manageTrigger = ref<HTMLButtonElement>();
 const management = computed(
   () =>
@@ -138,7 +147,7 @@ const windows = computed(
 );
 const formatLocalTime = (value: string) =>
   formatUtcToDesktopDateTime(value, { includeSeconds: false });
-const isCommand = computed(() => props.catalog?.engine === "agy");
+const isCommand = computed(() => props.catalog?.protocol === "acp");
 const commandLabel = computed(() => (isCommand.value ? "命令" : "技能"));
 const filtered = computed(() => {
   const query = search.value.trim().replace(/^[$/]/u, "").toLowerCase();
@@ -409,6 +418,14 @@ watch(
               {{ tAgent("轮完整问答，含本轮输入最多", "prior exchanges, up to") }}
               {{ catalog.assistantPolicy.contextChars.toLocaleString() }}
               {{ tAgent("字符。", "characters including your message.") }}
+            </p>
+            <p>
+              {{ tAgent("每轮推理上限", "Calls per turn") }}
+              {{ catalog.assistantPolicy.maxCalls }} · {{ tAgent("工具上限", "Tools") }}
+              {{ catalog.assistantPolicy.maxTools }} · {{ tAgent("输出预算", "Output budget") }}
+              {{ catalog.assistantPolicy.maxOutputTokens.toLocaleString() }} tokens
+              {{ tAgent("，单次最多", "with a per-call cap of") }}
+              {{ catalog.assistantPolicy.maxTokensPerCall.toLocaleString() }} tokens
             </p>
             <p lang="en">{{ catalog.assistantPolicy.systemPrompt }}</p>
           </details>

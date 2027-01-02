@@ -1,3 +1,4 @@
+import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@harbor/desktop-sdk";
 import { tAgent } from "./agentLocale";
 import {
   apiMode,
@@ -374,7 +375,9 @@ export function useDevWorkbench() {
     () =>
       goalGranted.value &&
       canQuote.value &&
-      (activeSession.value?.engine !== "custom" || canCustom.value),
+      activeSession.value?.engine !== "deepseek-harness" &&
+      (activeSession.value?.engine !== "custom" ||
+        (canCustom.value && apiMode(activeSession.value) === "assistant")),
   );
   const knowledgeGranted = ref(false);
   const canKnowledge = computed(() => knowledgeGranted.value && canQuote.value);
@@ -751,7 +754,7 @@ export function useDevWorkbench() {
       engines.value = res.engines;
       secretReferences.value = res.secretReferences;
     } catch (error) {
-      notifyError(formatErrorMessage(error, "探测本机 agy / codex 引擎状态失败"));
+      notifyError(formatErrorMessage(error, "探测本机 CLI 引擎状态失败"));
     } finally {
       enginesRefreshing.value = false;
     }
@@ -1334,8 +1337,9 @@ export function useDevWorkbench() {
     editingProject.value = null;
     const snap = createDefaultProjectDraft();
     const firstAvailableEngine =
-      engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
-        ?.engine ?? "agy";
+      engines.value.find(
+        (e) => e.available && (e.engine === "custom" || isDesktopCliEngine(e.engine)),
+      )?.engine ?? "agy";
     snap.defaultEngine = firstAvailableEngine;
     if (firstAvailableEngine === "custom") snap.defaultApiMode = "direct";
     if (prefill?.name) snap.name = prefill.name;
@@ -1623,7 +1627,7 @@ export function useDevWorkbench() {
     notifyError,
   );
 
-  // 复用待发列表原有的定期快照。其他窗口或设备启动的轮次也能从空闲状态补齐。
+  // 队列事件只触发重新读取, 会话游标以服务端为准。
   watch(queue.current, (snapshot) => {
     if (
       snapshot &&
@@ -1872,6 +1876,9 @@ export function useDevWorkbench() {
       ...protocol,
       ...(reviewed ? { knowledge: reviewed.selection } : {}),
       ...(params.workspaceTools ? { workspaceTools: true as const } : {}),
+      ...(params.engine === "custom" && params.apiMode === "assistant" && params.skipHistory
+        ? { skipHistory: true }
+        : {}),
       ...(selectedTool
         ? { mcpTool: { name: selectedTool.name, revision: selectedTool.revision } }
         : {}),
@@ -1909,6 +1916,7 @@ export function useDevWorkbench() {
             ...params,
             mode: params.engine === "custom" ? "plan" : params.mode,
             workspaceTools: false,
+            skipHistory: false,
             serviceTier: undefined,
           };
         if (attachments.value === files) attachments.value = [];
@@ -1934,6 +1942,7 @@ export function useDevWorkbench() {
             ...params,
             mode: params.engine === "custom" ? "plan" : params.mode,
             workspaceTools: false,
+            skipHistory: false,
             serviceTier: undefined,
           };
         if (attachments.value === files) attachments.value = [];
@@ -1967,6 +1976,7 @@ export function useDevWorkbench() {
             ...params,
             mode: params.engine === "custom" ? "plan" : params.mode,
             workspaceTools: false,
+            skipHistory: false,
             serviceTier: undefined,
           };
         if (attachments.value === files) attachments.value = [];
@@ -2700,7 +2710,7 @@ export function useDevWorkbench() {
 
   async function openAiSettings(
     section: AiSection | "cli",
-    engine?: "agy" | "codex",
+    engine?: DesktopAiCliEngineCode,
   ): Promise<void> {
     try {
       await client.window.open("ai-settings", {
@@ -2828,8 +2838,9 @@ export function useDevWorkbench() {
     if (canManageProject.value) {
       const autoDraft = createDefaultProjectDraft();
       autoDraft.defaultEngine =
-        engines.value.find((e) => e.available && ["codex", "agy", "custom"].includes(e.engine))
-          ?.engine ?? "agy";
+        engines.value.find(
+          (e) => e.available && (e.engine === "custom" || isDesktopCliEngine(e.engine)),
+        )?.engine ?? "agy";
       if (autoDraft.defaultEngine === "custom") autoDraft.defaultApiMode = "direct";
       autoDraft.name = prefill.name;
       autoDraft.rootPath = prefill.rootPath;

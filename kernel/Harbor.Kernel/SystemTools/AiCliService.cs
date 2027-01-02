@@ -62,6 +62,51 @@ public sealed partial class AiCliService
     private static readonly string[] CodexEfforts = ["minimal", "low", "medium", "high", "xhigh"];
 
     /// <summary>
+    /// 约束内核允许启动的本机 CLI, 模型与协议协商由运行时负责
+    /// </summary>
+    /// <param name="Id">保存配置与绑定账本的稳定代码</param>
+    /// <param name="Name">默认显示名称</param>
+    /// <param name="Binary">在目标账号搜索路径下解析的文件名</param>
+    /// <param name="Arguments">固定服务启动参数</param>
+    /// <param name="Modes">未获取会话目录前的模式提示</param>
+    /// <param name="Efforts">未获取会话目录前的推理强度提示</param>
+    private sealed record CliLaunch(string Id, string Name, string Binary, string[] Arguments, string[] Modes, string[] Efforts);
+
+    /// <summary>
+    /// 唯一允许的启动项, 禁止从应用传入可执行文件或命令行参数
+    /// </summary>
+    private static readonly CliLaunch[] Launches =
+    [
+        new(EngineAgy, "Antigravity CLI", "agy", ["acp", "--stdio", "--disable-telemetry", "--sandbox"], AgyModes, AgyEfforts),
+        new(EngineCodex, "Codex App Server", "codex", ["app-server", "--stdio"], CodexModes, CodexEfforts),
+        new("opencode", "OpenCode", "opencode", ["acp"], [], []),
+        new("deepseek-harness", "DeepSeek Harness", "dsh", ["acp"], [], []),
+        new("cursor", "Cursor", "cursor-agent", ["acp"], [], [])
+    ];
+
+    /// <summary>
+    /// 匹配已登记的引擎代码, 未知值一律拒绝
+    /// </summary>
+    /// <param name="id">请求的引擎代码</param>
+    /// <returns>是否有允许的程序</returns>
+    internal static bool IsEngine(string? id) => Launches.Any(entry => entry.Id == id);
+
+    /// <summary>
+    /// 新增 ACP 适配器仅允许用户在前台工作区发起轮次
+    /// </summary>
+    /// <param name="id">已核验的引擎代码</param>
+    /// <returns>是否禁止委托与后台执行</returns>
+    internal static bool WorkspaceOnly(string? id) => IsEngine(id) && id is not (EngineCodex or EngineAgy);
+
+    /// <summary>
+    /// 仅从固定表返回启动信息, 不提供缺省引擎回退
+    /// </summary>
+    /// <param name="id">引擎代码</param>
+    /// <returns>已登记程序与参数</returns>
+    private static CliLaunch Launch(string id) =>
+        Launches.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException("Unsupported CLI engine");
+
+    /// <summary>
     /// 实时订阅余量缓存有效期
     /// </summary>
     private static readonly TimeSpan QuotaCacheTtl = TimeSpan.FromSeconds(45);
@@ -204,11 +249,8 @@ public sealed partial class AiCliService
             cancellationToken: ct).ConfigureAwait(false);
 
         var byCode = rows.ToDictionary(item => item.Code, StringComparer.Ordinal);
-        return
-        [
-            byCode.GetValueOrDefault(EngineAgy) ?? new AiCliEngineConfigItem(EngineAgy, "Antigravity CLI", true, null, 0),
-            byCode.GetValueOrDefault(EngineCodex) ?? new AiCliEngineConfigItem(EngineCodex, "Codex App Server", true, null, 0),
-        ];
+        return Launches.Select(item => byCode.GetValueOrDefault(item.Id)
+            ?? new AiCliEngineConfigItem(item.Id, item.Name, true, null, 0)).ToArray();
     }
 
     /// <summary>
@@ -224,9 +266,9 @@ public sealed partial class AiCliService
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var item in items)
         {
-            if (item.Code is not (EngineAgy or EngineCodex))
+            if (!IsEngine(item.Code))
             {
-                throw new ArgumentException("CLI engine code must be agy or codex");
+                throw new ArgumentException("Unsupported CLI engine");
             }
 
             if (item.DisplayName is { Length: > 80 })
@@ -254,7 +296,7 @@ public sealed partial class AiCliService
             foreach (var item in items)
             {
                 var display = string.IsNullOrWhiteSpace(item.DisplayName)
-                    ? (item.Code == EngineAgy ? "Antigravity CLI" : "Codex App Server")
+                    ? Launch(item.Code).Name
                     : item.DisplayName.Trim();
                 var exe = string.IsNullOrWhiteSpace(item.ExecutablePath) ? null : item.ExecutablePath.Trim();
                 await tx.ExecuteAsync("""
@@ -327,7 +369,7 @@ public sealed partial class AiCliService
     /// <param name="accountId">调用者 HarborOS 账号标识</param>
     /// <param name="linuxUid">可选调用者 Linux UID</param>
     /// <param name="sudoActive">是否处于短时 sudo 状态</param>
-    /// <param name="engine">引擎代码 (agy 或 codex)</param>
+    /// <param name="engine">引擎代码</param>
     /// <param name="workingDirectory">可选工作区绝对路径</param>
     /// <param name="refresh">是否绕过当日缓存</param>
     /// <param name="ct">取消令牌</param>
@@ -360,11 +402,11 @@ public sealed partial class AiCliService
         {
             return new AiCliCatalogDto(
                 engine,
-                engine == EngineAgy ? "acp" : "app-server",
+                engine == EngineCodex ? "app-server" : "acp",
                 null,
                 false,
                 [],
-                engine == EngineAgy ? AgyModes : CodexModes,
+                Launch(engine).Modes,
                 [],
                 [],
                 nowIso,
@@ -376,11 +418,11 @@ public sealed partial class AiCliService
         {
             return new AiCliCatalogDto(
                 engine,
-                engine == EngineAgy ? "acp" : "app-server",
+                engine == EngineCodex ? "app-server" : "acp",
                 null,
                 false,
                 [],
-                engine == EngineAgy ? AgyModes : CodexModes,
+                Launch(engine).Modes,
                 [],
                 [],
                 nowIso,
@@ -388,6 +430,10 @@ public sealed partial class AiCliService
                 [$"未在宿主机探测到 {engine} 可执行文件"]);
         }
 
+        if (engine == "cursor" && await CursorRequiresLoginAsync(actor, probe.ExecutablePath, ct))
+        {
+            return new(engine, "acp", null, true, [], [], [], [], nowIso, false, ["acp_login_required"]);
+        }
         var catalog = await DiscoverRuntimeAsync(actor, probe.ExecutablePath, engine, normCwd, nowIso, ct);
 
         if (!catalog.LoginRequired && catalog.Models.Length > 0)
@@ -525,6 +571,10 @@ public sealed partial class AiCliService
                         false,
                         [$"宿主机未找到 {cfg.Code} 可执行文件"]);
                 }
+                else if (WorkspaceOnly(cfg.Code))
+                {
+                    status = new(cfg.Code, probe.DisplayName, true, true, probe.Version, null, false, [], nowIso, false, ["quota_not_reported"]);
+                }
                 else
                 {
                     status = cfg.Code == EngineAgy
@@ -570,13 +620,13 @@ public sealed partial class AiCliService
     private async Task<AiCliEngineProbeItemDto> ProbeForQuotaAsync(
         AiCliActor actor, AiCliEngineConfigItem cfg, CancellationToken ct)
     {
-        var modes = cfg.Code == EngineAgy ? AgyModes : CodexModes;
-        var efforts = cfg.Code == EngineAgy ? AgyEfforts : CodexEfforts;
+        var modes = Launch(cfg.Code).Modes;
+        var efforts = Launch(cfg.Code).Efforts;
         var display = string.IsNullOrWhiteSpace(cfg.DisplayName)
-            ? (cfg.Code == EngineAgy ? "Antigravity CLI" : "Codex App Server")
+            ? Launch(cfg.Code).Name
             : cfg.DisplayName.Trim();
 
-        var resolved = ResolveBinary(cfg.Code, cfg.ExecutablePath, actor.HomeDirectory);
+        var resolved = ResolveBinary(Launch(cfg.Code).Binary, cfg.ExecutablePath, actor.HomeDirectory);
         if (resolved is null)
         {
             return new AiCliEngineProbeItemDto(cfg.Code, display, cfg.Enabled, false, null, cfg.ExecutablePath, null, modes, efforts);
@@ -669,6 +719,10 @@ public sealed partial class AiCliService
         CancellationToken ct)
     {
         ValidateEngine(engine);
+        if (WorkspaceOnly(engine))
+        {
+            throw new ArgumentException("unsupported_operation");
+        }
         ValidateExtensionKind(kind);
         var actor = await ResolveActorAsync(accountId, linuxUid, sudoActive, ct).ConfigureAwait(false);
         var configs = await GetConfigItemsAsync(ct).ConfigureAwait(false);
@@ -729,6 +783,10 @@ public sealed partial class AiCliService
         CancellationToken ct)
     {
         ValidateEngine(engine);
+        if (WorkspaceOnly(engine))
+        {
+            throw new ArgumentException("unsupported_operation");
+        }
         ValidateExtensionKind(kind);
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 160 ||
             request.Name.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('_' or '.' or '-' or '@')))
@@ -835,6 +893,10 @@ public sealed partial class AiCliService
         string? callerSource = null)
     {
         ValidateEngine(engine);
+        if (WorkspaceOnly(engine))
+        {
+            throw new ArgumentException("workspace_required");
+        }
         if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 64000)
         {
             throw new ArgumentException("Prompt length invalid");
@@ -905,7 +967,7 @@ public sealed partial class AiCliService
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            string[] cliArgs = engine == EngineAgy ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"];
+            string[] cliArgs = Launch(engine).Arguments;
             var reply = await RpcAsync(new JsonObject
             {
                 ["operation"] = "complete", ["engine"] = engine, ["model"] = model, ["prompt"] = prompt,
@@ -1276,7 +1338,7 @@ public sealed partial class AiCliService
     /// </summary>
     /// <param name="accountId">调用账号标识</param>
     /// <param name="callerSource">调用来源标识</param>
-    /// <param name="engine">引擎代码 (agy 或 codex)</param>
+    /// <param name="engine">引擎代码</param>
     /// <param name="model">模型名称</param>
     /// <param name="promptTokens">输入令牌数</param>
     /// <param name="completionTokens">输出令牌数</param>
@@ -1297,7 +1359,7 @@ public sealed partial class AiCliService
         string? errorMessage,
         CancellationToken ct)
     {
-        var safeEngine = engine is EngineAgy or EngineCodex ? engine : "cli";
+        var safeEngine = IsEngine(engine) ? engine : "cli";
         var safeModel = string.IsNullOrWhiteSpace(model) ? "default" : model.Trim();
         var logical = $"{safeEngine}:{safeModel}";
         var safeStatus = status is "success" or "succeeded" ? "success" : "failed";
@@ -1350,18 +1412,22 @@ public sealed partial class AiCliService
         AiCliEngineConfigItem cfg,
         CancellationToken ct)
     {
-        var modes = cfg.Code == EngineAgy ? AgyModes : CodexModes;
-        var efforts = cfg.Code == EngineAgy ? AgyEfforts : CodexEfforts;
+        var modes = Launch(cfg.Code).Modes;
+        var efforts = Launch(cfg.Code).Efforts;
         var display = string.IsNullOrWhiteSpace(cfg.DisplayName)
-            ? (cfg.Code == EngineAgy ? "Antigravity CLI" : "Codex App Server")
+            ? Launch(cfg.Code).Name
             : cfg.DisplayName.Trim();
 
-        var resolved = ResolveBinary(cfg.Code, cfg.ExecutablePath, actor.HomeDirectory);
+        var resolved = ResolveBinary(Launch(cfg.Code).Binary, cfg.ExecutablePath, actor.HomeDirectory);
         if (resolved is null)
         {
             return new AiCliEngineProbeItemDto(cfg.Code, display, cfg.Enabled, false, null, cfg.ExecutablePath, null, modes, efforts);
         }
 
+        if (!cfg.Enabled)
+        {
+            return new(cfg.Code, display, false, false, resolved, cfg.ExecutablePath, null, modes, efforts);
+        }
         string? version = null;
         try
         {
@@ -1388,7 +1454,22 @@ public sealed partial class AiCliService
         {
         }
 
-        return new AiCliEngineProbeItemDto(cfg.Code, display, cfg.Enabled, true, resolved, cfg.ExecutablePath, version, modes, efforts);
+        return new AiCliEngineProbeItemDto(cfg.Code, display, cfg.Enabled, !WorkspaceOnly(cfg.Code) || version is not null, resolved, cfg.ExecutablePath, version, modes, efforts);
+    }
+
+    /// <summary>
+    /// 在请求 ACP 认证前识别明确未登录的 Cursor, 避免探测触发交互式授权
+    /// </summary>
+    /// <param name="actor">此次授权的本机用户</param>
+    /// <param name="executable">已通过探测的程序</param>
+    /// <param name="ct">调用取消信号</param>
+    /// <returns>本机程序是否明确提示需要登录</returns>
+    private async Task<bool> CursorRequiresLoginAsync(AiCliActor actor, string executable, CancellationToken ct)
+    {
+        var (_, output, error) = await AiCliRpcClient.RunOnceAsync(_options.HostAgentSocketPath, actor, executable,
+            ["status"], SafeWorkingDirectory(actor.HomeDirectory), TimeSpan.FromSeconds(8), ct);
+        return output.Contains("not logged in", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("not logged in", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -1419,11 +1500,19 @@ public sealed partial class AiCliService
             var reply = await RpcAsync(new JsonObject
             {
                 ["operation"] = "discovery", ["engine"] = engine, ["cwd"] = cwd, ["captured"] = nowIso
-            }, actor, executable, engine == EngineAgy ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"] : ["app-server", "--stdio"], cwd, timeout.Token);
+            }, actor, executable, Launch(engine).Arguments, cwd, timeout.Token);
             catalog = reply.Deserialize(KernelJsonContext.Default.AiCliCatalogDto) ?? throw new InvalidDataException();
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or HostBridgeException)
         {
+            if (WorkspaceOnly(engine))
+            {
+                ct.ThrowIfCancellationRequested();
+                var auth = ex.Message.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
+                    ex.Message.Contains("login", StringComparison.OrdinalIgnoreCase);
+                return new(engine, "acp", null, auth, [], [], [], [], nowIso, false,
+                    [auth ? "acp_login_required" : "acp_discovery_failed"]);
+            }
             if (engine == EngineCodex)
             {
                 return new(engine, "app-server", null, false, [], CodexModes, [], [], nowIso, false, [$"Codex app-server 探测未完成: {ex.Message}"]);
@@ -1435,7 +1524,7 @@ public sealed partial class AiCliService
             catalog = new(engine, "acp", null, true, [], AgyModes, [], [], nowIso, false, []);
         }
 
-        if (engine == EngineCodex)
+        if (engine != EngineAgy)
         {
             return catalog;
         }
@@ -2028,7 +2117,7 @@ public sealed partial class AiCliService
     /// <summary>
     /// 解析 CLI 可执行文件绝对路径
     /// </summary>
-    /// <param name="binaryName">引擎二进制名 (agy 或 codex)</param>
+    /// <param name="binaryName">引擎二进制名</param>
     /// <param name="configuredPath">可选管理员覆写路径</param>
     /// <param name="homeDirectory">Linux 用户主目录</param>
     /// <returns>存在的可执行文件绝对路径或 null</returns>
@@ -2050,6 +2139,11 @@ public sealed partial class AiCliService
             }
         }
 
+        if (binaryName == "opencode" && !string.IsNullOrWhiteSpace(homeDirectory))
+        {
+            var installed = Path.Combine(homeDirectory, ".opencode", "bin", binaryName);
+            return File.Exists(installed) ? installed : null;
+        }
         return null;
     }
 
@@ -2101,7 +2195,7 @@ public sealed partial class AiCliService
     /// <param name="engine">引擎代码</param>
     private static void ValidateEngine(string engine)
     {
-        if (engine is not (EngineAgy or EngineCodex))
+        if (!IsEngine(engine))
         {
             throw new ArgumentException("Unsupported CLI engine");
         }

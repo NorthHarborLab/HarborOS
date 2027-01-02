@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { checkDesktopSdk, sdkIntegrity } from "./desktop-sdk-lock.mjs";
 import { checkModule } from "./check-module-boundaries.mjs";
 
 function fixture(t, dependencies = {}) {
@@ -117,4 +118,26 @@ test("distinguishes quoted fixture code from actual imports in Vue scripts", (t)
   assert.deepEqual(checkModule(app), []);
   writeFileSync(file, `<script setup>import /* comment */ "/fixture";</script>`);
   assert.match(checkModule(app).join("\n"), /absolute source reference/);
+});
+
+test("checks each desktop SDK consumer against its own immutable release", (t) => {
+  const { directory } = fixture(t);
+  const lock = {
+    archives: { "1.0.0": sdkIntegrity("first"), "2.0.0": sdkIntegrity("second") },
+    applications: { first: "1.0.0", second: "2.0.0" },
+  };
+  const first = "vendor/harbor-desktop-sdk-1.0.0.tgz";
+  const second = "vendor/harbor-desktop-sdk-2.0.0.tgz";
+  writeFileSync(resolve(directory, first), "first");
+  writeFileSync(resolve(directory, second), "second");
+  const check = (id, file) => checkDesktopSdk(lock, id, directory, "file:" + file);
+  assert.equal(check("first", first), undefined);
+  assert.equal(check("second", second), undefined);
+  assert.match(check("unknown", first), /未登记/);
+  assert.match(check("first", second), /版本/);
+  assert.match(check("second", first), /版本/);
+  writeFileSync(resolve(directory, first), "second");
+  assert.match(check("first", first), /内容/);
+  rmSync(resolve(directory, second));
+  assert.match(check("second", second), /缺失/);
 });

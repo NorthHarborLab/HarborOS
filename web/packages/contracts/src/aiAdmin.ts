@@ -27,7 +27,18 @@ export type DesktopAiAdminMethod =
   | "aiAdmin.cli.changeExtension"
   | "aiAdmin.cli.extensionLifecycle";
 
-export type DesktopAiCliEngineCode = "agy" | "codex";
+export const desktopCliEngines = [
+  "agy",
+  "codex",
+  "opencode",
+  "deepseek-harness",
+  "cursor",
+] as const;
+export type DesktopAiCliEngineCode = (typeof desktopCliEngines)[number];
+
+export function isDesktopCliEngine(value: unknown): value is DesktopAiCliEngineCode {
+  return desktopCliEngines.some((code) => code === value);
+}
 export type DesktopAiCliExtensionKind = "mcp" | "plugin" | "hook";
 
 export interface DesktopAiCliEngineSetting {

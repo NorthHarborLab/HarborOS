@@ -1,3 +1,4 @@
+import { desktopCliEngines, type DesktopAiCliEngineCode } from "@desktop/contracts";
 import type {
   DesktopAiAdmin,
   DesktopAiJob,
@@ -71,7 +72,7 @@ interface Model extends ModelInput {
   providerName: string;
 }
 interface CliEngineConfig {
-  code: "agy" | "codex";
+  code: DesktopAiCliEngineCode;
   displayName?: string | null;
   enabled: boolean;
   executablePath?: string | null;
@@ -161,17 +162,11 @@ function summary(rows: Invocation[]) {
     videoSeconds: null,
   };
 }
-const isCliRow = (row: Invocation) =>
-  row.modelLogicalName.startsWith("agy:") || row.modelLogicalName.startsWith("codex:");
+const cliProvider = (row: Invocation) =>
+  desktopCliEngines.find((id) => row.modelLogicalName.startsWith(id + ":"));
+const isCliRow = (row: Invocation) => !!cliProvider(row);
 const providerOf = (row: Invocation) =>
-  row.providerName ||
-  row.provider ||
-  row.providerId ||
-  (row.modelLogicalName.startsWith("agy:")
-    ? "agy"
-    : row.modelLogicalName.startsWith("codex:")
-      ? "codex"
-      : "—");
+  row.providerName || row.provider || row.providerId || cliProvider(row) || "—";
 const currencyOf = (row: Invocation) =>
   row.costCurrency || row.currency || (isCliRow(row) ? "" : "USD");
 const knownCost = (row: Invocation) => /^-?\d+(?:\.\d+)?$/.test(row.costDecimal);

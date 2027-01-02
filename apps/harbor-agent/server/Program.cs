@@ -284,7 +284,12 @@ internal static class Program
                 }));
                 app.MapPost("/workbench/{operation}", (RequestDelegate)(async ctx =>
                 {
-                    await Reply(ctx, await Service(ctx).WorkbenchAsync(Id(ctx, "operation"), await Body(ctx)));
+                    var operation = Id(ctx, "operation");
+                    if (operation is "previewTask" or "previewEdit" or "approveAction" or "sessionGoal" or "advanceGoal" or "projectTeam" or "mergeTeam")
+                    {
+                        RequireForeground(ctx, false);
+                    }
+                    await Reply(ctx, await Service(ctx).WorkbenchAsync(operation, await Body(ctx)));
                 }));
                 app.Run();
             }

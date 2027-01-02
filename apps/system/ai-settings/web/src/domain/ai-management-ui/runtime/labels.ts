@@ -263,8 +263,33 @@ export const t = createTranslator({
     "en-US": "Token environment variable (Codex only)",
   },
   envHint: {
-    "zh-CN": "选中 agy 时不支持令牌引用。请勿填写密钥值。",
-    "en-US": "Token references are unavailable for agy. Never enter a secret value.",
+    "zh-CN": "仅 Codex 支持令牌变量引用。请勿填写密钥值。",
+    "en-US": "Only Codex supports token references. Never enter a secret value.",
+  },
+  deepSeekServer: {
+    "zh-CN": "DeepSeek Harness 的服务名最多 32 个字符，本地命令须填写绝对路径。",
+    "en-US":
+      "DeepSeek Harness requires a server name of at most 32 characters and absolute local command paths.",
+  },
+  openCodeName: {
+    "zh-CN": "OpenCode 技能名最多 64 个字符，使用小写字母、数字和单个连字符分隔的词。",
+    "en-US":
+      "Use lowercase words or digits separated by single hyphens, up to 64 characters for OpenCode.",
+  },
+  providerSetup: {
+    "zh-CN": "供应商设置",
+    "en-US": "Provider settings",
+  },
+  dshAuth: {
+    "zh-CN":
+      "在 DeepSeek Harness 的供应商设置中管理密钥。请检查 ACP 配置使用的供应商和模型。能列出模型不代表凭据有效。",
+    "en-US":
+      "Manage keys in DeepSeek Harness provider settings. Check the provider and model used by ACP. Listing models does not verify credentials.",
+  },
+  acpNative: {
+    "zh-CN": "仅限前台工作区。原生模式可能直接写入文件。订阅和实际费用请在供应商处核对。",
+    "en-US":
+      "Foreground workspace only. Native mode may write files directly. Check subscription and charges with the provider.",
   },
   badBearer: {
     "zh-CN": "请仅为 Codex 填写有效的环境变量名。",
@@ -317,6 +342,11 @@ export const t = createTranslator({
   noDiscovery: {
     "zh-CN": "未发现项目",
     "en-US": "No items discovered",
+  },
+  managedMcpOnly: {
+    "zh-CN": "当前引擎没有提供原生 MCP 服务清单。可在同步预览中查看 Harbor 托管的服务。",
+    "en-US":
+      "Native MCP discovery is unavailable for this engine. Review Harbor-managed services in the sync preview.",
   },
   discoveryNote: {
     "zh-CN": "原生目录包含手动安装的资源。同步只处理已托管的项目。",

@@ -5,12 +5,14 @@ import type {
   DesktopDevGoal,
   DesktopDevSession,
 } from "@harbor/desktop-sdk";
+import type { TurnStream } from "./turnSignal";
 import { createRequestId } from "./turnSubmission";
 
-export type TeamApi = Pick<
-  DesktopDevWorkbench,
-  "workspaces" | "sessions" | "gitStatus" | "sessionGoal" | "turnQueue" | "advanceGoal"
->;
+export type TeamApi = TurnStream &
+  Pick<
+    DesktopDevWorkbench,
+    "workspaces" | "sessions" | "gitStatus" | "sessionGoal" | "turnQueue" | "advanceGoal"
+  >;
 export type TeamSlot = Pick<
   DesktopDevTask,
   "projectId" | "workspaceId" | "sessionId" | "engine"

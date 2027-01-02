@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { names } from "../runtime/profile";
 import type {
   AppFeedbackController,
   DesktopAiCliCatalog,
@@ -98,10 +99,7 @@ const actionBusy = ref(false);
 
 const engineIcon = computed(() => (props.engine === "agy" ? Terminal : Cpu));
 const displayTitle = computed(
-  () =>
-    props.setting.displayName?.trim() ||
-    props.status?.displayName ||
-    (props.engine === "agy" ? "Antigravity CLI" : "Codex CLI"),
+  () => props.setting.displayName?.trim() || props.status?.displayName || names[props.engine],
 );
 const availabilityBadge = computed(() => {
   if (!props.setting.enabled) {
@@ -151,7 +149,12 @@ const pendingActionSummary = computed(() => {
     : t("cliPendingDisableSummary", params);
 });
 
+const canListExtensions = computed(() => props.engine === "agy" || props.engine === "codex");
 async function loadExtensions(): Promise<void> {
+  if (!canListExtensions.value) {
+    extensionCatalog.value = undefined;
+    return;
+  }
   extensionLoading.value = true;
   try {
     extensionCatalog.value = await props.aiAdmin.cliExtensions(
@@ -498,7 +501,7 @@ function closeExtensionModal(): void {
         </div>
       </section>
 
-      <section class="cli-card" aria-labelledby="cli-extensions-heading">
+      <section v-if="canListExtensions" class="cli-card" aria-labelledby="cli-extensions-heading">
         <header class="cli-card-header">
           <div class="cli-card-title">
             <ShieldCheck :size="16" />

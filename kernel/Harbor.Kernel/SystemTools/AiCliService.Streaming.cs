@@ -68,7 +68,7 @@ public sealed partial class AiCliService
         CancellationToken ct)
     {
         var engine = (request.Engine ?? string.Empty).Trim().ToLowerInvariant();
-        if (engine is not (EngineAgy or EngineCodex))
+        if (!IsEngine(engine))
         {
             return new AiCliTurnPreparation(null, null, engine, "default", "plan", "workspace", 400, "invalid_request", "Unsupported CLI engine");
         }
@@ -81,7 +81,7 @@ public sealed partial class AiCliService
         var executionMode = string.IsNullOrWhiteSpace(request.ExecutionMode)
             ? "workspace"
             : request.ExecutionMode.Trim().ToLowerInvariant();
-        if (executionMode is not ("workspace" or "cleanroom"))
+        if (executionMode is not ("workspace" or "cleanroom") || WorkspaceOnly(engine) && executionMode != "workspace")
         {
             return new AiCliTurnPreparation(null, null, engine, "default", "plan", executionMode, 400, "invalid_request", "Unsupported execution mode");
         }
@@ -107,6 +107,11 @@ public sealed partial class AiCliService
         if (!probe.Available || string.IsNullOrWhiteSpace(probe.ExecutablePath))
         {
             return new AiCliTurnPreparation(actor, null, engine, model, mode, executionMode, 503, "ai_cli_unavailable", $"CLI executable for {engine} not found");
+        }
+
+        if (engine == "cursor" && await CursorRequiresLoginAsync(actor, probe.ExecutablePath, ct))
+        {
+            return new(actor, null, engine, model, mode, executionMode, 403, "acp_login_required", "Cursor login required");
         }
 
         if (executionMode == "cleanroom" && ResolveBwrapBinary() is null)
@@ -233,15 +238,17 @@ public sealed partial class AiCliService
                 ["instructions"] = cleanroom ? request.SystemInstructions : null, ["mcp"] = mcpDescriptor?.ServerName,
                 ["key"] = control is null ? null : ControlBinding(control)
             };
-            string[] cliArgs = prepared.Engine == EngineAgy
-                ? ["acp", "--stdio", "--disable-telemetry", "--sandbox"]
-                : cleanroom && mcpDescriptor is not null
+            if (!cleanroom && prepared.Engine == "deepseek-harness")
+            {
+                command["actorHome"] = actor.HomeDirectory;
+            }
+            string[] cliArgs = prepared.Engine == EngineCodex && cleanroom && mcpDescriptor is not null
                 ? [
                     "-c", $"mcp_servers.{mcpDescriptor.ServerName}.command=\"/run/harbor-mcp/bin/harbor-mcp-bridge\"",
                     "-c", $"mcp_servers.{mcpDescriptor.ServerName}.args=[\"--socket\",\"/run/harbor-mcp/sock/mcp.sock\"]",
                     "app-server", "--stdio"
                 ]
-                : ["app-server", "--stdio"];
+                : Launch(prepared.Engine).Arguments;
             var reply = await RpcAsync(command, actor, effectiveExe, [.. bwrapPrefix ?? [], .. cliArgs],
                 workingDirectory, effectiveCt, emit, onDispatched);
             var promptTokens = reply["promptTokens"]!.GetValue<int>();

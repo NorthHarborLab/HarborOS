@@ -3,7 +3,7 @@
 ## 技术栈与边界
 
 - 新增前端使用 Vue 3、TypeScript，优先使用 Composition API 和 `<script setup lang="ts">`。Shell 必须使用 Pinia 与 Vue Router。跨视图共享状态由 Pinia 管理，多视图导航使用 Vue Router。单视图组件优先维护局部状态，无需注册未使用的插件。参考 [Vue 状态管理](https://vuejs.org/guide/scaling-up/state-management.html)与[路由指南](https://vuejs.org/guide/scaling-up/routing.html)。
-- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.5.0`**，通过应用 `web/vendor/harbor-desktop-sdk-1.5.0.tgz` 与 `pnpm-lock.yaml` 锁定，既有归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
+- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.6.1`**，通过应用 `web/vendor/harbor-desktop-sdk-1.6.1.tgz` 与 `pnpm-lock.yaml` 锁定，既有归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
 - **客户端门面与生命周期封装**：
   - 独立应用优先调用 `useHarborDesktop(options?)`，一站式完成客户端创建、`bindModuleTheme()` 主题变量同步、`client.ready()` 握手、`window-opened` 意图监听、响应式 `context` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载时的自动清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
   - 需直接创建底层客户端实例时，第三方与通用独立应用应优先使用精简公开门面 `createAppClient(options?)`（仅暴露通用应用接口，隐藏 20+ 系统私有管理接口）；23 项带界面的受保护系统包可继续使用完整 `createDesktopClient()`。

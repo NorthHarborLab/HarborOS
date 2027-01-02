@@ -4,9 +4,9 @@
     "net11.0": {
       "Harbor.AiRuntime.Management": {
         "type": "Direct",
-        "requested": "[1.3.0, )",
-        "resolved": "1.3.0",
-        "contentHash": "lJ6YiJuiri/MGUwjXh7tE6iGJxpV4unhaEvdH2vTSO+WYFz40PsNspMmi6ZEzmbisiQMLqGwRnjEF+UM3oGxMg==",
+        "requested": "[1.4.0, )",
+        "resolved": "1.4.0",
+        "contentHash": "rWlz2Gpc9z5XJsQEqkAtRUCl0kzIRCzHE/PS+HbWn0jA31qvbf+OTAm/jTObRzVA4K+NxVGrg3U+jzV0bcVKfA==",
         "dependencies": {
           "Tomlyn": "2.11.6"
         }

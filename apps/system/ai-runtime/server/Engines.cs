@@ -33,16 +33,7 @@ internal sealed partial class RuntimeSession
                 ["quotas"] = static (s, input, ct) => s.CodexQuotaAsync(ct),
                 ["extensions"] = static (s, input, ct) => s.ExtensionsAsync(input, ct)
             }),
-        new(EngineDefinition.Resolve("agy"),
-            new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
-            {
-                ["turn"] = static (s, input, ct) => s.AgyTurnAsync(input, ct),
-                ["control"] = static (s, input, ct) => s.ControlAsync(input, ct),
-                ["catalog"] = static (s, input, ct) => s.AgyCatalogAsync(input, ct),
-                ["complete"] = static (s, input, ct) => CompleteTextAsync(input, s.RunAgyTextAsync, ct),
-                ["discovery"] = static (s, input, ct) => DiscoverAsync(input, s.DiscoverAgyAsync, ct),
-                ["quotas"] = static (_, input, _) => Task.FromResult(QuotaResult(AiCliParsers.ParseAgyUsage(input["usage"]!.ToString()), null, false, null))
-            }),
+        .. EngineDefinition.Engines.Where(item => item.Transport == "acp").Select(AcpAdapter),
         new(EngineDefinition.Resolve("api"),
             new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
             {
@@ -52,6 +43,30 @@ internal sealed partial class RuntimeSession
                 ["transcription"] = static (s, input, ct) => s.TranscribeAsync(input, ct)
             })
     ];
+
+    /// <summary>
+    /// 所有 ACP 引擎共享工作区操作, 仅 agy 提供独立的只读执行和订阅查询
+    /// </summary>
+    /// <param name="engine">静态平台能力</param>
+    /// <returns>可分派的服务端操作</returns>
+    private static EngineAdapter AcpAdapter(EngineDefinition engine)
+    {
+        var handlers = new Dictionary<string, Func<RuntimeSession, JsonObject, CancellationToken, Task<JsonObject>>>
+        {
+            ["turn"] = static (s, input, ct) => s.AcpTurnAsync(input, ct),
+            ["control"] = static (s, input, ct) => s.ControlAsync(input, ct),
+            ["catalog"] = static (s, input, ct) => s.AcpCatalogAsync(input, ct),
+            ["discovery"] = static (s, input, ct) => DiscoverAsync(input,
+                (cwd, captured, token) => s.DiscoverAcpAsync(input["engine"]!.ToString(), cwd, captured, token), ct)
+        };
+        if (engine.Id == "agy")
+        {
+            handlers["complete"] = static (s, input, ct) => CompleteTextAsync(input, s.RunAgyTextAsync, ct);
+            handlers["quotas"] = static (_, input, _) =>
+                Task.FromResult(QuotaResult(AiCliParsers.ParseAgyUsage(input["usage"]!.ToString()), null, false, null));
+        }
+        return new(engine, handlers);
+    }
 
     /// <summary>
     /// 查询引擎, 对未知标识拒绝回退

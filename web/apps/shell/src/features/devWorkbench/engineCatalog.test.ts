@@ -27,6 +27,28 @@ describe("研发引擎目录解析", () => {
   it("保留当前协议实际提供的模型参数和小数额度", () => {
     expect(parseDevEngineCatalog(snapshot)).toEqual(snapshot);
   });
+  it("区分需要认证与模型清单为空", () => {
+    const cursor = {
+      ...snapshot,
+      engine: "cursor",
+      protocol: "acp",
+      models: [],
+      loginRequired: true,
+    };
+    expect(parseDevEngineCatalog(cursor)).toEqual(cursor);
+    expect(() => parseDevEngineCatalog({ ...cursor, loginRequired: false })).toThrow();
+  });
+  it.each(["opencode", "deepseek-harness", "cursor"])("保留 %s 的 ACP 参数", (engine) => {
+    const acp = {
+      ...snapshot,
+      engine,
+      protocol: "acp",
+      modes: ["default"],
+      models: [{ ...model, efforts: ["off", "high"], defaultEffort: "off" }],
+    };
+    expect(parseDevEngineCatalog(acp)).toEqual(acp);
+    expect(() => parseDevEngineCatalog({ ...acp, protocol: "app-server" })).toThrow();
+  });
   it("通过 Shell 的无损 JSON 解析读取 ACP 的长小数额度", () => {
     const raw = JSON.stringify({ ...snapshot, engine: "agy", protocol: "acp" }).replace(
       "67.25",

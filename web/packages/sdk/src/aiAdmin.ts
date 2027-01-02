@@ -1,4 +1,4 @@
-import { isDevExtensionBindingName, isEntityId } from "@desktop/contracts";
+import { isDesktopCliEngine, isDevExtensionBindingName, isEntityId } from "@desktop/contracts";
 import type {
   DesktopAiAdmin,
   DesktopAiAdminMethod,
@@ -384,7 +384,7 @@ function publicImageHost(hostname: string): boolean {
   return !/^(?:fe[89ab]|fc|fd|ff)/i.test(host);
 }
 function cliEngineCode(value: unknown): DesktopAiCliEngineCode {
-  if (value !== "agy" && value !== "codex") throw invalid();
+  if (!isDesktopCliEngine(value)) throw invalid();
   return value;
 }
 function cliExtensionKind(value: unknown): DesktopAiCliExtensionKind {
@@ -416,6 +416,7 @@ function cliExtensionChangeInput(
       reviewId: optionalReviewId(raw.reviewId),
     };
   }
+  if (engine !== "agy" && engine !== "codex") throw invalid();
   if (!isDevExtensionBindingName(engine, kind, raw.name)) throw invalid();
   return {
     name: raw.name,
@@ -429,6 +430,7 @@ function cliExtensionLifecycleInput(
   raw: Record<string, unknown>,
 ): DesktopAiCliExtensionLifecycleInput {
   keys(raw, ["name", "operation", "reviewId"]);
+  if (engine !== "agy" && engine !== "codex") throw invalid();
   if (!isDevExtensionBindingName(engine, kind, raw.name)) throw invalid();
   if (raw.operation !== "install" && raw.operation !== "remove") throw invalid();
   return {

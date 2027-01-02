@@ -23,8 +23,8 @@ public sealed partial class KernelSdkSocketHost
             return Error(ctx, 403, "capability_denied");
         }
         var input = await Input(ctx, Sdk.HarborSdkCodexRequest);
-        if (input.Engine is not ("codex" or "agy") ||
-            input.Engine == "agy" && input.Action is not ("list" or "read" or "fork" or "interrupt" or "approve" or "decline"))
+        if (!SystemTools.AiCliService.IsEngine(input.Engine) ||
+            input.Engine != "codex" && input.Action is not ("list" or "read" or "fork" or "interrupt" or "approve" or "decline"))
         {
             return Error(ctx, 400, "unsupported_operation");
         }

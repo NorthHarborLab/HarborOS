@@ -4,3 +4,5 @@ allowBuilds:
   esbuild: true
   tree-sitter-c-sharp: false
   tree-sitter-python: false
+patchedDependencies:
+  '@harbor/dev-editor@1.18.0-harbor.1': patches/harbor-dev-editor.patch

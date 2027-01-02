@@ -1,10 +1,11 @@
 // Run after build-hpkg.sh. Keep the kernel, account data and Git fixture isolated.
+import { verifyHarness } from "./harness.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createServer, request } from "node:http";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -178,12 +179,21 @@ const server = createServer(async (req, res) => {
         emit({ delta: "waiting" });
         return;
       }
-      if (last.content === "unexpected tool" || (body.tools && last.role === "user")) {
+      if (last.content === "exhaust tools" || last.toolCallId?.startsWith("loop")) {
+        emit({toolCalls:[{id:"loop"+body.messages.length,name:"read_file",argumentsJson:'{"path":"demo.md"}'}]});
+      } else if (last.content === "test python" || last.content === "test node") {
+        const python = last.content === "test python";
+        emit({toolCalls:[{id:"test",name:"run_tests",argumentsJson:JSON.stringify({
+          runner:python?"python":"node",files:[python?"verify.py":"verify.cjs"]
+        })}]});
+      } else if (last.content.includes("Objective: continue")) {
+        emit({delta:"Initial analysis\n[HARBOR_NEXT]"});
+      } else if (last.content === "unexpected tool" || (body.tools && last.role === "user")) {
         emit({ toolCalls: [{ id: "r", name: "read_file", argumentsJson: '{"path":"demo.md"}' }] });
       } else if (last.toolCallId === "r") {
         emit({
           toolCalls: [
-            { id: "w", name: "write_file", argumentsJson: '{"path":"demo.md","content":"edited"}' },
+            { id: "w", name: "apply_patch", argumentsJson: JSON.stringify({path:"demo.md",before:last.content,after:"edited"}) },
           ],
         });
       } else {
@@ -301,7 +311,12 @@ const server = createServer(async (req, res) => {
         relativePath: body.relativePath,
         expiresAtMs: Date.now() + 30000,
       });
-    case "/workspaces/w/file":
+    case "/workspaces/w/file": {
+      const requested = url.searchParams.get("relativePath") ?? url.searchParams.get("path");
+      if (["verify.py","verify.cjs"].includes(requested)) {
+        const data = readFileSync(cwd+"/"+requested);
+        return json({workspaceId:"w", relativePath:requested, content:data.toString(),etag:String(version),sizeBytes:data.length,modifiedAtMs:1});
+      }
       if (req.method === "PUT") {
         assert.equal(body.lockToken, "lease");
         if (body.expectedEtag !== String(version)) {
@@ -320,7 +335,16 @@ const server = createServer(async (req, res) => {
         sizeBytes: 6,
         modifiedAtMs: 1,
       });
+    }
     case "/host/exec": {
+      if (body.executable === "/usr/bin/python3") {
+        assert.equal(body.runAsCallerUid, true);
+        assert.deepEqual(body.arguments.slice(0,3),["-I","-S","-c"]);
+        assert.ok(body.arguments[3].includes("--unshare-all"));
+        assert.equal(body.workingDirectory, cwd);
+        const result = spawnSync(body.executable, body.arguments, {cwd, encoding:"utf8",timeout:35000});
+        return json({exitCode:result.status,stdout:result.stdout,stderr:result.stderr,timedOut:result.status===null});
+      }
       assert.equal(body.executable, "git");
       assert.ok(workspaces.some((w) => w.rootPath === body.workingDirectory));
       assert.equal(body.runAsCallerUid, true);
@@ -383,7 +407,7 @@ const server = createServer(async (req, res) => {
 const runs = [];
 async function call(path, body, status = 200, account = "1", trace = true) {
   const row = await transport(path, body, status, account, trace);
-  if (body && (path === "/sessions" || path.endsWith("/turns") || path.endsWith("/dispatch")) &&
+  if (body && (path === "/sessions" || path.endsWith("/turns") || path.endsWith("/dispatch") || path === "/workbench/advanceGoal") &&
       row.engine === "custom" && row.status === "running") {
     runs.push(transport("/sessions/" + row.id + "/run", { turnKey: row.turnKey }));
   }
@@ -394,6 +418,7 @@ function transport(path, body, status = 200, account = "1", trace = true) {
     const headers = account ? { "X-Harbor-Account-Id": account } : {};
     if ((path === "/photos/search" || path.startsWith("/receipts/")) && trace) headers["X-Harbor-Trace-Id"] = "photos-test";
     if (path.endsWith("/run") && trace) headers["X-Harbor-Trace-Id"] = "model-test";
+    if (path.startsWith("/workbench/") && trace) headers["X-Harbor-Trace-Id"] = "workbench";
     if (path.startsWith("/verification/") && trace) headers["X-Harbor-Trace-Id"] = "page-test";
     if (path.startsWith("/checks/") && trace) headers["X-Harbor-Trace-Id"] = "check-test";
     if (path === "/tasks/workspace-check" && trace) headers["X-Harbor-Trace-Id"] = "workspace-check";
@@ -417,17 +442,28 @@ function transport(path, body, status = 200, account = "1", trace = true) {
       },
     );
     out.on("error", fail);
-    out.setTimeout(5000, () => out.destroy(Error("timeout: " + path)));
+    out.setTimeout(path.endsWith("/run") ? 45000 : 8000, () => out.destroy(Error("timeout: " + path)));
     out.end(body && JSON.stringify(body));
   });
 }
+const work = (name,...args) => call("/workbench/" + name,{args});
+const rejectWork = (code,name,...args) => call("/workbench/" + name,{args},code);
+async function waitApproval(id,kind) {
+  for (let count=0; count<160; count++) {
+    const {session} = await call("/sessions/"+id);
+    if (session.pendingApproval?.kind === kind) return session.pendingApproval.approvalId;
+    if (!["running","waiting-approval"].includes(session.status)) throw Error(JSON.stringify(session));
+    await delay(25);
+  }
+  throw Error("Approval timed out: "+kind);
+}
 let child;
-async function start() {
-  child = spawn(executable, [], {
+async function start(binary = executable, expected = JSON.parse(readFileSync(root + "/manifest.json", "utf8")).version, data = tmp) {
+  child = spawn(binary, [], {
     cwd: tmp,
     env: {
       ...process.env,
-      HARBOR_APP_DATA_DIR: tmp,
+      HARBOR_APP_DATA_DIR: data,
       HARBOR_APP_SOCKET: app,
       HARBOR_KERNEL_SDK_SOCKET: sdk,
       HARBOR_APP_INSTANCE_TOKEN: "test",
@@ -441,7 +477,7 @@ async function start() {
     assert.ok(Date.now() < until, "server did not open socket");
     await delay(25);
   }
-  assert.equal((await call("/status")).version, JSON.parse(readFileSync(root + "/manifest.json", "utf8")).version);
+  assert.equal((await call("/status")).version, expected);
 }
 async function stop() {
   if (child?.exitCode === null && child.kill()) await once(child, "exit");
@@ -457,6 +493,29 @@ try {
   git("commit", "-qm", "初始提交");
   server.listen(sdk);
   await once(server, "listening");
+  if (process.env.HARBOR_AGENT_BASELINE) {
+    const data = tmp+"/migration";
+    const baseline = process.env.HARBOR_AGENT_BASELINE;
+    await start(baseline,"1.12.0",data);
+    const saved = await call("/sessions",{workspaceId:"w",title:"baseline",engine:"codex"});
+    await stop();
+    copyFileSync(data+"/agent.db",tmp+"/backup.db");
+    await start(executable,undefined,data);
+    const goal = await work("sessionGoal",saved.id,{action:"save",revision:0,objective:"migration",criterion:"visible",maxTurns:2,minutes:10});
+    assert.equal(goal.status,"ready");
+    await stop();
+    await start(executable,undefined,data);
+    assert.equal((await work("sessionGoal",saved.id,{action:"snapshot"})).objective,"migration");
+    await stop();
+    const restore = tmp+"/restore";
+    mkdirSync(restore);
+    copyFileSync(tmp+"/backup.db",restore+"/agent.db");
+    await start(baseline,"1.12.0",restore);
+    assert.equal((await call("/sessions/"+saved.id)).session.title,"baseline");
+    await stop();
+    actions.length=0;
+    console.log("Native upgrade 1.12.0 to 1.13.0, restart, backup restore and rollback passed");
+  }
   await start();
   assert.deepEqual(await call("/status", null, 401, ""), {
     code: "caller_required", message: "请从桌面打开",
@@ -510,7 +569,7 @@ try {
   assert.equal((await call("/receipts/" + invalid.requestId)).reason, "invalid_request");
   assert.equal(actions.length, 8);
   const engines = (await call("/engines")).engines;
-  assert.deepEqual(engines.map((e) => e.runtime.id), ["codex", "agy", "api"]);
+  assert.deepEqual(engines.map((e) => e.runtime.id), ["codex", "agy", "opencode", "deepseek-harness", "cursor", "api"]);
   assert.ok(engines[0].runtime.features.includes("steer"));
   assert.ok(engines[1].runtime.features.includes("availableCommands"));
   const beforeCatalog = actions.length;
@@ -576,6 +635,16 @@ try {
   const { id } = await post("/sessions", input);
   const path = "/sessions/" + id;
   assert.equal((await post("/sessions", input)).id, id);
+  const editId = await waitApproval(id,"workspace-edit");
+  assert.equal(readFileSync(cwd+"/demo.md","utf8"),"before");
+  await call("/workbench/previewEdit",{args:[id,editId]},401,"1",false);
+  await call("/workbench/previewEdit",{args:[id,editId]},404,"2");
+  const edit = await work("previewEdit",id,editId);
+  assert.equal(edit.before,"before");
+  assert.equal(edit.after,"edited");
+  await rejectWork(409,"approveAction",id,editId,true,null,"stale");
+  await work("approveAction",id,editId,true,null,edit.revision);
+  await rejectWork(404,"approveAction",id,editId,true,null,edit.revision);
   const events = await call(path + "/stream?afterSeq=1");
   assert.match(events, /hello/);
   assert.match(events, /event: done/);
@@ -627,7 +696,7 @@ try {
   await call("/reviews/thread", invited, 404, "2");
   assert.equal(chats[0].systemPrompt, models.assistantPolicy.systemPrompt);
   assert.match(chats[0].systemPrompt, /coding assistant/);
-  assert.deepEqual(chats[0].tools.map((t) => t.name), ["read_file", "list_files", "write_file"]);
+  assert.deepEqual(chats[0].tools.map((t) => t.name), ["read_file", "list_files", "apply_patch"]);
   const turn = { clientRequestId: "next", prompt: "more", apiMode: "assistant" };
   const queue = await call(path + "/queue", { action: "enqueue", revision: 0, turn });
   await call(path + "/queue", { action: "pause", revision: 0 }, 409);
@@ -651,6 +720,10 @@ try {
   await call(path + "/stream");
   assert.deepEqual(chats.at(-1).messages.map((m) => m.content),
     ["edit", "hello world", "more", "hello world", "resume"]);
+  await call(path + "/turns", { prompt: "fresh", apiMode: "assistant", skipHistory:true });
+  await call(path + "/stream");
+  assert.deepEqual(chats.at(-1).messages.map(m=>m.content),["fresh"]);
+  assert.equal(chats.at(-1).systemPrompt,models.assistantPolicy.systemPrompt);
   await call(path + "/turns", { prompt: "x".repeat(63999), apiMode: "assistant" });
   await call(path + "/stream");
   assert.equal(chats.at(-1).messages.length, 1);
@@ -720,7 +793,7 @@ try {
     assert.deepEqual(body.messages.map((m) => [m.role, m.content]), [["user", text]]);
   };
   checkDirect(firstText);
-  for (const invalid of [{ workspaceTools: true }, { mode: "accept-edits" }, { systemPrompt: "inject" },
+  for (const invalid of [{ skipHistory:true }, { workspaceTools: true }, { mode: "accept-edits" }, { systemPrompt: "inject" },
     { apiMode: "assistant" }, { apiMode: undefined }, { model: null }, { model: "other" }, { segment: "hidden" }, { effort: "high" }]) {
     await call(directPath + "/turns", { ...raw, prompt: "bad", ...invalid }, 400);
   }
@@ -744,7 +817,7 @@ try {
   assert.equal(abortedModel.status, "interrupted");
   assert.equal(chats.length, startCount + 3);
   assert.ok(!actions.slice(directStart).some((a) => a.includes("cli") || a.includes("read-file")));
-  for (const engine of ["agy", "codex"]) {
+  for (const engine of ["agy", "codex", "opencode", "deepseek-harness", "cursor"]) {
     const cli = await post("/sessions", { engine, initialPrompt: "hello" });
     assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
     const snap = await call("/sessions/" + cli.id);
@@ -752,7 +825,6 @@ try {
     await call("/sessions/" + cli.id + "/turns", { prompt: "follow up" });
     assert.match(await call("/sessions/" + cli.id + "/stream"), new RegExp(`cli:${engine}:${engine}-ext-1`));
   }
-  const work = (name,...args) => call("/workbench/" + name,{args});
   const upload = async (relativePath, bytes) => {
     const sha256 = createHash("sha256").update(bytes).digest("hex").toUpperCase();
     const row = await work("beginAttachment", "w", {relativePath, size: bytes.length, sha256});
@@ -975,6 +1047,7 @@ try {
   assert.deepEqual(await call("/libraries/work/roots"), [{ id: "tree", root: tree.worktreePath }]);
   assert.deepEqual(await call("/libraries/development/roots", null, 200, "2"), []);
   assert.deepEqual(await call("/libraries/work/roots", null, 200, "2"), []);
+  await verifyHarness({work, rejectWork, call, post, waitApproval, tree, cwd, git, chats, models, runs, directPath});
   const opId = "c".repeat(32);
   const createdDispatch = await call("/dispatch/tasks", {
     workspaceId: "w",
@@ -1057,6 +1130,9 @@ try {
   console.log(
     "Native UDS smoke passed: multimodal context, code ranges, quotes, PNG, ZIP, XLSX, DOCX, PDF, event lifecycle, Photos search, libraries, projects, direct and assistant model turns, Git, files, checkpoints, lock, reviews, stream, queue, interrupt, CLI, PTY, preview, page checks, dispatch, reporting and restart",
   );
+} catch (error) {
+  console.error(error);
+  throw error;
 } finally {
   await stop();
   server.close();

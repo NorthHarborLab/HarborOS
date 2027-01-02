@@ -37,8 +37,8 @@
       },
       "Harbor.AiRuntime.Management": {
         "type": "Transitive",
-        "resolved": "1.3.0",
-        "contentHash": "lJ6YiJuiri/MGUwjXh7tE6iGJxpV4unhaEvdH2vTSO+WYFz40PsNspMmi6ZEzmbisiQMLqGwRnjEF+UM3oGxMg==",
+        "resolved": "1.4.0",
+        "contentHash": "rWlz2Gpc9z5XJsQEqkAtRUCl0kzIRCzHE/PS+HbWn0jA31qvbf+OTAm/jTObRzVA4K+NxVGrg3U+jzV0bcVKfA==",
         "dependencies": {
           "Tomlyn": "2.11.6"
         }
@@ -114,7 +114,7 @@
       "harbor-ai-settings": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AiRuntime.Management": "[1.3.0, )",
+          "Harbor.AiRuntime.Management": "[1.4.0, )",
           "Harbor.AppSdk": "[0.6.0, )"
         }
       }

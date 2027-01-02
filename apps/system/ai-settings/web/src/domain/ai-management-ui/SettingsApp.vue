@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { names } from "./runtime/profile";
 import type {
   AppNavItem,
   DesktopAiCliEngineCode,
@@ -94,7 +96,7 @@ const selectedCliSetting = computed(
   () =>
     manager.cliEngineSettings.value.find((item) => item.code === selectedCliCode.value) ?? {
       code: selectedCliCode.value,
-      displayName: selectedCliCode.value === "agy" ? "Antigravity CLI" : "Codex CLI",
+      displayName: names[selectedCliCode.value],
       enabled: true,
       executablePath: null,
     },
@@ -315,12 +317,11 @@ function applyOpenParams(params?: DesktopOpenParams): void {
   if (
     cliEnginesReadable.value &&
     (params?.section === "cli" ||
-      requestedEngine === "agy" ||
-      requestedEngine === "codex" ||
+      isDesktopCliEngine(requestedEngine) ||
       (!providersReadable.value && !modelsReadable.value))
   ) {
     activeSection.value = "cli";
-    if (requestedEngine === "agy" || requestedEngine === "codex") {
+    if (isDesktopCliEngine(requestedEngine)) {
       selectedCliCode.value = requestedEngine;
     }
     return;
@@ -822,9 +823,7 @@ onBeforeUnmount(manager.destroy);
               </span>
               <div class="provider-card-body">
                 <div class="provider-card-title-row">
-                  <strong>{{
-                    cli.displayName || (cli.code === "agy" ? "Antigravity CLI" : "Codex CLI")
-                  }}</strong>
+                  <strong>{{ cli.displayName || names[cli.code] }}</strong>
                   <EnumTag
                     :dictionaries="dictionaries"
                     dictionary="enum.activation-state"

@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { checkDesktopSdk, sdkIntegrity } from "./desktop-sdk-lock.mjs";
 import { checkModule } from "./check-module-boundaries.mjs";
 const source = readFileSync("kernel/Harbor.Kernel/Core/SystemPackageWhitelist.cs", "utf8");
 const body = source.match(/ProtectedIds\s*=\s*new\([^)]*\)\s*\{([^}]*)\}/)?.[1];
@@ -8,8 +9,13 @@ const expected = new Set(Array.from(body.matchAll(/"([^"]+)"/g), (m) => m[1]));
 const seen = new Set();
 const errors = [];
 const version = JSON.parse(readFileSync("web/packages/module-sdk/package.json", "utf8")).version;
+const lock = JSON.parse(readFileSync("web/desktop-sdk.lock.json", "utf8"));
+const consumers = new Set(Object.keys(lock.applications));
 const archive = "harbor-desktop-sdk-" + version + ".tgz";
 const sdk = readFileSync(".artifacts/sdk/npm/" + archive);
+
+if (sdkIntegrity(sdk) !== lock.archives[version])
+  errors.push(archive + " 导出内容与发布记录不一致");
 
 function checkApplication(root, id) {
   const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
@@ -21,11 +27,9 @@ function checkApplication(root, id) {
   const pkg = JSON.parse(readFileSync(resolve(directory, "package.json"), "utf8"));
   const dependency =
     pkg.dependencies?.["@harbor/desktop-sdk"] ?? pkg.devDependencies?.["@harbor/desktop-sdk"];
-  if (
-    dependency !== "file:vendor/" + archive ||
-    !sdk.equals(readFileSync(resolve(directory, "vendor", archive)))
-  )
-    errors.push(id + " SDK 版本或内容与导出不一致");
+  consumers.delete(id);
+  const error = checkDesktopSdk(lock, id, directory, dependency);
+  if (error) errors.push(id + " " + error);
   for (const message of checkModule({ directory })) errors.push(id + " " + message);
 }
 for (const path of globSync("apps/system/*/manifest.json").sort()) {
@@ -56,5 +60,6 @@ for (const path of globSync("apps/*/manifest.json")) {
   checkApplication(root, id);
 }
 for (const id of other) errors.push("缺失 " + id);
+for (const id of consumers) errors.push(id + " 桌面 SDK 锁记录没有对应的前端");
 console.log({ expected: expected.size, actual: seen.size, errors });
 if (!expected.size || errors.length) process.exitCode = 1;

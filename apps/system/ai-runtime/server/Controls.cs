@@ -20,8 +20,8 @@ internal sealed partial class RuntimeSession
     /// </summary>
     /// <param name="rpc">当前流拥有的双向客户端</param>
     /// <param name="editable">是否具有工作区写授权</param>
-    /// <param name="acp">是否使用 ACP 原生控制协议</param>
-    internal sealed class LiveTurn(AiCliRpcClient rpc, bool editable, bool acp = false)
+    /// <param name="engine">本次轮次绑定的原生引擎代码</param>
+    internal sealed class LiveTurn(AiCliRpcClient rpc, bool editable, string engine = "codex")
     {
         /// <summary>
         /// 待用户决定的请求, 保存原始编号防止重复或跨轮次回复
@@ -57,7 +57,7 @@ internal sealed partial class RuntimeSession
             var id = Guid.NewGuid().ToString("N");
             var data = new JsonObject { ["inputId"] = id, ["method"] = method };
             var question = method == "item/tool/requestUserInput";
-            if (acp)
+            if (engine != "codex")
             {
                 var tool = args.GetField("toolCall");
                 var title = tool.GetString("title");
@@ -69,7 +69,7 @@ internal sealed partial class RuntimeSession
                     return null;
                 }
                 data["approvalId"] = id;
-                data["kind"] = "agy";
+                data["kind"] = engine;
                 data["command"] = title;
                 data["description"] = tool.GetString("kind");
                 data["requestedAt"] = DateTimeOffset.UtcNow.ToString("O");
@@ -195,11 +195,11 @@ internal sealed partial class RuntimeSession
         /// <returns>协议确认任务</returns>
         internal async Task ApplyAsync(HarborSdkCodexRequest input, CancellationToken ct)
         {
-            if (input.Engine != (acp ? "agy" : "codex"))
+            if (input.Engine != engine)
             {
                 throw new InvalidOperationException();
             }
-            if (acp && input.Action == "interrupt")
+            if (engine != "codex" && input.Action == "interrupt")
             {
                 var session = Target ?? throw new InvalidOperationException();
                 await rpc.SendFrameAsync(w => new JsonObject
@@ -263,7 +263,7 @@ internal sealed partial class RuntimeSession
             }
             else if (input.Action is "approve" or "decline")
             {
-                if (acp)
+                if (engine != "codex")
                 {
                     var option = OnceOption(frame.GetField("params"), input.Action == "approve" ? "allow_once" : "reject_once");
                     result["outcome"] = option is null ? new JsonObject { ["outcome"] = "cancelled" }

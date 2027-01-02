@@ -1,3 +1,4 @@
+import type { AgentCatalog } from "./helpers/engineRoutes";
 import { tAgent } from "./agentLocale";
 import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
@@ -13,7 +14,7 @@ export function useEngineCatalog(
     refresh?: boolean,
   ) => Promise<DesktopDevEngineCatalog>,
 ) {
-  const catalog = shallowRef<DesktopDevEngineCatalog>();
+  const catalog = shallowRef<AgentCatalog>();
   const loading = ref(false);
   const error = ref("");
   const refreshKey = ref(0);
@@ -73,6 +74,11 @@ export function useEngineCatalog(
     if (params.value.projectKey) return custom ? "自定义 AI 不使用项目密钥" : "";
     if (loading.value) return custom ? "正在读取 AI 场景…" : "正在读取本机引擎…";
     if (!catalog.value) return error.value || "请刷新引擎目录";
+    if (catalog.value.loginRequired)
+      return tAgent(
+        "请在 AI 配置中检查本机登录，然后刷新目录",
+        "Check local sign-in in AI settings, then refresh the catalog",
+      );
     if (custom && catalog.value.quotas.some((q) => q.remainingPercent === 0))
       return "今日额度不足或费用待结算，请核对后刷新";
     if (custom && !params.value.model)

@@ -85,6 +85,14 @@ it("normalizes and validates CLI engine settings payloads", () => {
       enabled: false,
       executablePath: "/opt/bin/codex",
     },
+    { code: "opencode", displayName: "OpenCode", enabled: true, executablePath: null },
+    {
+      code: "deepseek-harness",
+      displayName: "DeepSeek Harness",
+      enabled: true,
+      executablePath: null,
+    },
+    { code: "cursor", displayName: "Cursor", enabled: true, executablePath: null },
   ]);
   expect(
     validateCliEngineSetting({

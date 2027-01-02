@@ -140,7 +140,7 @@ internal sealed partial class Agent
     /// <returns>历史页, 预览或已持久化的本地会话</returns>
     private async Task<JsonObject> History(string operation, JsonArray args)
     {
-        if (args.Count < 2 || args[1]?.ToString() is not ("codex" or "agy"))
+        if (args.Count < 2 || !Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(args[1]?.ToString()))
         {
             throw new NotSupportedException();
         }
@@ -161,7 +161,7 @@ internal sealed partial class Agent
         {
             throw new ArgumentException();
         }
-        var receipt = workspace.Id + "/history/" + selection.Need("clientRequestId");
+        var receipt = workspace.Id + "/history/" + engine + "/" + selection.Need("clientRequestId");
         Check(InFlight.TryAdd((owner, receipt), 0));
         try
         {
@@ -190,7 +190,7 @@ internal sealed partial class Agent
                     ["id"] = id, ["ownerAccountId"] = owner, ["workspaceId"] = workspace.Id,
                     ["projectId"] = Workspace(workspace).Need("projectId"), ["engine"] = engine,
                     ["title"] = entry.Need("title"), ["createdAt"] = Now, ["updatedAt"] = Now,
-                    ["status"] = "idle", ["mode"] = "plan", ["model"] = null, ["effort"] = null,
+                    ["status"] = "idle", ["mode"] = engine == "deepseek-harness" ? "default" : "plan", ["model"] = null, ["effort"] = null,
                     ["latestSequence"] = 0, ["lastSequence"] = 0, ["externalSessionId"] = thread, ["pendingApproval"] = null,
                     ["organizationRevision"] = 0, ["organizationEdits"] = Strings("title", "favorite", "archived")
                 };

@@ -50,6 +50,26 @@ it("accepts only supported transports, arguments and credential references", () 
   expect(validEntry({ ...stdio, args: ["--api-key"] }, [], -1)).toBe(t("noSecrets"));
 });
 
+it("validates the selected engines before syncing skills or servers", () => {
+  for (const id of ["opencode", "deepseek-harness", "cursor"] as const) {
+    expect(validEntry({ ...server, targets: [id] }, [], -1)).toBe("");
+    expect(validEntry({ ...server, targets: [id], bearerTokenEnv: "MCP_AUTH" }, [], -1)).toBe(
+      t("badBearer"),
+    );
+  }
+  expect(
+    validEntry({ name: "tools", targets: ["deepseek-harness"], command: "tools" }, [], -1),
+  ).toBe(t("deepSeekServer"));
+  expect(
+    validEntry(
+      { name: "Read_Files", targets: ["opencode"], description: "read", body: "read" },
+      [],
+      -1,
+    ),
+  ).toBe(t("openCodeName"));
+  expect(validEntry({ ...server, targets: [] }, [], -1)).toBe(t("pickTargets"));
+});
+
 it("lists each withdrawn managed skill once including previously unseen resources", () => {
   const state: Snapshot = {
     profile,
