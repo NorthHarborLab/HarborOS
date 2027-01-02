@@ -11,4 +11,4 @@ cp entrypoint.sh Dockerfile ../server/SandboxAssets/chromium-managed-policy.json
 cp ../connect/native.pl "$context/"
 python3 ../connect/pack.py docker "$context"
 base64 ../netbridge/bin/Release/net11.0/linux-x64/publish/harbor-browser-netbridge >"$context/netbridge.b64"
-docker build --platform linux/amd64 --tag harbor-browser-selkies:0.2.4 "$context"
+docker build --platform linux/amd64 --tag mistyberry-browser-selkies:0.2.5 "$context"

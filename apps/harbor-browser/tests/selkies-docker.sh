@@ -5,7 +5,7 @@ if (( $# > 1 )); then
   echo "Usage: $0 [container-id]" >&2
   exit 2
 fi
-image="$(sudo docker image inspect --format '{{.Id}}' harbor-browser-selkies:0.2.4)"
+image="$(sudo docker image inspect --format '{{.Id}}' mistyberry-browser-selkies:0.2.5)"
 if (( $# == 0 )); then
   id="$(sudo docker ps --no-trunc -q --filter label=harbor.browser.unit --filter "ancestor=$image")"
 else

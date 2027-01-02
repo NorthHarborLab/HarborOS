@@ -22,12 +22,12 @@ internal sealed partial class SelkiesContainer(
     /// <summary>
     /// 应用独占的本地镜像名称
     /// </summary>
-    internal const string Repository = "harbor-browser-selkies";
+    internal const string Repository = "mistyberry-browser-selkies";
 
     /// <summary>
     /// 与应用版本独立的桌面运行环境版本
     /// </summary>
-    internal const string Tag = "0.2.4";
+    internal const string Tag = "0.2.5";
 
     /// <summary>
     /// 仅在创建成功后记录引擎返回的完整容器编号, 禁止按可复用名称删除容器

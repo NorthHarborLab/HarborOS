@@ -75,7 +75,7 @@ Docker + Selkies 的浮动条由桌面绘制，只随所属窗口显示，不占
 
 ### 会话声音与升级
 
-升级前请结束全部会话，备份应用私库和加密归档。0.2.14 使用新镜像 `harbor-browser-selkies:0.2.4`。在「浏览器 → 会话仓与代理 → 检查容器镜像」中选择「构建并授权」。旧镜像保留用于回退。选择多个目标需要配套更新 Mind。Shell 和已有 MCP 调用保持不变。详见[升级说明](../../docs/deployment.md#升级到-browser-0214-与-mind-0113)。
+升级前请结束全部会话，备份应用私库和加密归档。0.2.15 使用新镜像 `mistyberry-browser-selkies:0.2.5`。在「浏览器 → 会话仓与代理 → 检查容器镜像」中选择「构建并授权」。旧镜像保留用于回退。选择多个目标需要配套更新 Mind。Shell 和已有 MCP 调用保持不变。详见[升级说明](../../docs/deployment.md#升级到-browser-0214-与-mind-0113)。
 
 浏览时点击浮动条上实时性能旁的扬声器，开启当前容器桌面的声音。再点一次静音。每次重新连接或切换会话时默认关闭。容器内只有独立的 PulseAudio 虚拟输出。Selkies 采集其监听源，通过已鉴权的同屏 WebSocket 发送 48 kHz 双声道 Opus。前端按需加载解码器并通过 Web Audio 播放，JPEG 回退时仍可收听。同一容器内其他标签页的声音也会输出。音频不发送给主脑，不挂载宿主音频设备或套接字。
 
@@ -120,7 +120,7 @@ bash apps/harbor-browser/build-hpkg.sh
 bash apps/harbor-browser/selkies/build.sh \
   /path/to/google-chrome-stable_current_amd64.deb \
   /path/to/selkies-2.3.2-py3-none-manylinux_2_17_x86_64.whl
-docker image inspect harbor-browser-selkies:0.2.4
+docker image inspect mistyberry-browser-selkies:0.2.5
 ```
 
 预置完成后，由有权限的账号在配置时授权固定的启动规格。普通会话通过内核代理创建和回收容器，启动时不下载镜像。容器使用 UID/GID 65534、只读根文件系统和独立无网环境，不发布端口。两种模式均挂载会话桥接目录和只读的文件选择与书签服务，个人模式额外只读挂载随包签名的窗口桥程序文件。串流、个人模式的窗口控制和协作模式的 CDP 分别走私有 Unix 套接字，出站流量沿用 MistyBerry 代理。配套 [seccomp 策略](server/SandboxAssets/selkies-seccomp.json) 以 [Moby 默认策略](https://github.com/moby/profiles/blob/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json) 为基础，补充 Chrome 内层沙箱所需的 clone、unshare 和 chroot，附带[上游许可证](server/SandboxAssets/moby-LICENSE.txt)。
@@ -133,7 +133,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 
 - 旧配置只有引擎选择，或者镜像 ID、隔离规格发生变化时，启动会返回 `selkies_approval_required`。在设置中点击「重新授权 Docker + Selkies」确认新规格。
 - 0.2.7 沿用 0.2.2 镜像，启动规格支持动态分辨率。容器继续使用无网模式和固定代理，移除触发 Chrome 提示的 `--host-resolver-rules`。桌面遇到授权失效时仅在用户确认、提权成功并保存授权后，按原会话仓、网址和视口重试一次。主脑不能发起提权。
-- 缺少镜像时，检查宿主机上的 `docker image inspect harbor-browser-selkies:0.2.4`。若应用无权访问 Docker，请检查软件中心的 `host.docker` 授权。镜像检查失败时不会自动切换引擎。切回「系统沙箱」不需要提权，会清除账号的启动授权。需要立即停止已运行的容器时请同时关闭对应会话。
+- 缺少镜像时，检查宿主机上的 `docker image inspect mistyberry-browser-selkies:0.2.5`。若应用无权访问 Docker，请检查软件中心的 `host.docker` 授权。镜像检查失败时不会自动切换引擎。切回「系统沙箱」不需要提权，会清除账号的启动授权。需要立即停止已运行的容器时请同时关闭对应会话。
 
 ### 验证和回退
 

@@ -3,7 +3,7 @@
   "name": "MistyBerry Browser Connect",
   "description": "__MSG_summary__",
   "default_locale": "zh_CN",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minimum_chrome_version": "110",
   "permissions": ["activeTab", "scripting", "storage"],
   "externally_connectable": {"matches": ["https://*/*", "http://*/*"]},

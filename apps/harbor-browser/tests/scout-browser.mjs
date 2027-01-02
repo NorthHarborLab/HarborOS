@@ -120,7 +120,7 @@ try {
       return {
         status: 200,
         headers: { "content-type": "application/json" },
-        bodyText: JSON.stringify({ image: "harbor-browser-selkies:0.2.4", ready: simulate !== "selkies_image_missing" }),
+        bodyText: JSON.stringify({ image: "mistyberry-browser-selkies:0.2.5", ready: simulate !== "selkies_image_missing" }),
       };
     }
     if (path === "/engine/build") {

@@ -238,3 +238,7 @@ bash switch-kernel.sh --check
 先执行 `systemd-analyze verify deploy/systemd/harbor-host-agent.service deploy/systemd/harbor-kernel.service`，再核对目标机配置。示例中的 `hope:hope` 应替换为内核的实际账号和主组。若内核在启动同步用户时报告套接字拒绝访问，先核实宿主代理正在运行、父目录归 root 所有、当前节点确为监听套接字且不是链接。仅修复该节点的归属和模式，确认令牌仍由 root 独占，再启动内核。同步服务单元并执行 `sudo systemctl daemon-reload` 后复核生效的 `ExecStartPre`，避免下次重启复发。
 
 在实际目标机运行 `bash scripts/verify/check-service-identity.sh /etc/systemd/system`，按实际单元文件目录替换路径。核对模板时可省略参数。另需检查覆盖配置、启动后有效 UID、套接字和 root 令牌的属主及 0600 权限，并在隔离主机验证错误凭据被拒绝。静态检查不读取密钥、不证明运行时隔离。开发启动使用独立的 `harbor-dev-agent` 与 `harbor-dev-kernel` 临时服务，依赖本机 systemd、非交互 sudo 和已安装工具链。
+
+### MistyBerry Connect 品牌升级
+
+Browser 0.2.15 使用 Connect 1.0.1 与 `mistyberry-browser-selkies:0.2.5`。Docker 扩展签名验证材料因品牌文案变更而更新，镜像身份变更后需在前台重新核对启动规格并授权；保持原有 nativeMessaging 白名单、隔离及用户批准流程。旧版本 `harbor-browser-selkies:0.2.4` 与旧应用包留作回退，不覆盖。
