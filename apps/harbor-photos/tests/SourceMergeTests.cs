@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 检验目录代次, 节点身份和文件版本共同约束人工整理的迁移范围
@@ -133,7 +133,7 @@ public sealed class SourceMergeTests
         try
         {
             using var db = new SqliteDatabase(Path.Combine(folder.FullName, "legacy.db"));
-            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
             await db.ApplyMigrationsAsync(migrations.Take(4).ToArray());
             await db.ExecuteWriteAsync("""
                 INSERT INTO sources(id,account,expires,completed) VALUES('old',1,9999999999999,1000);

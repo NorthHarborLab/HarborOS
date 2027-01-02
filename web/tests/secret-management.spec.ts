@@ -7,7 +7,7 @@ const moduleUrl = process.env.HARBOR_SECRET_MANAGEMENT_URL ?? "http://127.0.0.1:
 process.env.HARBOR_SECRET_MANAGEMENT_URL ??= moduleUrl;
 const app: AppManifest = {
   id: "secret-management",
-  packageName: "@harbor/secret-management",
+  packageName: "@mistyberry/secret-management",
   menuId: "secret.vault",
   name: "身份与授权中心",
   description: "密钥管理、TPM 保护、TLS 证书与 SSH CA 授权",

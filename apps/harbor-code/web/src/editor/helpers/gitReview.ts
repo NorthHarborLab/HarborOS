@@ -1,4 +1,4 @@
-import type { DesktopDevGitCheckoutInput } from "@harbor/desktop-sdk";
+import type { DesktopDevGitCheckoutInput } from "@mistyberry/desktop-sdk";
 import type {
   DesktopDevGitStatus,
   DesktopDevGitAuthMode,
@@ -12,7 +12,7 @@ import type {
   DesktopDevGitSyncOperation,
   DesktopDevProject,
   DesktopDevWorkspace,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type {
   DesktopDevGitStatus,
   DesktopDevGitAuthMode,

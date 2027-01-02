@@ -4,7 +4,7 @@ import type {
   DesktopHostProcessDetail,
   DesktopHostStartupItem,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type HostDesktopClient = ReturnType<typeof createDesktopClient>;
 export type HostMonitorSnapshot = DesktopHostMonitorSnapshot;

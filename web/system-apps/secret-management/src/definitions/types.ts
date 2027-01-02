@@ -2,7 +2,7 @@ import type {
   DesktopJsonValue,
   DesktopSecretListItem,
   DesktopSecretMaterial,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type SecretRow = DesktopSecretListItem;
 export type SecretData = Record<string, DesktopJsonValue>;
 export interface SecretDraft {

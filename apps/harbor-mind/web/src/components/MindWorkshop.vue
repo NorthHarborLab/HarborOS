@@ -5,7 +5,7 @@ import {
   type AppFeedbackController,
   type createDesktopClient,
   useDesktopFormatters,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { MindOverviewResponse } from "../types";
 import { w, selectable, downloadSelection, type Label } from "../workshop";
 

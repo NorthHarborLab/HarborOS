@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostFirewallRule } from "@harbor/desktop-sdk";
+import type { DesktopHostFirewallRule } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 import { formatBytes, formatPacketCount } from "../definitions/formatters";
 import { formatRate, verdict, type TrafficSample } from "../definitions/traffic";

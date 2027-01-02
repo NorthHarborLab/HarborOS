@@ -1,6 +1,6 @@
 {
   "id": "desktop-example",
-  "packageName": "@harbor/desktop-example",
+  "packageName": "@mistyberry/desktop-example",
   "menuId": "laboratory",
   "name": "桌面实验室",
   "description": "桌面 SDK 通用能力交互实验与验证",

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { DesktopAuditSettings } from "@harbor/desktop-sdk";
+import type { DesktopAuditSettings } from "@mistyberry/desktop-sdk";
 import AuditScheduleCard from "./AuditScheduleCard.vue";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
+import CronExpressionInput from "@mistyberry/desktop-sdk/ui/CronExpressionInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import TimeZoneSelect from "@mistyberry/desktop-sdk/ui/TimeZoneSelect.vue";
 import { RefreshCw, Settings2, Trash2 } from "lucide-vue-next";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import type { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage, errorStatus } from "../api";
 import {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../i18n";
 import { client, feedback } from "../desktop";
-import type { DesktopHostDockerContainerItem } from "@harbor/desktop-sdk";
+import type { DesktopHostDockerContainerItem } from "@mistyberry/desktop-sdk";
 import { Copy, RefreshCw } from "lucide-vue-next";
 import { onBeforeUnmount, ref, watch } from "vue";
 import type { HostDockerModuleApi } from "../api";

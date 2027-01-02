@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine } from "@mistyberry/desktop-sdk";
 import { routeName } from "../helpers/engineRoutes";
 import { tAgent } from "../agentLocale";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { goalLabels, type SessionGoal } from "../useSessionGoal";

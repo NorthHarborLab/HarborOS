@@ -3,7 +3,7 @@ import type {
   DesktopDevAttachment,
   DesktopDevAttachmentTarget,
   DesktopDevEngineKind,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { tAgent } from "../agentLocale";
 import { mediaType } from "./media";
 import {

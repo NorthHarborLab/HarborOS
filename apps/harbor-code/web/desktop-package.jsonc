@@ -1,6 +1,6 @@
 {
   "id": "code-studio",
-  "packageName": "@harbor/code-studio",
+  "packageName": "@mistyberry/code-studio",
   "menuId": "dev.editor",
   "name": "MistyBerry Code",
   "description": "基于 Monaco 内核的多标签代码编辑、全局多核搜索替换与 Git HEAD 差异对比工作区",

@@ -5,7 +5,7 @@ import {
   type DesktopDevIsolatedPreview,
   type DesktopDevIsolatedResult,
   type DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { agentFeedback, tFeedback } from "./agentFeedback";
 import { isConflictError, isForbiddenError } from "./helpers/validationAndState";

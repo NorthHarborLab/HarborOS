@@ -1,4 +1,4 @@
-import type { DesktopBadge, DesktopNotificationPage } from "@harbor/desktop-sdk";
+import type { DesktopBadge, DesktopNotificationPage } from "@mistyberry/desktop-sdk";
 import type * as VueModule from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useNotifications } from "./useNotifications";
@@ -64,7 +64,7 @@ const harness = vi.hoisted(() => {
 });
 
 vi.mock("./api", () => ({ connectNotifications: () => harness.client }));
-vi.mock("@harbor/desktop-sdk/ui/theme", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/theme", () => ({
   bindModuleTheme: () => ({ initialize: vi.fn(), stop: vi.fn() }),
 }));
 vi.mock("vue", async (original) => ({

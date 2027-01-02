@@ -1,4 +1,4 @@
-import { copyTextToClipboard, type DesktopAppBackendRequest } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, type DesktopAppBackendRequest } from "@mistyberry/desktop-sdk";
 import type { HarborDesktopClient } from "../../api";
 import { locale } from "../../locale";
 import type {

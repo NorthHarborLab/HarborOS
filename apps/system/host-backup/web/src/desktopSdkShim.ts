@@ -1,2 +1,2 @@
-export * from "@harbor/desktop-sdk";
+export * from "@mistyberry/desktop-sdk";
 export { createBackupClient as createDesktopClient } from "./backupBackendClient";

@@ -2,8 +2,8 @@
 import { handleEnter } from "../helpers/keyboard";
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { FileOutput, FileCode, Search } from "lucide-vue-next";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevWorkspaceFile, DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevWorkspaceFile, DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import { downloadWorkspaceFile, saveDownload } from "../helpers/attachments";
 import { agentFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";

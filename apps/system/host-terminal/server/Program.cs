@@ -1,10 +1,10 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
 [assembly: SupportedOSPlatform("linux")]
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 可向桌面公开的业务错误

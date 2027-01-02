@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 使用有界的一次性结果集在跨应用搜索与相册窗口之间传递可见版本

@@ -6,7 +6,7 @@ import {
   type AppFeedbackController,
   type DesktopHostPackageJob,
   type DesktopHostPackageJobLogLine,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Check, ChevronDown, ChevronUp, Copy, LoaderCircle, Terminal, X } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {

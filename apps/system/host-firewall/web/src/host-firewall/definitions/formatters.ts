@@ -11,7 +11,7 @@ import {
   type DesktopHostFirewallTarget,
   type DesktopOpenParams,
   type DesktopPrefillFirewallPortIntent,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   DEFAULT_ROLLBACK_TIMEOUT_SECONDS,
   PRIMARY_CHAIN_TABS,

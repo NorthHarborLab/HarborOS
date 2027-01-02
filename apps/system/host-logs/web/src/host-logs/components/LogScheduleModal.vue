@@ -7,7 +7,7 @@ import {
   isValidIanaTimeZone,
   validateCronExpression,
   type DesktopUpdateHostLogMaintenanceScheduleInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, reactive, ref, watch } from "vue";
 import { errorMessage, type LogsApi } from "../api";
 import { t } from "../i18n";

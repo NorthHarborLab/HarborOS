@@ -5,7 +5,7 @@ import {
   type DesktopLocalFileMediaTicket,
   type DesktopLocalUploadSession,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 type Client = ReturnType<typeof createDesktopClient>;
 type Query = Record<string, string | number | boolean | null | undefined>;

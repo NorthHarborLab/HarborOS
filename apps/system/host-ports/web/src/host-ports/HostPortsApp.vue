@@ -9,7 +9,7 @@ import {
   type AppNavItem,
   type DesktopMatchedIntentHandler,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ServerCog } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createHostPortsModuleApi } from "./api";

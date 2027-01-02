@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 定义单个目标数据库引擎的数据工作台驱动抽象, 业务服务只依赖该接口而不引用具体驱动类

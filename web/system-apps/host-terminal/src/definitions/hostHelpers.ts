@@ -1,4 +1,4 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import {
   parseAppIntent,
   type DesktopCreateRemoteHostInput,
@@ -11,7 +11,7 @@ import {
   type DesktopRemoteHostItem,
   type DesktopSudoStatus,
   type DesktopUpdateRemoteHostInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ALL_HOST_GROUPS, DEFAULT_HOST_GROUP, DEFAULT_SSH_PORT } from "./constants";
 import type {
   RemoteHostFormDraft,

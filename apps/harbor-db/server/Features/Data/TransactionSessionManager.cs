@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示带底层数据源生命周期托管的已打开关系型连接句柄

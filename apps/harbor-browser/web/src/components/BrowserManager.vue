@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
-import { AppIcon, AppSidebarLayout, type AppNavItem } from "@harbor/desktop-sdk";
+import { AppIcon, AppSidebarLayout, type AppNavItem } from "@mistyberry/desktop-sdk";
 import type { BrowserSectionId } from "../types";
 import { t } from "../i18n";
 

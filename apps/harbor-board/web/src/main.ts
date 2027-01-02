@@ -1,5 +1,5 @@
-import "@harbor/desktop-sdk/theme.css";
-import { DESKTOP_CHANNEL } from "@harbor/desktop-sdk";
+import "@mistyberry/desktop-sdk/theme.css";
+import { DESKTOP_CHANNEL } from "@mistyberry/desktop-sdk";
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./board.css";
@@ -8,7 +8,7 @@ async function bootstrap(): Promise<void> {
   let postMountHook: (() => void) | undefined;
   if (import.meta.env.DEV && window.parent === window) {
     const [{ startDesktopPreview }, { createBoardPreviewBackend }] = await Promise.all([
-      import("@harbor/desktop-sdk/devtools"),
+      import("@mistyberry/desktop-sdk/devtools"),
       import("./previewMock"),
     ]);
     const paramsUrl = new URLSearchParams(window.location.search);

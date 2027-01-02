@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import MotionTransition from "@harbor/desktop-sdk/ui/MotionTransition.vue";
+import MotionTransition from "@mistyberry/desktop-sdk/ui/MotionTransition.vue";
 import { ChevronDown } from "lucide-vue-next";
 import { nextTick, ref, useId, watch } from "vue";
 import type { MoreAction } from "../definitions/rowActions";

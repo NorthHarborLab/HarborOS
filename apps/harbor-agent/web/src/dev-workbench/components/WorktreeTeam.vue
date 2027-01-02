@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import TeamMerge from "./TeamMerge.vue";
-import type { DesktopDevWorkbench, DesktopDevSession, DesktopDevTask } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench, DesktopDevSession, DesktopDevTask } from "@mistyberry/desktop-sdk";
 import { formatEngineLabel } from "../definitions/constants";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";

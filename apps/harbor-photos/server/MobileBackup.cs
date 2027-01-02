@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 将移动设备只写分片隔离在关联账号的待审核私库中

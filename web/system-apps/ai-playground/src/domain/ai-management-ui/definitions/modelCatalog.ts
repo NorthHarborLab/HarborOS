@@ -1,4 +1,4 @@
-import type { DesktopAiOption } from "@harbor/desktop-sdk";
+import type { DesktopAiOption } from "@mistyberry/desktop-sdk";
 import type { AiTestCatalog, AiTestDefinition, AiTestTransport } from "./testTypes";
 
 export function capabilityTokens(value?: string): string[] {

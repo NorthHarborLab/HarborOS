@@ -2,7 +2,7 @@ import type {
   DesktopDevWorkflow,
   DesktopDevWorkbench,
   DesktopDevSession,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, onScopeDispose, type Ref } from "vue";
 import { createRequestId } from "./helpers/turnSubmission";
 import { formatErrorMessage } from "./helpers/validationAndState";

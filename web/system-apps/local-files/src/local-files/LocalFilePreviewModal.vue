@@ -7,9 +7,9 @@ import type {
   DesktopSudoStatus,
   DesktopWriteLocalFileContentInput,
   DesktopWriteLocalFileContentResult,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import {
   AlertTriangle,
   Check,

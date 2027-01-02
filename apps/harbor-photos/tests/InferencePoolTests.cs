@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using Harbor.Inference;
+using MistyBerry.Inference;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 通过独立的本机回显进程验证推理池的预算, 账号隔离和工作器生命周期

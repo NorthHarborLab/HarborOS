@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 用有界的只读耗时样本重放批量任务, 不解释代码, 不接触工作区或实际调度器

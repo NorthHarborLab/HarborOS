@@ -2,7 +2,7 @@
 
 本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `MistyBerry` / `MistyBerry Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
 
-> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@harbor/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.hpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
+> **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@mistyberry/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.hpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
 
 ---
 
@@ -12,8 +12,8 @@
 | --- | --- | --- |
 | 桌面外壳（Shell） | `web/apps/shell/` | 引用 `@desktop/ui/theme.css`、`web/shared.css`、`appAppearance.ts` 与桌面主题状态 |
 | 共享 UI 与主题包 | `web/packages/ui/src/` | 唯一 CSS Token、标准应用布局（`layout/*`）、组件样式、Lucide / `harbor:*` 图标、内置零依赖合成层动效引擎、页面切换与加载态原语源（`theme.css`、`theme.ts`、`AppIcon.vue`、`appIcons.ts`、`icons/`、`menuIcons.ts`、`FormModal.vue`、`WindowControls.vue`、`EnumTag.vue`、`SquareSwitch.vue`、`SearchBox.vue`、`EmptyState.vue`、`grid/vxe-grid.css`、`motionEngine.ts`、`useMotion.ts`、`MotionTransition.vue`、`AppPageTransition.vue`、`useAppLoading.ts`、`AppLoadingOverlay.vue`、`AppLoadingState.vue`、`interaction.ts`） |
-| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@harbor/desktop-sdk`（`1.2.0+`，当前基线 `1.2.1`） |
-| 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@harbor/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
+| 模块 SDK | `web/packages/sdk/`、`web/packages/module-sdk/` | 通过 `useHarborDesktop()` 或 `bindModuleTheme()` 接收宿主 `mode` 与 `accentColor`，注入 `data-theme` 与 `--accent` 变量，对外导出 `@mistyberry/desktop-sdk`（`1.2.0+`，当前基线 `1.2.1`） |
+| 系统应用（22 项）与官方全栈套件（8 项） | `apps/system/*`、`apps/harbor-*` | 通过锁定版本 `@mistyberry/desktop-sdk` 制品复用同一套 Token、标准布局与共享组件 |
 
 **规则优先级**：
 1. 与既有工程约束（如 `FormModal` 布局、方形开关、`useVbenVxeGrid`、原生文字行操作 `.table-row-actions` / `.table-row-action`）同时适用、不得削弱。
@@ -252,7 +252,7 @@ button > svg,
 
 - **常规界面图标源**：`lucide-vue-next`（规范键名 `lucide:<kebab-name>`，由 `AppIcon.vue` 与 `menuIcons.ts` 统一按需加载），用于按钮、输入框前缀、工具栏、窗口控制与常规菜单项。
 - **桌面应用专属扁平几何矢量图标**：为 22 项系统 `.hpkg` 软件包、8 款官方独立应用及桌面内置小工具提供独立设计的现代扁平风格矢量图标（规范键名 `harbor:<app-id>`，由 `web/packages/ui/src/appIcons.ts` 与 `web/packages/ui/src/icons/` 统一注册与渲染；采用 `64×64` 纯色圆角底板与 2–3 层纯平色面几何图形，零渐变、零高光、零描边与假阴影），在桌面大磁贴、开始菜单、文件夹预览/弹窗、任务栏、标题栏与软件中心全尺寸呈现。
-- **包内自定义图标资源**：`.hpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/Harbor.Packager` 与 `kernel/Harbor.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
+- **包内自定义图标资源**：`.hpkg` 应用包支持在 `manifest.json` 的 `icon` 字段声明 `harbor:<app-id>`、`lucide:<name>` 或包内相对路径 `.svg` / `.png` / `.webp` 资源，由 `sdk/MistyBerry.Packager` 与 `kernel/MistyBerry.Kernel` 校验路径安全与同包源绑定后，经 `:82` 静态沙箱下发并在桌面全场景渲染。
 - **语义匹配原则**：按应用/菜单名称选择明确语义图标，禁止随意填充无关图标。
 
 | 使用位置 | 图标尺寸 | 容器尺寸 | 圆角 | 描边粗细（`stroke-width`） | 视觉处理 |
@@ -349,9 +349,9 @@ input[type="radio"] {
 - **只读状态卡片排版约束（强制）**：安全策略卡片（如 `.security-card`）等只读状态卡片必须防止短状态词（`已启用` / `未启用`）竖排换行（统一 `white-space: nowrap; flex: none;`），并严禁将标题与描述挤在同一窄列导致截断。推荐采用纵向 Flex 卡片结构（顶部一行 `标题 + nowrap 状态词` 两端对齐，描述 `<small>` 独占下方整行自然换行）。
 - **主数据表（`useVbenVxeGrid`）**：full-height 容器、表格内部滚动；工具栏左为筛选/主操作、右为导出/刷新/表格设置。
 
-### 7.3 标准应用布局体系（`@harbor/desktop-sdk/ui/layout`）
+### 7.3 标准应用布局体系（`@mistyberry/desktop-sdk/ui/layout`）
 
-自 `@harbor/desktop-sdk 1.2.0` 起，SDK 在根入口、`@harbor/desktop-sdk/ui/layout` 与 `@harbor/desktop-sdk/ui/*.vue` 统一导出四类标准桌面应用布局组件与上下文工具栏，以及 `useAppLayout` 组合函数（架构决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。
+自 `@mistyberry/desktop-sdk 1.2.0` 起，SDK 在根入口、`@mistyberry/desktop-sdk/ui/layout` 与 `@mistyberry/desktop-sdk/ui/*.vue` 统一导出四类标准桌面应用布局组件与上下文工具栏，以及 `useAppLayout` 组合函数（架构决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。
 
 > **布局选型原则**：**推荐优先复用 SDK 标准布局组件**，以开箱获得合规双模配色、无重复 `<h1>` 双标题、窄窗响应式折叠、键盘无障碍导航、统一页面切换动画与整体加载态；对于多面板代码 IDE、伪终端画布、节点流图或相册时间轴等**特殊专业工作台，开发者可结合 `useAppLayout` 按同一套 CSS Token、字阶上限与动效约束自行搭建**。
 
@@ -392,7 +392,7 @@ input[type="radio"] {
 ### 7.6 统一宿主级操作反馈与确认交互（强制，严禁页内手写提示条/弹窗）
 
 1. **严禁页内手写提示横幅与自建提示框**：所有系统应用与独立 `.hpkg` 应用**严禁**在页面（Page）内部手写成功/错误/警告提示条（如 `.banner`、`.alert`、顶部常驻结果 strip）、页内自行挂载 `FeedbackToast`、手写提示小弹窗或调用浏览器原生 `window.alert` / `window.confirm`。
-2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@harbor/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `HarborBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
+2. **统一走 SDK 宿主桥接提示能力**：所有操作结果提示、异常反馈与二次确认对话框必须统一调用 `@mistyberry/desktop-sdk` 导出的 **`useAppFeedback(client?)`**（封装 `tip.info/success/warning/error/failed`、`message.info/success/warning/error/failed/question/confirm` 及自动提取 `HarborBackendError` 本地化文案的 `notifyError(err, fallbackMessage)`）或底层 **`client.tip.*` / `client.message.*`**，由桌面外壳层统一弹出渲染。
 3. **活跃传输进度与终态收起边界**：对于包含长耗时下载/安装队列的界面（如软件中心），页面内仅允许在**活跃传输进行中**展示实时进度条与暂停/取消按钮；一旦任务到达终态（如“安装成功”或报错），必须立即通过宿主统一 Toast 弹出提示并自动收起已完成项，**不得在页面顶部驻留带 `[×]` 的常驻完成提示卡片**。
 
 ## 8. 动画效果规范（Windows 11 Fluent Motion）
@@ -439,7 +439,7 @@ input[type="radio"] {
 
 ### 8.4 内置零依赖动效引擎工程标准、生命周期与无障碍铁律
 
-1. **唯一内置 JS 动效引擎（`@desktop/ui/motionEngine`）**：桌面外壳与 `@harbor/desktop-sdk`（`1.2.1+`）统一内置零外部依赖的合成层 `requestAnimationFrame` 动效引擎（`web/packages/ui/src/motionEngine.ts`，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），仅驱动 `transform`（`translate3d` / `scale`）与 `opacity`，并精确实现 `power2.in` / `power2.out` / `power3.out` 等多项式缓动。**禁止引入 `gsap` 或任何第三方 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
+1. **唯一内置 JS 动效引擎（`@desktop/ui/motionEngine`）**：桌面外壳与 `@mistyberry/desktop-sdk`（`1.2.1+`）统一内置零外部依赖的合成层 `requestAnimationFrame` 动效引擎（`web/packages/ui/src/motionEngine.ts`，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），仅驱动 `transform`（`translate3d` / `scale`）与 `opacity`，并精确实现 `power2.in` / `power2.out` / `power3.out` 等多项式缓动。**禁止引入 `gsap` 或任何第三方 JS 动画库**（如 Framer/Motion One、Anime.js、Velocity 等），也禁止手写不可中断的 `setTimeout` 过渡队列。
 2. **优先复用共享原语 & Vue 3 生命周期规范**：
    - 常规浮层、窗口、弹窗、Toast、页面切换与图标微交互统一复用 `MotionTransition.vue`、`AppPageTransition.vue`、`useMotion()` 与 `vInteractive`。
    - 组件内确需自定义编排（如窗口最大化/还原 FLIP 过渡或侧栏浮层滑入）时，通过 `@desktop/ui/motionEngine` 的 `animateElement` / `animateElementFromTo` 驱动，在 `onMounted()`（DOM 挂载后）或交互回调中启动，持有返回的 `MotionHandle` 并在 `onBeforeUnmount()` / `onScopeDispose()` 正确清理（非离场过渡调用 `handle.kill()` + `clearMotionStyles(...)`；离场过渡调用 `handle.finish()`）。
@@ -483,8 +483,8 @@ input[type="radio"] {
 - [ ] **复合搜索框与双行树节点**：复合搜索框（`form[role="search"]`、`.file-toolbar-search`、`.search-box`）由外层容器统一承担唯一边框与 `:focus-within` 聚焦环，内部 `<input>` 必须零边框、透明背景、无 `max-width` 截断且 `focus-visible` 不得产生嵌套双环；工具栏通用 `input` 样式须以 `:where(...)` 包裹避免覆写；紧凑双行树节点采用 `gap: 0`、`white-space: normal` 与 `15px / 13px` 紧致行高（行高 `38–40px`），避免上下两行疏离。
 - [ ] **模块与图标**：全部使用 `lucide-vue-next` 语义图标并遵循尺寸/描边规范；应用磁贴颜色匹配第 6.2 节领域色板。
 - [ ] **圆角与层次**：控件 `4px`、工具栏/菜单 `6px`、窗口/弹窗 `8px`、桌面磁贴 `12px`、开关保持方形；暗色浮层具有 `1px` 微亮边。
-- [ ] **标准布局与可收缩图标侧栏**：优先复用 `@harbor/desktop-sdk/ui/layout`（`AppSidebarLayout`、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` + `AppContextBar`），特殊专业工作台按同一 Token 搭建；`AppSidebarLayout` 满足展开 `204px` / 收缩仅图标 `52px`、偶数图标（`16px`/`18px`）、命中区 `≥ 36×36px`、双语 `aria-label`/`title`、键盘上下方向键与 `Home`/`End` 导航及左侧 `3px × 16px` `var(--accent)` 激活指示条。
-- [ ] **统一宿主级反馈（严禁页内手写提示条/弹窗）**：严禁在应用页面内手写成功/错误提示横幅（`.banner`、`.alert`、安装完成常驻 strip）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`；所有操作反馈、错误提示与确认交互统一使用 `@harbor/desktop-sdk` 的 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。
+- [ ] **标准布局与可收缩图标侧栏**：优先复用 `@mistyberry/desktop-sdk/ui/layout`（`AppSidebarLayout`、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` + `AppContextBar`），特殊专业工作台按同一 Token 搭建；`AppSidebarLayout` 满足展开 `204px` / 收缩仅图标 `52px`、偶数图标（`16px`/`18px`）、命中区 `≥ 36×36px`、双语 `aria-label`/`title`、键盘上下方向键与 `Home`/`End` 导航及左侧 `3px × 16px` `var(--accent)` 激活指示条。
+- [ ] **统一宿主级反馈（严禁页内手写提示条/弹窗）**：严禁在应用页面内手写成功/错误提示横幅（`.banner`、`.alert`、安装完成常驻 strip）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`；所有操作反馈、错误提示与确认交互统一使用 `@mistyberry/desktop-sdk` 的 `useAppFeedback()` / `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。
 - [ ] **动效、页面切换与防闪烁加载**：复用 `MotionTransition` / `AppPageTransition` / `useMotion` / `vInteractive` / `useAppLoading`，仅动画合成层属性（禁止表格 stagger、禁止按钮整体位移、禁止动画 `width`/`height`）；页面/Tab 切换 `AppPageTransition` 总时长 `≤ 220ms`，整体加载 `useAppLoading` 启用默认 `100ms` 防闪烁延迟并配齐 `AppLoadingOverlay` / `AppLoadingState` 无障碍属性；支持 `prefers-reduced-motion: reduce` 并正确清理 `will-change` 与 `Teleport` 离场节点。
 - [ ] **纯 HTTP 与全栈 i18n 兼容**：严禁在非安全上下文（`http://<IP>`，`!window.isSecureContext`）裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS；用户可见文案全部接入 `t(...)`（覆盖 `zh-CN` / `en-US`），日期/时间/数值按当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化。
 - [ ] **键盘与辅助技术**：核对键盘全流程、焦点进入及恢复、图标按钮名称、表单错误提示、200% 文本放大和触控目标。

@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 使用当前账号的前台提权请求准备本机镜像, 不长时间阻塞其他会话

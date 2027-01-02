@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { watch } from "vue";
-import { useAppFeedback } from "@harbor/desktop-sdk";
-import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
+import TextInput from "@mistyberry/desktop-sdk/ui/TextInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type { RemoteFormDraft, RemoteFormErrors } from "../helpers/gitReview";
 
 const feedback = useAppFeedback();

@@ -5,8 +5,8 @@ import {
   type AppFeedbackController,
   type DesktopAuditKind,
   type DesktopAuditRecord,
-} from "@harbor/desktop-sdk";
-import { activeFilterItems, useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { activeFilterItems, useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Filter, RefreshCw, ShieldCheck, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import { auditColumns, getExportColumns } from "../definitions/columns";

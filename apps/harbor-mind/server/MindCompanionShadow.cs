@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 用账号独立的本地私钥保护预测与选择, 密钥不进数据库或接口, 不可核验时禁止学习

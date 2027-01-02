@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 按连续半秒内的画面数量判别运动, 使用不同的进退阈值防止反复重启画面流

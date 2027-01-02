@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { DesktopGatewaySecretOption } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopGatewaySecretOption } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { acmeChallengeTypes, acmeDnsProviders, acmeProviders } from "../definitions/constants";
 import { acmeCertInput, pemInput, selfSignedInput } from "../definitions/fields";
 import type {

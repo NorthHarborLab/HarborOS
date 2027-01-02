@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CopyButton } from "@harbor/desktop-sdk";
+import { CopyButton } from "@mistyberry/desktop-sdk";
 import { X } from "lucide-vue-next";
 import { computed } from "vue";
 import { highlightJson } from "../definitions/jsonHighlight";

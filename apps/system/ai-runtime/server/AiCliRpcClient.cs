@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 将一次调用绑定到内核创建的唯一进程, 处理并发通知和响应关联

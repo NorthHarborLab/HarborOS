@@ -3,7 +3,7 @@ import type {
   DesktopDbCellValue,
   DesktopDbExecuteResult,
   DesktopDbResultSet,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { HarborDesktopClient } from "../../api";
 import { locale } from "../../locale";
 import {

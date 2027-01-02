@@ -20,7 +20,7 @@ import type {
   DesktopRedisEntry,
   DesktopRedisKeyItem,
   DesktopRedisKeyValue,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   RelationalDbEngine,
   RoutineKind,

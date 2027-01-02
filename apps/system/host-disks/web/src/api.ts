@@ -17,7 +17,7 @@ import {
   type DesktopHostDiskSubmitInput,
   type DesktopHostDisks,
   type DesktopHostSmartDictionaryQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { labels, pending, reconcile, message, uncertain } from "./rules";
 import { operations } from "./definitions/constants";
 import type { Client, Action } from "./definitions/types";

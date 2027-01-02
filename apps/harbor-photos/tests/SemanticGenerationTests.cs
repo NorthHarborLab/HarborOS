@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
-using Harbor.Vector;
+using MistyBerry.Sqlite;
+using MistyBerry.Vector;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 用隔离私库核对真实调度器的图文索引代次和各路授权排名
@@ -39,7 +39,7 @@ public sealed class SemanticGenerationTests
         try
         {
             using var db = new SqliteDatabase(Path.Combine(root.FullName, "photos.db"));
-            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
             var previous = migrations.Where(m => m.Version <= 17).ToArray();
             var update = migrations.Single(m => m.Version == 18);
             await db.ApplyMigrationsAsync(previous);

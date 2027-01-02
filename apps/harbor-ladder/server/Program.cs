@@ -1,7 +1,7 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Text.Json;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// MistyBerry Ladder 独立全栈软件后端启动入口

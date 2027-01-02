@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { Images } from "lucide-vue-next";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { agentClient, openPhotoResults } from "../../agentBackendClient";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { tAgent } from "../agentLocale";

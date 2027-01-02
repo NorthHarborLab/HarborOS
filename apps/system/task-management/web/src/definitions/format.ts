@@ -1,12 +1,12 @@
 import {
   formatUtcToDatetimeLocal,
   formatUtcToDesktopDateTime,
-} from "@harbor/desktop-sdk/ui/dateTime";
+} from "@mistyberry/desktop-sdk/ui/dateTime";
 import type {
   ConfiguredTaskExecutorKind,
   ScheduledTaskRecord,
   ScheduledTaskState,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 
 export function stateLabel(state?: ScheduledTaskState | null): string {

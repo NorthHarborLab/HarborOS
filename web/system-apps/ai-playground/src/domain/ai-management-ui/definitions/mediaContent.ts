@@ -1,4 +1,4 @@
-import type { DesktopAiMediaTestContent } from "@harbor/desktop-sdk";
+import type { DesktopAiMediaTestContent } from "@mistyberry/desktop-sdk";
 import { ref } from "vue";
 
 export type MediaContent = DesktopAiMediaTestContent;

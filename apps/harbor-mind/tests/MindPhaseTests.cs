@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Mind.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.Mind.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 验证只读任务和跨渠道续接边界

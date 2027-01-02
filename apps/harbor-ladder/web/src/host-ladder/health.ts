@@ -1,5 +1,5 @@
-import type { LadderNode, LadderRuntime } from "@harbor/desktop-sdk";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import type { LadderNode, LadderRuntime } from "@mistyberry/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 
 export const healthText = createTranslator({
   available: { "zh-CN": "可用", "en-US": "Online" },

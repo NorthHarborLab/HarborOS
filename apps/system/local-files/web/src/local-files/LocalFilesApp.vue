@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { operationMessage } from "../operationMessages";
-import { desktopLocale } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import {
   AppLoadingOverlay,
   AppPageTransition,
@@ -27,11 +27,11 @@ import {
   type DesktopOpenParams,
   type DesktopSudoStatus,
   type DesktopWriteLocalFileContentInput,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid, TableRowMore, TableRowMoreItem } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid, TableRowMore, TableRowMoreItem } from "@mistyberry/desktop-sdk/ui/grid";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import {
   ArrowLeft,
   ArrowRight,

@@ -6,19 +6,19 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using System.Text.Json;
-using Harbor.AppSdk;
-using Harbor.Kernel.Configuration;
-using Harbor.Kernel.Gateway;
-using Harbor.Kernel.Packages;
+using MistyBerry.AppSdk;
+using MistyBerry.Kernel.Configuration;
+using MistyBerry.Kernel.Gateway;
+using MistyBerry.Kernel.Packages;
 using Microsoft.AspNetCore.Http;
-using Harbor.Crypto;
-using Harbor.Kernel.Contracts;
-using Harbor.Packager;
-using Harbor.Sqlite;
+using MistyBerry.Crypto;
+using MistyBerry.Kernel.Contracts;
+using MistyBerry.Packager;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 在已构建的原生候选上验证文件委托和后台扫描
@@ -40,7 +40,7 @@ public sealed partial class M3PackageRuntimeTests
         {
             // 固定传感器采样, 保留真实前台让位与冷却逻辑, 避免并行编译导致主机热抑制
             await StartKernelAsync(new FakeAptHostBridge(), tidalGate:
-                new Harbor.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
+                new MistyBerry.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
             var db = _app!.Services.GetRequiredService<SqliteDatabase>();
             var files = Path.Combine(stage, "local-files");
             var fileManifest = await File.ReadAllTextAsync(Path.Combine(files, "manifest.json"));
@@ -57,7 +57,7 @@ public sealed partial class M3PackageRuntimeTests
                 VALUES('local-files',json_extract($m,'$.version'),$web,$server,$m,1);
                 """, p =>
             {
-                p.AddWithValue("$uid", Harbor.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid());
+                p.AddWithValue("$uid", MistyBerry.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid());
                 p.AddWithValue("$home", home);
                 p.AddWithValue("$m", fileManifest);
                 p.AddWithValue("$web", Path.Combine(files, "web"));
@@ -202,7 +202,7 @@ public sealed partial class M3PackageRuntimeTests
             using var result = new MemoryStream();
             pending.Response.Body = result;
             var account = await db.QueryScalarInt64Async("SELECT id FROM accounts WHERE username='admin'");
-            var caller = new HarborCallerIdentity(account, "admin", Harbor.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid(),
+            var caller = new HarborCallerIdentity(account, "admin", MistyBerry.HostBridge.LinuxPeerCredentials.GetCurrentEffectiveUid(),
                 false, false, "test");
             pending.Features.Set(new SourceScope(folder.FullName, id!, null, null, async () =>
             {

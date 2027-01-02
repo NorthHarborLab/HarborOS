@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using static Harbor.Mind.Server.MindWorkshopEndpoints;
+using static MistyBerry.Mind.Server.MindWorkshopEndpoints;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 按结构化需求生成没有网络, 后台及持久化权限的桌面微应用, 发布密钥不进入主脑
@@ -17,7 +17,7 @@ internal static class MindCandidate
     /// <returns>内嵌模板原文</returns>
     private static string Template(string name)
     {
-        using var file = typeof(MindCandidate).Assembly.GetManifestResourceStream("Harbor.Mind.Micro." + name)!;
+        using var file = typeof(MindCandidate).Assembly.GetManifestResourceStream("MistyBerry.Mind.Micro." + name)!;
         using var reader = new StreamReader(file);
         return reader.ReadToEnd();
     }

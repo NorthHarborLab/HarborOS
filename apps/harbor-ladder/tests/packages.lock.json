@@ -40,19 +40,6 @@
         "resolved": "0.13.0",
         "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
       },
-      "Harbor.AppSdk": {
-        "type": "Transitive",
-        "resolved": "0.3.0",
-        "contentHash": "4iYtB0SN5ie/HflWzSOn9LL/cSQBRP4X1kq9UlHX9/3okrXZ8DpKyFtWtdmw5iAYfkj6ax0+mHpcvYq8eb7SZw=="
-      },
-      "Harbor.Sqlite": {
-        "type": "Transitive",
-        "resolved": "0.3.0",
-        "contentHash": "NKhmHrjjnlU3ou+0TtGNqEgpd1WVK4VLyxZqNqigPfCpH4bLJ2RcPI9OPLFfRJDUJLrx62Zx1ipttBXHvYTphQ==",
-        "dependencies": {
-          "Microsoft.Data.Sqlite": "11.0.1"
-        }
-      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.12.0",
@@ -87,6 +74,19 @@
         "contentHash": "WTT912JUqmFa2BkCeXPkMCUpbYOqsbeRfRJdhaIQROx49iokgnGPAlKvXmHWKC9nJwWrHwSQfR+k+Qn7NCxfzw==",
         "dependencies": {
           "Microsoft.TestPlatform.ObjectModel": "18.12.0"
+        }
+      },
+      "MistyBerry.AppSdk": {
+        "type": "Transitive",
+        "resolved": "0.6.1",
+        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+      },
+      "MistyBerry.Sqlite": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "yierzvNclEcCGuFRt9R8gDywMo3nnHWPRa1JO+9EYcYPJ+c+u+QZQBK8NounGXJU460BmHp/hwD9Xgzisc8hig==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "11.0.1"
         }
       },
       "SQLite": {
@@ -168,8 +168,8 @@
         "type": "Project",
         "dependencies": {
           "Cronos": "[0.13.0, )",
-          "Harbor.AppSdk": "[0.3.0, )",
-          "Harbor.Sqlite": "[0.3.0, )"
+          "MistyBerry.AppSdk": "[0.6.1, )",
+          "MistyBerry.Sqlite": "[0.3.0, )"
         }
       }
     },

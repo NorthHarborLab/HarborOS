@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopAiInvocation } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import { useVbenVxeGrid, type VxeGridQueryResult } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAiInvocation } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import { useVbenVxeGrid, type VxeGridQueryResult } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, watch } from "vue";
 import type { connectAi } from "../api";
 import { invocationColumns } from "../definitions/columns";

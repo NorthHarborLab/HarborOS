@@ -2,9 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 先在应用私有目录接收分片, 再通过用户逐次签发的单文件授权保存校验后的副本

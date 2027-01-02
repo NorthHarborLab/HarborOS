@@ -1,4 +1,4 @@
-import type { DesktopAiMessagePart } from "@harbor/desktop-sdk";
+import type { DesktopAiMessagePart } from "@mistyberry/desktop-sdk";
 import { kindShortLabel, t } from "../i18n";
 import type { AiTestRunResult } from "./streamResult";
 import {

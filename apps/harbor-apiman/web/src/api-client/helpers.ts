@@ -3,7 +3,7 @@ import {
   formatUtcToDesktopTime,
   parseAppIntent,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   DEFAULT_HTTP_URL,
   DEFAULT_SSE_URL,

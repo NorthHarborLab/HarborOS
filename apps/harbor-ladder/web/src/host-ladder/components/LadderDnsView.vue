@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LadderState, LadderDnsPolicy } from "@harbor/desktop-sdk";
+import type { LadderState, LadderDnsPolicy } from "@mistyberry/desktop-sdk";
 import { ref, computed, watch } from "vue";
 import type { Client, Choice } from "../definitions/types";
 import { networkText as net, type DnsPolicy } from "../network";

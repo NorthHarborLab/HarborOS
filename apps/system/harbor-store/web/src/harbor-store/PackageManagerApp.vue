@@ -13,7 +13,7 @@ import {
   useNavigationHistory,
   type AppNavItem,
   type DesktopContext,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   AlertTriangle,
   ArrowDown,

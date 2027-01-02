@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 using Microsoft.Data.Sqlite;
-using static Harbor.Mind.Server.MindWorkshopEndpoints;
+using static MistyBerry.Mind.Server.MindWorkshopEndpoints;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 应用前台成长面板的读取和决定入口

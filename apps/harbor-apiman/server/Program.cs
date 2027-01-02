@@ -1,9 +1,9 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.ApiMan.Server;
+namespace MistyBerry.ApiMan.Server;
 
 /// <summary>
 /// 提供可安全展示的双语业务异常

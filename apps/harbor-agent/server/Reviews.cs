@@ -1,4 +1,4 @@
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 管理私有审阅和限时受邀讨论

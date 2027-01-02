@@ -1,5 +1,5 @@
-import { formatDesktopDate } from "@harbor/desktop-sdk/ui/dateTime";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { formatDesktopDate } from "@mistyberry/desktop-sdk/ui/dateTime";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { Braces, FileBadge, KeyRound, LockKeyhole, Terminal, Ticket } from "lucide-vue-next";
 import { t } from "../i18n";
 import type { SecretRow } from "./types";

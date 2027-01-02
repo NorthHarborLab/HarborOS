@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, type DesktopHostBackupItem } from "@harbor/desktop-sdk";
+import { FormModal, type DesktopHostBackupItem } from "@mistyberry/desktop-sdk";
 import { t } from "../backupMessages";
 import {
   destinationLabel,

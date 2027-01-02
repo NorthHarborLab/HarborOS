@@ -1,5 +1,5 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import type { DesktopFocusPortIntent, DesktopRevealPathIntent } from "@harbor/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import type { DesktopFocusPortIntent, DesktopRevealPathIntent } from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 import type {
   HeatTier,

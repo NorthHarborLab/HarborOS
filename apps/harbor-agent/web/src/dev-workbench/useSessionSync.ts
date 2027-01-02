@@ -4,7 +4,7 @@ import type {
   DesktopDevSessionEvent,
   DesktopDevSessionStreamEvent,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { isForbiddenError, isSessionActive } from "./helpers/validationAndState";
 
 type SessionApi = Pick<

@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 用隔离的暂存目录和内存响应验证中文搜图模型的分段下载与发布边界

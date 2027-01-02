@@ -1,4 +1,4 @@
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 按账号隔离后台文件传输和取消信号

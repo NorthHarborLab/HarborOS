@@ -1,4 +1,4 @@
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
 
 type Client = ReturnType<typeof createDesktopClient>;
 type Query = Record<string, string | number | undefined>;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import type { ToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import type { ToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { onMounted, ref, watch } from "vue";
 
 const props = defineProps<{ notice?: ToastFeedback }>();

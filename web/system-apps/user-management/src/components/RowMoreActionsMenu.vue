@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from "vue";
 import { ChevronDown } from "lucide-vue-next";
-import MotionTransition from "@harbor/desktop-sdk/ui/MotionTransition.vue";
+import MotionTransition from "@mistyberry/desktop-sdk/ui/MotionTransition.vue";
 import type { MoreAction } from "../definitions/rowActions";
 
 const props = defineProps<{

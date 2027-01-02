@@ -1,4 +1,4 @@
-import type { DesktopDevPendingApproval } from "@harbor/desktop-sdk";
+import type { DesktopDevPendingApproval } from "@mistyberry/desktop-sdk";
 import type { CoalescedSessionBlock } from "../definitions/types";
 
 interface ActivityRow {

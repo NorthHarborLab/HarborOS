@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {
   getSharedChartTheme,

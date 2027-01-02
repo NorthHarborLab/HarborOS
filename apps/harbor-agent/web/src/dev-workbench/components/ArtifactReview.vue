@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import ReviewCenter from "./ReviewCenter.vue";
 import ReviewCreate from "./ReviewCreate.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, onBeforeUnmount, watch } from "vue";
 import type { SessionArtifact } from "../helpers/sessionArtifacts";
 import {

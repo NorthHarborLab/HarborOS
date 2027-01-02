@@ -1,4 +1,4 @@
-import type { DesktopDevGoal, DesktopDevSession, DesktopDevTeam } from "@harbor/desktop-sdk";
+import type { DesktopDevGoal, DesktopDevSession, DesktopDevTeam } from "@mistyberry/desktop-sdk";
 import { waitForTurn } from "./turnSignal";
 import { createRequestId } from "./turnSubmission";
 import { readTeam, teamSnapshot, teamStop, type TeamApi, type TeamMember } from "./worktreeTeam";

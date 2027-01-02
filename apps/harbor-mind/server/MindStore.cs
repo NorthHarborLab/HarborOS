@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
-/// 通过 Harbor.Sqlite 写门控管理主脑私有 mind.db 的按账号与授权代次隔离持久化访问
+/// 通过 MistyBerry.Sqlite 写门控管理主脑私有 mind.db 的按账号与授权代次隔离持久化访问
 /// </summary>
 internal sealed partial class MindStore
 {
@@ -32,7 +32,7 @@ internal sealed partial class MindStore
  /// <summary>
  /// 创建绑定到私有 mind.db 的主脑存储层实例
  /// </summary>
- /// <param name="db">Harbor.Sqlite 数据库访问门控</param>
+ /// <param name="db">MistyBerry.Sqlite 数据库访问门控</param>
  /// <param name="clock">可选时钟提供函数</param>
     public MindStore(SqliteDatabase db, Func<DateTimeOffset>? clock = null)
     {

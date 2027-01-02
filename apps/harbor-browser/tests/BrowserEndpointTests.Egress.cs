@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using Harbor.Browser.NetBridge;
-using Harbor.Browser.Server;
+using MistyBerry.Browser.NetBridge;
+using MistyBerry.Browser.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 用真实的 TCP 与 Unix 代理通道测试连接前的逐跳地址决策, 全程不依赖外网

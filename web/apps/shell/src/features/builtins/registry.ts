@@ -64,7 +64,7 @@ export const builtinApps: AppManifest[] = definitions.map((item) => ({
   name: item.name,
   icon: item.icon,
   description: item.description,
-  packageName: `@harbor/desktop/${item.id.slice(8)}`,
+  packageName: `@mistyberry/desktop/${item.id.slice(8)}`,
   version: "1.0.0",
   entryUrl: "about:blank",
   protocolVersion: 1,

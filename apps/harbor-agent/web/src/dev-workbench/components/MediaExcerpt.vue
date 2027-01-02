@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { tAgent } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";
 import {

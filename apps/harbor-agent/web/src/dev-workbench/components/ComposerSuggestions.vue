@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { insertMention, mentions } from "../helpers/mentions";
-import type { DesktopDevWorkbench, DesktopDevExtensionCatalog } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench, DesktopDevExtensionCatalog } from "@mistyberry/desktop-sdk";
 import { Blocks, Zap, FileText } from "lucide-vue-next";
 import { isCompositionKey } from "../helpers/keyboard";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
-import type { DesktopDevEngineCatalog, DesktopDevSourceTarget } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevSourceTarget } from "@mistyberry/desktop-sdk";
 import {
   commandOptions,
   composerToken,

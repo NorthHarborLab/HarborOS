@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 生成编译和离线试算共用的稳定决策顺序

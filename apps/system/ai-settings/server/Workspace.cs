@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AiRuntime;
-using Harbor.AppSdk;
+using MistyBerry.AiRuntime;
+using MistyBerry.AppSdk;
 
-namespace Harbor.AiSettings;
+namespace MistyBerry.AiSettings;
 
 /// <summary>
 /// 串行管理账号私有清单和一次性同步确认, 不接收用户指定的主目录

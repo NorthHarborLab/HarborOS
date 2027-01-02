@@ -2,7 +2,7 @@ import {
   useVbenVxeGrid,
   type VxeGridQueryResult,
   type VxeTableGridOptions,
-} from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk/ui/grid";
 import { onMounted, watch, type WatchSource } from "vue";
 import { useWorkspace } from "./api";
 import { message } from "./rules";

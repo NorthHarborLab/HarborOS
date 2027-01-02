@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 从用户显式选择的备份中恢复已重新授权并验证的整理信息

@@ -1,5 +1,5 @@
-import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAuditRecord } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import type { AuditExportRow, AuditRow } from "./types";
 
 export function auditColumns(fields: ReadonlySet<keyof DesktopAuditRecord>) {

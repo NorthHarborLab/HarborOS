@@ -7,7 +7,7 @@ import {
   useAppFeedback,
   type AppFeedbackController,
   type DesktopAuditSettings,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { RefreshCw, Settings2, Trash2 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage, errorStatus } from "../api";

@@ -1,6 +1,6 @@
 using System.Net.WebSockets;
 
-namespace Harbor.Code.Server;
+namespace MistyBerry.Code.Server;
 
 /// <summary>
 /// 探测并启动工作区的语言服务器

@@ -12,7 +12,7 @@
 
 ## 备选方案与决定
 
-1. **双向状态绑定泳道与自动排布引擎 (`Harbor.Board.Server`)**
+1. **双向状态绑定泳道与自动排布引擎 (`MistyBerry.Board.Server`)**
    - 账号首次列出或匹配白板工作空间且无数据时, 原子初始化默认收件箱工作空间 (`isDefault: true`) 及水平排布的四条状态绑定泳道 (`todo`, `in_progress`, `blocked`, `done`), 同时支持 `boundStatus == null` 的自由分组框。
    - **双向同步规则**: 任务卡片创建或拖入绑定了 `boundStatus` 的同空间泳道时自动将 `task.status` 同步为该泳道状态; 当任务 `status` 变更且调用方未显式指定冲突分组时, 自动将卡片迁入同空间对应状态泳道并计算不重叠的纵向堆叠坐标 (按需自动扩展泳道高度); 进入 `done` 自动记录 `completedAtMs`, 离开 `done` 自动清空。
    - **图片魔数硬校验与时间提醒**: 任务图片上传限制单文件 `<= 8 MiB`、单任务最多 12 张, 强制核验 PNG、JPEG、GIF、WebP 真实文件头魔数并拒绝 SVG/HTML 伪装 (`400 invalid_image_format`), 下载响应强制附带 `X-Content-Type-Options: nosniff` 与账号归属核验; 常驻后台周期扫描到期未完成任务的 `remindAtMs` 并经 `IHarborKernelSdkClient` 尽力投递桌面提醒。
@@ -28,4 +28,4 @@
 
 ## 影响与验证
 
-`McpToolCatalog` 静态工具总数由 37 项更新为 44 项; 新增 `kernel/Harbor.Kernel/Packages/SdkMcpBoard.cs`、`tests/Harbor.Kernel.Tests/McpBoardTests.cs` 与第 10 款官方独立全栈 `.hpkg` 应用 `apps/harbor-board`, 同步更新工程文档与中英文首页。通过三项 Roslyn/AOT 静态门禁、`Harbor.Kernel` Linux x64 Native AOT 发布、内核白板 MCP 端到端单测 (覆盖多行字段、7 项工具路由、防直连绕过、后台委托读写分立、乐观锁冲突映射、256 KiB 溢出保护与白名单裁剪) 以及 `apps/harbor-board` 独立前后端测试与 `forge-sandbox-verify.sh` 无网洁净室验证。
+`McpToolCatalog` 静态工具总数由 37 项更新为 44 项; 新增 `kernel/MistyBerry.Kernel/Packages/SdkMcpBoard.cs`、`tests/MistyBerry.Kernel.Tests/McpBoardTests.cs` 与第 10 款官方独立全栈 `.hpkg` 应用 `apps/harbor-board`, 同步更新工程文档与中英文首页。通过三项 Roslyn/AOT 静态门禁、`MistyBerry.Kernel` Linux x64 Native AOT 发布、内核白板 MCP 端到端单测 (覆盖多行字段、7 项工具路由、防直连绕过、后台委托读写分立、乐观锁冲突映射、256 KiB 溢出保护与白名单裁剪) 以及 `apps/harbor-board` 独立前后端测试与 `forge-sandbox-verify.sh` 无网洁净室验证。

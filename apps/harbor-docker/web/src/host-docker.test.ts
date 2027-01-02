@@ -4,7 +4,7 @@ import {
   type DesktopHostDockerContainerItem,
   type DesktopHostDockerStreamJob,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { DOCKER_SECTIONS } from "./host-docker/definitions/constants";
 import { locale } from "./host-docker/i18n";
 import { containerUsage } from "./host-docker/overview";

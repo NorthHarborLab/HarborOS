@@ -1,4 +1,4 @@
-import { applyTheme } from "@harbor/desktop-sdk/ui/theme";
+import { applyTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import type { DesktopClient, LabAction } from "../definitions/types";
 export function contextActions(client: DesktopClient): LabAction[] {
   return [

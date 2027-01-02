@@ -1,10 +1,10 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 在应用后端内直接对接本地控制套接字并通过通用 SDK 执行特权控制工具

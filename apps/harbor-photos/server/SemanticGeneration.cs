@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 维护按账号独立的可读代和后台写入代, 只切换索引槽位

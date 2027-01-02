@@ -3,7 +3,7 @@ import type {
   DesktopHostPackageJob,
   DesktopHostUpgradablePackageItem,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   installedPackageColumns,

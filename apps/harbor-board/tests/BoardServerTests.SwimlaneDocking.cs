@@ -1,16 +1,16 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
-using Harbor.Board.Server;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Board.Server;
+using MistyBerry.Sqlite;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Harbor.Board.Tests;
+namespace MistyBerry.Board.Tests;
 
 /// <summary>
 /// 验证 v0.2.0 增量数据库迁移孤儿卡片吸附, 泳道内垂直重排保版本号, 跨泳道插槽流转与末条泳道保护
@@ -30,7 +30,7 @@ public sealed partial class BoardServerTests
             var dbPath = Path.Combine(upgradeDir, "board.db");
             var allMigrations = SqliteEmbeddedMigrations.LoadFromAssembly(
                 typeof(BoardStore).Assembly,
-                "Harbor.Board.Server.Migrations.");
+                "MistyBerry.Board.Server.Migrations.");
             var v1Only = allMigrations.Where(static m => m.Version == 1).ToArray();
             Assert.Single(v1Only);
 

@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 从单一声明构建目标清单, 不接受任意配置路径和隐式的全平台选择

@@ -8,7 +8,7 @@ import {
   type AppNavItem,
   type DesktopOpenParams,
   type MonitorFrame,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ServerCog } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { operationMessage } from "../operationMessages";

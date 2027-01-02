@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DesktopDevContainer } from "@harbor/desktop-sdk";
+import type { DesktopDevContainer } from "@mistyberry/desktop-sdk";
 import { matchesContainer, startTerminal } from "./helpers/workspaceTerminal";
 
 function setup() {

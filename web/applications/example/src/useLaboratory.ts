@@ -1,6 +1,6 @@
-import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
-import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { createDesktopClient, type DesktopContext } from "@mistyberry/desktop-sdk";
+import { formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import type { DesktopClient, LabAction, LabResult } from "./definitions/types";
 import { describe } from "./definitions/values";

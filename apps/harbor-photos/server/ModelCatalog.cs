@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 只读模型清单, 仅信任构建时固定的权重与配套清单, 不接受客户端指定的来源或本机路径

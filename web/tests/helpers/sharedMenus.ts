@@ -133,7 +133,7 @@ export async function prepareMenus(
           name: "桌面实验室",
           description: "测试包",
           icon: "FlaskConical",
-          packageName: "@harbor/example",
+          packageName: "@mistyberry/example",
           version: "1.0.0",
           permissions: [],
           optionalPermissions: [],

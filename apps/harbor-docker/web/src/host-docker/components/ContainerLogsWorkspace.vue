@@ -4,7 +4,7 @@ import { client, feedback } from "../desktop";
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerContainerLogs,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Check, Copy, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, nextTick } from "vue";
 import { LOG_TAIL_OPTIONS } from "../definitions/constants";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiModel } from "@harbor/desktop-sdk";
+import type { DesktopAiModel } from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { normalizeTokenPrice, validateEmbeddingPricing } from "../definitions/settingsRules";
 

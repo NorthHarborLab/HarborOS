@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 使用本地 V2Ray 消息验证版本选择和离线试算, 不依赖真实订阅或网络

@@ -1,4 +1,4 @@
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 管理持久会话和带乐观版本控制的待发队列

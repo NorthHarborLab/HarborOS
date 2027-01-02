@@ -3,7 +3,7 @@ import type {
   DesktopDevEngineKind,
   DesktopDevQuoteReference,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type QuoteApi = Pick<DesktopDevWorkbench, "sessionDetail" | "previewQuote">;
 export type DraftQuote = {
   target?: ComposerParameters;

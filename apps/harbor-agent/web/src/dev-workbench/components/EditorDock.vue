@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { createDesktopClient, DesktopDevSession } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { createDesktopClient, DesktopDevSession } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type CodeStudioApp from "@harbor/dev-editor";
 import type { EditorSelection } from "@harbor/dev-editor/helpers/selection";
 import type { InlineEdit } from "@harbor/dev-editor/helpers/inlineEdit";

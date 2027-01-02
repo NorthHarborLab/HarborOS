@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EmptyState, EnumTag } from "@harbor/desktop-sdk";
+import { EmptyState, EnumTag } from "@mistyberry/desktop-sdk";
 import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { NotificationMessage } from "../definitions/types";
 import { formatDate, plainText } from "../definitions/presentation";

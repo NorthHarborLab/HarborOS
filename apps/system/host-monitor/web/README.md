@@ -1,6 +1,6 @@
 # MistyBerry Resources（`host-monitor`）
 
-宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.3.8`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/host-monitor@1.3.8` 固定版本制品构建，不引用桌面宿主私有源码。
+宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@mistyberry/host-monitor` / `1.3.8`），隶属 `MistyBerry.Host` 服务管理模块，基于 `@mistyberry/host-monitor@1.3.8` 固定版本制品构建，不引用桌面宿主私有源码。
 
 ## 桌面资源监控
 
@@ -64,7 +64,7 @@
 
 ## 本地开发与验证命令
 
-在 `src/services/Harbor.Host/management/host-monitor` 目录执行：
+在 `src/services/MistyBerry.Host/management/host-monitor` 目录执行：
 
 ```bash
 corepack pnpm install --frozen-lockfile

@@ -1,4 +1,4 @@
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 表示宿主机网卡管理与 WireGuard 服务返回的双语结构化业务异常

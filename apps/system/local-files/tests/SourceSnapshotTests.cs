@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Files.Server.Tests;
+namespace MistyBerry.Files.Server.Tests;
 
 /// <summary>
 /// 使用隔离目录验证大清单续页及文件节点生命周期

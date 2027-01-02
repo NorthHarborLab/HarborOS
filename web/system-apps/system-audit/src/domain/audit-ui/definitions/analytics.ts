@@ -5,7 +5,7 @@ import {
   type DesktopAuditKind,
   type DesktopAuditStats,
   type DesktopAuditTrendPoint,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { auditFieldLabels, categoryLabels, outcomeLabels } from "./constants";
 import type { AuditFilterDraft } from "./types";
 

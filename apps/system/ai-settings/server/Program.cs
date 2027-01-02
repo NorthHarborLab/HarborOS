@@ -2,9 +2,9 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.AiSettings;
+namespace MistyBerry.AiSettings;
 
 /// <summary>
 /// 仅在受内核监管的应用套接字上提供本机 AI 配置管理

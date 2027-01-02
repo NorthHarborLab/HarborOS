@@ -8,7 +8,7 @@ const gatewaySdkShim: Plugin = {
   name: "host-gateway-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
-    if (source !== "@harbor/desktop-sdk" || !importer) return null;
+    if (source !== "@mistyberry/desktop-sdk" || !importer) return null;
     const file = importer.split("?")[0] ?? importer;
     if (/[\\/](gatewayBackendClient|desktopSdkShim)\.ts$/.test(file)) return null;
     return shim;
@@ -38,7 +38,7 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes("/vxe-table/")) return "tables";
           if (id.includes("/vxe-pc-ui/")) return "controls";
-          if (id.includes("/@harbor/desktop-sdk/")) return "desktop";
+          if (id.includes("/@mistyberry/desktop-sdk/")) return "desktop";
           if (id.includes("/node_modules/")) return "vendor";
         },
       },

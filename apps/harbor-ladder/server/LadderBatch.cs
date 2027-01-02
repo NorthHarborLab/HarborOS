@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 接收按稳定标识选择的单批任务, 不允许客户端传入实际探测或订阅地址

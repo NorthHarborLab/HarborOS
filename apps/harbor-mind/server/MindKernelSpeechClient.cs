@@ -3,9 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 定义主脑访问内核 SDK 语音合成与音频转写受控端点的抽象契约, 支持离线单测替身注入

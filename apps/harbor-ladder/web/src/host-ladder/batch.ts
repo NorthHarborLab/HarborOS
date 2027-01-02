@@ -1,4 +1,4 @@
-import { createTranslator, type LadderState } from "@harbor/desktop-sdk";
+import { createTranslator, type LadderState } from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from "vue";
 import { callJson } from "./api";
 import type { Client } from "./definitions/types";

@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 使用本地合成的媒体文件验证受限解码器, 不读取真实照片或访问网络

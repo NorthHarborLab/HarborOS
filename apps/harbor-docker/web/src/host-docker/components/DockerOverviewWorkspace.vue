@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import { EmptyState, type DesktopHostDockerOverview } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopHostDockerOverview } from "@mistyberry/desktop-sdk";
 import { Box, ChevronRight, Cloud, Layers, Network } from "lucide-vue-next";
 import { computed } from "vue";
 import type { DockerWorkspaceTab } from "../definitions/types";

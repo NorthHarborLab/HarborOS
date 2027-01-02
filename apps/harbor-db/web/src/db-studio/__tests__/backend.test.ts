@@ -1,4 +1,4 @@
-import { useAppFeedback, useAppLoading } from "@harbor/desktop-sdk";
+import { useAppFeedback, useAppLoading } from "@mistyberry/desktop-sdk";
 import { it, expect, vi } from "vitest";
 import { createDbStudioApi, type HarborDesktopClient } from "../api";
 import { AUTO_COLLAPSE_WIDTH, COLLAPSED_SIDEBAR_WIDTH } from "../definitions/constants";

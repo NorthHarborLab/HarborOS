@@ -1,16 +1,16 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Harbor.Crypto;
-using Harbor.HostBridge;
-using Harbor.Kernel.SystemTools;
-using Harbor.Kernel.Contracts;
-using Harbor.Kernel.Packages;
-using Harbor.Packager;
-using Harbor.Sqlite;
+using MistyBerry.Crypto;
+using MistyBerry.HostBridge;
+using MistyBerry.Kernel.SystemTools;
+using MistyBerry.Kernel.Contracts;
+using MistyBerry.Kernel.Packages;
+using MistyBerry.Packager;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 在临时内核和签名安装的原生应用之间核对主脑只读事件与桌面回执
@@ -543,7 +543,7 @@ public sealed partial class M3PackageRuntimeTests
     {
         // 固定宿主压力采样, 避免编译等外部负载混入本轮存储告警断言
         await StartKernelAsync(new FakeAptHostBridge(), tidalGate:
-            new Harbor.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
+            new MistyBerry.HostBridge.TidalExecutionGate(telemetryOverride: () => (10, 40)));
         await SendJsonAsync("auth/sudo", """{"password":"password123"}""");
         var stage = Environment.GetEnvironmentVariable("HARBOR_MIND_TEST_STAGE")!;
         var (pub, key) = PackageSigner.GenerateKeyPair();

@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using Harbor.Vector;
+using MistyBerry.Vector;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 独立存放中文图文向量, 只在现行目录许可和普通图库可见范围内使用

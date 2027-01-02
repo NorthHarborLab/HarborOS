@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 仅向当前相册窗口开放模型下载, 导入, 控制和本地检索

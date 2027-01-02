@@ -7,8 +7,8 @@ import type {
   DesktopHostDockerStackSummary,
   DesktopHostDockerContainerSortField,
   DesktopHostDockerSortOrder,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown, ChevronRight, Info, Layers, Search, Shield } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { containerTree, type ContainerRow } from "../stackProjects";

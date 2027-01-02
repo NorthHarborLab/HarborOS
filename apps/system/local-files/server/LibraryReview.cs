@@ -1,4 +1,4 @@
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 文件管理窗口受理其他应用选中的文件版本, 仅普通账号在文件管理中确认后执行

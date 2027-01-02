@@ -1,4 +1,4 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 
 export function plainText(body: string | null): string {
   if (body === null) return "此内容未授权展示";

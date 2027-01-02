@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 在调用者身份下用固定入口验证经过用户批准的只读文件副本

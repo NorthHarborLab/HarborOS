@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 可持久化的连接档案

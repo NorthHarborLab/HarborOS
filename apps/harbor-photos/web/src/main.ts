@@ -1,4 +1,4 @@
-import "@harbor/desktop-sdk/ui/theme.css";
+import "@mistyberry/desktop-sdk/ui/theme.css";
 import "./style.css";
 import { createApp, h } from "vue";
 import { createPinia } from "pinia";

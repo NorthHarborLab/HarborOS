@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 以合成内容验证隐私规则, 账号隔离与密文提交

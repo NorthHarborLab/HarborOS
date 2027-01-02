@@ -2,7 +2,7 @@ import {
   formatUtcToDesktopDateTime,
   parseAppIntent,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   DEFAULT_SFTP_DOCK_HEIGHT,
   DEFAULT_SPLIT_RATIO,

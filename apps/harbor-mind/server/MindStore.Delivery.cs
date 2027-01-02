@@ -1,7 +1,7 @@
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 用私库记录已核权的后台投递和决定, 重启复用内核幂等键

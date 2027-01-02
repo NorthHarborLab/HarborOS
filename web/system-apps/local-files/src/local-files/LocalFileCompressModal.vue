@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopLocalArchiveFormat, DesktopLocalFileEntry } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopLocalArchiveFormat, DesktopLocalFileEntry } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { ref, watch } from "vue";
 import {
   ARCHIVE_FORMAT_OPTIONS,

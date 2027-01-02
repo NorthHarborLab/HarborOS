@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 验证逐脸编辑, 恢复和隐私隔离, 仅使用合成观测
@@ -169,7 +169,7 @@ public sealed class FaceTests
         try
         {
             using var db = new SqliteDatabase(Path.Combine(root.FullName, "old.db"));
-            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
             await db.ApplyMigrationsAsync(migrations.Take(4).ToArray());
             await db.ExecuteWriteAsync("""
                 INSERT INTO sources(id,account,expires) VALUES('a',1,9999999999999);
@@ -437,7 +437,7 @@ public sealed class FaceTests
         try
         {
             using var db = new SqliteDatabase(Path.Combine(root.FullName, "old.db"));
-            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+            var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
             await db.ApplyMigrationsAsync(migrations.Take(18).ToArray());
             await db.ExecuteWriteAsync("""
                 INSERT INTO sources(id,account,expires,derive) VALUES('a',1,9999999999999,1);

@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 动态照片只能配对同一授权目录下同名且唯一的视频

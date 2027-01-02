@@ -5,11 +5,11 @@ cd "$(dirname "$0")/../.."
 stage="$(realpath "$HARBOR_OFFLINE_STAGE")"
 evidence="$(mktemp -d)"
 echo "离线演练记录 $evidence"
-dotnet build tests/Harbor.Kernel.Tests -c Release --no-restore
+dotnet build tests/MistyBerry.Kernel.Tests -c Release --no-restore
 dotnet build apps/system/host-backup/tests -c Release --no-restore
 runtime="$(dirname "$(readlink -f "$(command -v dotnet)")")"
-kernel=kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish
-packager=sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
+kernel=kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
 test -x "$kernel/harbor-kernel" && test -s "$kernel/wwwroot/index.html" && test -x "$packager" || exit 1
 for manifest in apps/system/*/manifest.json; do
   id="$(basename "$(dirname "$manifest")")"
@@ -33,7 +33,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
   --ro-bind "$kernel/harbor-kernel" /kernel/harbor-kernel --ro-bind "$kernel/libe_sqlite3.so" /kernel/libe_sqlite3.so \
   --ro-bind "$kernel/wwwroot" /kernel/wwwroot --ro-bind "$packager" /packager "${probe[@]}" \
   --ro-bind scripts/verify/offline-native-boot.sh /native-boot.sh \
-  --ro-bind tests/Harbor.Kernel.Tests/bin/Release/net11.0 /kernel-tests \
+  --ro-bind tests/MistyBerry.Kernel.Tests/bin/Release/net11.0 /kernel-tests \
   --ro-bind apps/system/host-backup/tests/bin/Release/net11.0 /backup-tests \
   --bind "$evidence" /records --setenv HOME /home/test --setenv DOTNET_ROOT /dotnet \
   --setenv PATH /dotnet:/usr/bin:/usr/sbin --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1 \
@@ -47,7 +47,7 @@ bwrap --unshare-all --die-with-parent --clearenv --new-session \
     strace -f -qq -o /records/native.trace -e trace=connect,execve bash /native-boot.sh
     for target in kernel backup; do
       strace -f -qq -o "/records/$target.trace" -e trace=connect,execve \
-        dotnet vstest /"$target"-tests/Harbor.*.Tests.dll \
+        dotnet vstest /"$target"-tests/MistyBerry.*.Tests.dll \
           --TestCaseFilter:"FullyQualifiedName~OfflineInstall|FullyQualifiedName~HostBackupDataFixTests" \
           --Logger:"console;verbosity=detailed" >"/records/$target.log" 2>&1 || { tail -35 "/records/$target.log"; exit 1; }
       cat "/records/$target.log"

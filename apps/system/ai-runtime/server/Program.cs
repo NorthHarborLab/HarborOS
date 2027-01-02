@@ -1,7 +1,7 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography;
-using Harbor.AppSdk;
-using Harbor.AiRuntime;
+using MistyBerry.AppSdk;
+using MistyBerry.AiRuntime;
 
 if (args.Length != 0)
 {

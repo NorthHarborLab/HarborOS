@@ -5,7 +5,7 @@ import {
   EmptyState,
   useAppLoading,
   useHarborDesktop,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { defineAsyncComponent, watch } from "vue";
 import ResourceWidget from "./host-monitor/components/ResourceWidget.vue";
 import { t } from "./host-monitor/i18n";

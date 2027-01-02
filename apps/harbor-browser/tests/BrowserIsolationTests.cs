@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using Harbor.Browser.NetBridge;
-using Harbor.Browser.Server;
+using MistyBerry.Browser.NetBridge;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 覆盖沙箱进程与宿主之间的网络, 持久化和不可信语义数据边界

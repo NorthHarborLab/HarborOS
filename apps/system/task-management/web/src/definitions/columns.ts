@@ -1,5 +1,5 @@
-import type { ConfiguredTaskExecutorRecord, ScheduledTaskExecution } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { ConfiguredTaskExecutorRecord, ScheduledTaskExecution } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { t } from "../i18n";
 import type { TaskRow } from "./types";
 

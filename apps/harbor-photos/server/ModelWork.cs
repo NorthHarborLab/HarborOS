@@ -1,4 +1,4 @@
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 限定到单个版本原件的特征任务

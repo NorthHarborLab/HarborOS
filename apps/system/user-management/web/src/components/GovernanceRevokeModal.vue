@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { governance, type GovernanceKind } from "../definitions/governance";
 import { t } from "../i18n";
 

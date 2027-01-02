@@ -1,4 +1,4 @@
-import type { DesktopAppBackend } from "@harbor/desktop-sdk";
+import type { DesktopAppBackend } from "@mistyberry/desktop-sdk";
 
 export interface Library {
   key: string;

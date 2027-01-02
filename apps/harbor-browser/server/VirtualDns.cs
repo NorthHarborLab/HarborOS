@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 仅在系统返回代理合成地址时获取实际候选地址, 交由同一出站策略逐项检查

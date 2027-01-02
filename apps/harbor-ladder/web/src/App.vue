@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EmptyState, createTranslator, useHarborDesktop } from "@harbor/desktop-sdk";
+import { EmptyState, createTranslator, useHarborDesktop } from "@mistyberry/desktop-sdk";
 import HostLadderApp from "./host-ladder/HostLadderApp.vue";
 
 const t = createTranslator({

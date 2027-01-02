@@ -8,7 +8,7 @@ import {
   type DesktopHostFirewallApplyResult,
   type DesktopHostFirewallState,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   computeSudoRemainingSeconds,

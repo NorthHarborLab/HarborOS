@@ -1,8 +1,8 @@
 import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { constants, globSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { basename, resolve } from "node:path";
-import { discoverApplications, desktopRoot } from "./application-catalog.mjs";
+import { basename, dirname, resolve } from "node:path";
+import { discoverApplications, desktopRoot, repositoryRoot } from "./application-catalog.mjs";
 import { resolvePnpmCommand } from "./pnpm-command.mjs";
 
 const arguments_ = process.argv.slice(2);
@@ -29,10 +29,22 @@ async function writePackage(path, contents) {
 const sdkPackage = JSON.parse(
   await readFile(resolve(desktopRoot, "packages/module-sdk/package.json"), "utf8"),
 );
-const archiveName = `harbor-desktop-sdk-${sdkPackage.version}.tgz`;
+const archiveName = `mistyberry-desktop-sdk-${sdkPackage.version}.tgz`;
 const archive = resolve(desktopRoot, ".artifacts/sdk", archiveName);
 
-for (const application of discoverApplications()) {
+// Include both the legacy preview modules and the real signed-package source apps.
+const signedPackageRoots = [
+  ...globSync("apps/*/web/package.json", { cwd: repositoryRoot }),
+  ...globSync("apps/system/*/web/package.json", { cwd: repositoryRoot }),
+];
+const applications = [
+  ...discoverApplications(),
+  ...signedPackageRoots.map((path) => ({
+    directory: resolve(repositoryRoot, dirname(path)),
+    path: dirname(path).replaceAll("\\", "/"),
+  })),
+];
+for (const application of applications) {
   const vendor = resolve(application.directory, "vendor");
   const packagePath = resolve(application.directory, "package.json");
   const packageReference = `file:vendor/${archiveName}`;
@@ -52,11 +64,11 @@ for (const application of discoverApplications()) {
     if (!sourceBytes.equals(existingBytes))
       throw new Error(`${application.path}: ${archiveName} already exists with different content`);
   } else await copyFile(archive, archivePath, constants.COPYFILE_EXCL);
-  if (pkg.dependencies?.["@harbor/desktop-sdk"] === packageReference && lock.includes(archiveName))
+  if (pkg.dependencies?.["@mistyberry/desktop-sdk"] === packageReference && lock.includes(archiveName))
     continue;
-  if (!pkg.dependencies?.["@harbor/desktop-sdk"])
-    throw new Error(`${application.path}: missing @harbor/desktop-sdk dependency`);
-  pkg.dependencies["@harbor/desktop-sdk"] = packageReference;
+  if (!pkg.dependencies?.["@mistyberry/desktop-sdk"])
+    throw new Error(`${application.path}: missing @mistyberry/desktop-sdk dependency`);
+  pkg.dependencies["@mistyberry/desktop-sdk"] = packageReference;
   await writePackage(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
   const pnpmCommand = resolvePnpmCommand();
   execFileSync(
@@ -73,4 +85,4 @@ for (const application of discoverApplications()) {
   );
 }
 
-console.log(`Updated ${discoverApplications().length} modules to ${basename(archive)}`);
+console.log(`Updated ${applications.length} modules to ${basename(archive)}`);

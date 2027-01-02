@@ -23,8 +23,8 @@ test("temporary password keeps focus and offers manual copy without clipboard ac
           if (id !== root + "password-fixture.js") return;
           return `
           import { createApp, h, ref } from "vue";
-          import { setDesktopLocale } from "@harbor/desktop-sdk";
-          import "@harbor/desktop-sdk/ui/theme.css";
+          import { setDesktopLocale } from "@mistyberry/desktop-sdk";
+          import "@mistyberry/desktop-sdk/ui/theme.css";
           import "./src/style.css";
           import Password from "./src/components/TemporaryPasswordModal.vue";
           const open = ref(false);

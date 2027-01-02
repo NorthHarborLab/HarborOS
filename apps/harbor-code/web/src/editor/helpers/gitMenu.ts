@@ -1,10 +1,10 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { inject, provide, shallowRef, type InjectionKey, type ShallowRef } from "vue";
 import type {
   DesktopDevGitBranchItem,
   DesktopDevGitCommitItem,
   DesktopDevGitStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { LucideIcon } from "lucide-vue-next";
 
 export interface GitAction {

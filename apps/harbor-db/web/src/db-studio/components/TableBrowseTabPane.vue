@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Download, FileCode2, Filter, RefreshCw, RotateCcw } from "lucide-vue-next";
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import type { DbStudioApi } from "../api";

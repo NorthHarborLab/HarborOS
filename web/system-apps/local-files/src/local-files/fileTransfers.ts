@@ -4,7 +4,7 @@ import {
   type DesktopStorageAdmin,
   type DesktopTasks,
   type DesktopTrackedTask,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { shallowReactive } from "vue";
 import {
   computeArchiveJobProgressPercent,

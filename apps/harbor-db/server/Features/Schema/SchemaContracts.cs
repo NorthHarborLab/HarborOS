@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 支持将 JSON 数字, 数字字符串或空字符串零反射反序列化为可空 32 位整数的转换器

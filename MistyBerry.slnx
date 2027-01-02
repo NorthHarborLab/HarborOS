@@ -1,20 +1,20 @@
 <Solution>
   <Folder Name="/kernel/">
-    <Project Path="kernel/Harbor.Crypto/Harbor.Crypto.csproj" />
-    <Project Path="kernel/Harbor.HostAgent/Harbor.HostAgent.csproj" />
-    <Project Path="kernel/Harbor.HostBridge/Harbor.HostBridge.csproj" />
-    <Project Path="kernel/Harbor.Kernel/Harbor.Kernel.csproj" />
-    <Project Path="kernel/Harbor.Sqlite/Harbor.Sqlite.csproj" />
+    <Project Path="kernel/MistyBerry.Crypto/MistyBerry.Crypto.csproj" />
+    <Project Path="kernel/MistyBerry.HostAgent/MistyBerry.HostAgent.csproj" />
+    <Project Path="kernel/MistyBerry.HostBridge/MistyBerry.HostBridge.csproj" />
+    <Project Path="kernel/MistyBerry.Kernel/MistyBerry.Kernel.csproj" />
+    <Project Path="kernel/MistyBerry.Sqlite/MistyBerry.Sqlite.csproj" />
   </Folder>
   <Folder Name="/sdk/">
-    <Project Path="sdk/Harbor.AppSdk/Harbor.AppSdk.csproj" />
-    <Project Path="sdk/Harbor.Ark/Harbor.Ark.csproj" />
-    <Project Path="sdk/Harbor.McpBridge/Harbor.McpBridge.csproj" />
-    <Project Path="sdk/Harbor.Packager/Harbor.Packager.csproj" />
-    <Project Path="sdk/Harbor.Inference/Harbor.Inference.csproj" />
-    <Project Path="sdk/Harbor.Vector/Harbor.Vector.csproj" />
+    <Project Path="sdk/MistyBerry.AppSdk/MistyBerry.AppSdk.csproj" />
+    <Project Path="sdk/MistyBerry.Ark/MistyBerry.Ark.csproj" />
+    <Project Path="sdk/MistyBerry.McpBridge/MistyBerry.McpBridge.csproj" />
+    <Project Path="sdk/MistyBerry.Packager/MistyBerry.Packager.csproj" />
+    <Project Path="sdk/MistyBerry.Inference/MistyBerry.Inference.csproj" />
+    <Project Path="sdk/MistyBerry.Vector/MistyBerry.Vector.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Harbor.Kernel.Tests/Harbor.Kernel.Tests.csproj" />
+    <Project Path="tests/MistyBerry.Kernel.Tests/MistyBerry.Kernel.Tests.csproj" />
   </Folder>
 </Solution>

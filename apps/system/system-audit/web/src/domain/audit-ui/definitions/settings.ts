@@ -1,4 +1,4 @@
-import type { DesktopAuditSettings, DesktopAuditSettingsUpdate } from "@harbor/desktop-sdk";
+import type { DesktopAuditSettings, DesktopAuditSettingsUpdate } from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { validateRetentionDays } from "./tabs";
 

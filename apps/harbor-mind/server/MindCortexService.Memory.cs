@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 只处理前台用户原文的记忆意图, 本地模型仅可缩小候选范围

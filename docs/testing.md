@@ -34,12 +34,12 @@ bash scripts/verify/aot-boundary.sh --roots kernel sdk tests apps
 dotnet restore MistyBerry.slnx --locked-mode
 dotnet build MistyBerry.slnx -c Release --no-restore
 dotnet test MistyBerry.slnx -c Release --no-build
-dotnet publish kernel/Harbor.Kernel/Harbor.Kernel.csproj -c Release -r linux-x64 --no-restore
-dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r linux-x64 --no-restore
-dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
+dotnet publish kernel/MistyBerry.Kernel/MistyBerry.Kernel.csproj -c Release -r linux-x64 --no-restore
+dotnet publish kernel/MistyBerry.HostAgent/MistyBerry.HostAgent.csproj -c Release -r linux-x64 --no-restore
+dotnet publish sdk/MistyBerry.Packager/MistyBerry.Packager.csproj -c Release -r linux-x64 --no-restore
 ```
 
-内核测试会在 `TMPDIR` 下创建临时数据库和用户主目录。磁盘延迟较高时可在当前账号的 `XDG_RUNTIME_DIR` 下创建短路径私有目录，确认可用空间并记录复测环境。请避开 `/dev/shm`，其路径位于[本地文件服务禁止访问的目录](../kernel/Harbor.HostBridge/HostLocalFileExecutor.cs)内，会导致文件对话框和文件授权用例返回 403。
+内核测试会在 `TMPDIR` 下创建临时数据库和用户主目录。磁盘延迟较高时可在当前账号的 `XDG_RUNTIME_DIR` 下创建短路径私有目录，确认可用空间并记录复测环境。请避开 `/dev/shm`，其路径位于[本地文件服务禁止访问的目录](../kernel/MistyBerry.HostBridge/HostLocalFileExecutor.cs)内，会导致文件对话框和文件授权用例返回 403。
 
 根解决方案不包含独立应用测试。先准备匹配锁文件的 SDK 制品，在 Bash 中运行以下补查。无匹配工程、测试数为零、构建警告及测试失败均不得计作通过。检查每个测试程序集的摘要与跳过原因。
 
@@ -68,7 +68,7 @@ dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x6
 
 在 `web/` 运行[工程手册](engineering.md)列出的工作区命令。`pnpm test` 仅覆盖 [Vitest 配置](../web/vitest.config.ts)中的路径，浏览器测试使用 `pnpm test:browser` 并按 [Playwright 配置](../web/playwright.config.ts)准备环境。独立应用在各自 `web/` 下执行冻结安装和该包定义的 lint、typecheck、test、build。无测试文件时单列缺口。
 
-AI 限额变更需在仓库根目录运行 `dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~Budget`，在 `apps/system/ai-invocations/web/` 和 `apps/system/ai-settings/web/` 分别运行 `pnpm run build`，然后在 `web/` 运行 `HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" corepack pnpm run test:browser ai-budgets.spec.ts --workers=1`。浏览器加载两个应用的构建产物，使用模拟会话和预算接口，覆盖展开与收起的侧栏入口、提权、保存、回读、版本冲突、确认删除和普通用户隔离。内核用例验证实际路由、数据库和预算执行。
+AI 限额变更需在仓库根目录运行 `dotnet test tests/MistyBerry.Kernel.Tests -c Release --filter FullyQualifiedName~Budget`，在 `apps/system/ai-invocations/web/` 和 `apps/system/ai-settings/web/` 分别运行 `pnpm run build`，然后在 `web/` 运行 `HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" corepack pnpm run test:browser ai-budgets.spec.ts --workers=1`。浏览器加载两个应用的构建产物，使用模拟会话和预算接口，覆盖展开与收起的侧栏入口、提权、保存、回读、版本冲突、确认删除和普通用户隔离。内核用例验证实际路由、数据库和预算执行。
 
 `modules:check` 仍用于历史目录。完成 SDK 导出后，在根目录运行 `node web/scripts/check-packages.mjs`。它将正式系统包与内核白名单逐一核对，检查独立应用集合、源码边界和全部应用的桌面 SDK 归档字节。对照[发布记录](../web/desktop-sdk.lock.json)检查当前导出、各应用指定版本与 SHA-512。遗漏或多余的前端记录、错版及同名异包都会阻止验收。新增应用同步更新清单和[能力基线](../scripts/verify/system-package-policy.json)，变更必须经过独立评审。
 
@@ -138,8 +138,8 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 #### 本机性能与停机回归
 
 - 从仓库根目录执行锁定还原和 Release 构建后，按本节的受限并发配置运行 `dotnet test MistyBerry.slnx -c Release --no-build`。首轮 273 项中动态订阅测试超时，同一时段可见多个线程等待硬件驱动。合并并发温度读数并增加可取消等待后，274 项同批通过。测试包含命名管道模拟慢设备、两条 SSE 路径的停机信号及真实子进程与套接字回收。
-- [CLI 联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)使用本机看到的地区拒绝提示作为模拟 CLI 输出。地区拒绝只执行一次，五分钟内复用结果，不沿用旧余额。手动刷新立即重新采样，瞬时超时仍重试一次。没有验证外部服务恢复。
-- [本地源测试](../tests/Harbor.Kernel.Tests/StoreRepositoryTests.cs)覆盖并发、文件变动、同一标识下更换公钥、归档内容损坏、强制刷新和取消。已启用的内置本地源若存在索引文件，正式监听模式启动时会在后台重新校验归档一次。索引文件只用于判断是否预热，安装始终重新验签。
+- [CLI 联调](../tests/MistyBerry.Kernel.Tests/AiCliStreamTurnTests.cs)使用本机看到的地区拒绝提示作为模拟 CLI 输出。地区拒绝只执行一次，五分钟内复用结果，不沿用旧余额。手动刷新立即重新采样，瞬时超时仍重试一次。没有验证外部服务恢复。
+- [本地源测试](../tests/MistyBerry.Kernel.Tests/StoreRepositoryTests.cs)覆盖并发、文件变动、同一标识下更换公钥、归档内容损坏、强制刷新和取消。已启用的内置本地源若存在索引文件，正式监听模式启动时会在后台重新校验归档一次。索引文件只用于判断是否预热，安装始终重新验签。
 - 在 `web/` 运行 `pnpm test:browser tests/store-index.spec.ts tests/ai-budgets.spec.ts --workers=1 --timeout=45000`，本机 Chrome 159 使用测试会话和模拟接口，21 项通过。Browser 独立验收通过 100 项后端及 29 项前端测试，探索舱使用隔离的 Native AOT 后端，重新加载应用后检查截图和三条分享仍可见。白板独立还原使用重建的历史包，32 项测试通过。
 
 #### 本机服务切换与浏览器入库
@@ -160,15 +160,15 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 ### 2026-12-28 主脑前置能力验收记录
 
 - **C# 门禁与边界**：`csharp-xml-comments.sh`（469 文件 / 6468 声明）、`csharp-style.sh`（469 文件 / 6468 注释 / 8449 方法体）、`aot-boundary.sh`（201 文件及 469 文件扩展检查 0 违规）全部通过。
-- **构建、测试与 Native AOT**：`dotnet build MistyBerry.slnx -c Release --no-restore`（0 警告 0 错误）；`dotnet test MistyBerry.slnx -c Release --no-build`（195/195 通过，含新增 `MindPrerequisitesTests.cs`）；`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.Packager`、`Harbor.McpBridge` 四个 Linux x64 Native AOT 发布均通过。
-- **潮汐抢占基准**：`HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release -p:HARBOR_TIDAL_BENCHMARK=1 --filter FullyQualifiedName~TidalBenchmarks` 七组全部通过（`cpu_high` 1.038、`low_power` 1.028、`thermal_high` 1.081、`memory_high` 0.967、`foreground` 1.001、`sensor_fault` 0.990、`io_high` 0.995，停发 P95 均 ≤ 1.26 ms、退出 P95 均 ≤ 2.36 ms）。
+- **构建、测试与 Native AOT**：`dotnet build MistyBerry.slnx -c Release --no-restore`（0 警告 0 错误）；`dotnet test MistyBerry.slnx -c Release --no-build`（195/195 通过，含新增 `MindPrerequisitesTests.cs`）；`MistyBerry.Kernel`、`MistyBerry.HostAgent`、`MistyBerry.Packager`、`MistyBerry.McpBridge` 四个 Linux x64 Native AOT 发布均通过。
+- **潮汐抢占基准**：`HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/MistyBerry.Kernel.Tests -c Release -p:HARBOR_TIDAL_BENCHMARK=1 --filter FullyQualifiedName~TidalBenchmarks` 七组全部通过（`cpu_high` 1.038、`low_power` 1.028、`thermal_high` 1.081、`memory_high` 0.967、`foreground` 1.001、`sensor_fault` 0.990、`io_high` 0.995，停发 P95 均 ≤ 1.26 ms、退出 P95 均 ≤ 2.36 ms）。
 - **前端与系统包**：Shell `typecheck`、`lint`（0 警告）、`test`（169 个测试文件全通过，含 `GovernanceCenterModal.spec.ts`）、`test:engineering`（39/39）、`test:sdk`（4/4，使用 `COREPACK_HOME=/home/hope/.cache/node/corepack/v1`）、`check:ui-messages`（12 文件 0 待处理中文）、`build:shell` 与 `check-packages.mjs`（22/22）全部通过。
 - **全栈应用与断网沙盒**：`verify-app.sh apps/harbor-photos/manifest.json`（143/143 后端测试）、`verify-app.sh apps/harbor-agent/manifest.json`（367/367 前端测试）、`node apps/harbor-agent/tests/smoke.mjs`（含 `1.4.0` 与 `/dispatch/tasks` 幂等创建/查询/取消）以及 `forge-sandbox-verify.sh --build-source apps/harbor-devkit --sdk-dir .artifacts/sdk`（`networkDenied: true`、`signingKeysIsolated: true`、`offlineBuild.passed: true`）均通过。
 - **仍保留的正式验收**：真实多磁盘万项混合原件与低功耗机实测、≥500 张获许可家庭标注集评测、生产环境工具与 `harbor-agent 1.4.0` 授权签收、以及物理掉电/写满实机故障矩阵仍待对应环境与数据集就绪后独立验收。
 
 ### 2026-12-28 配套升级复核
 
-- 在[常驻包用例](../tests/Harbor.Kernel.Tests/M3PackageRuntimeTests.cs)中，停用后观察旧实例注销，立即通过进程管理器尝试唤醒。修复前能拉起新实例，修复后唤醒被拒绝，停用响应和软件中心均为 `stopped`。相册直升联调保留同样的停用检查，同时核对目录授权已清除。
+- 在[常驻包用例](../tests/MistyBerry.Kernel.Tests/M3PackageRuntimeTests.cs)中，停用后观察旧实例注销，立即通过进程管理器尝试唤醒。修复前能拉起新实例，修复后唤醒被拒绝，停用响应和软件中心均为 `stopped`。相册直升联调保留同样的停用检查，同时核对目录授权已清除。
 - 运行本地模型分片导入前同时核对临时盘空间和当前用户的磁盘配额。两版包展开和完整模型至少需要约 376 MiB，另给数据、缓存和并发构建留出余量。若分片中途失败，检查临时盘和已写字节后重新运行完整流程，保留模型摘要及双代切换验证。
 - 本轮以 Linux x64、.NET 11.0.100、Node 24.22.2 和 pnpm 10.26.0 在独立目录执行里程碑脚本。为测试指定短路径临时目录，避免 Linux UDS 路径过长。内核 190 项、30 个应用候选、22 个默认包断网两次引导及无窗口探针的升级和恢复均通过。包源工具另跑 16 项，模拟断网安装、升级和显式回退通过。
 - Chromium 专项覆盖软件中心 10 项、应用数据缓存和账号切换、工作区恢复、浮层与窗口等。按现有「设置 → 应用数据」路径复测缓存重建和清空。旧版 [通知用例](../web/tests/notifications.spec.ts)仍模拟 `/api/notification/desktop/*` 与旧权限端点，5 项未通过。按[当前客户端](../web/apps/shell/src/features/notifications/api.ts)在隔离会话补测账户收件箱与已读、普通应用范围及服务端拒绝，3 项通过。旧用例的翻页、撤权和最小化恢复仍需迁移并独立复核。
@@ -206,16 +206,16 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 for app in ai-settings ai-playground ai-invocations; do
   (cd "apps/system/$app/web" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
 done
-dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~CandidateRouting|FullyQualifiedName~AiBudget|FullyQualifiedName~AiSpeechSdkTests'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~CandidateRouting|FullyQualifiedName~AiBudget|FullyQualifiedName~AiSpeechSdkTests'
 export HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785
 export HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev"
 (cd web && pnpm run test:browser ai-budgets.spec.ts --workers=1)
-HARBOR_ROUTING_BROWSER=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
+HARBOR_ROUTING_BROWSER=1 dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
 unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 ```
 
 - [浏览器用例](../web/tests/ai-budgets.spec.ts)分别验证普通用户、键盘入口、长账号和版本冲突。开启[内核联调](../scripts/verify/AiRoutingBrowser.cs)后，认证和目录使用测试夹具，三款应用加载实际构建产物，路由请求经临时套接字到真实测试内核。保存策略后预览不记账，运行「这次用英文」得到拒判，记录页的调用 ID 与试验场一致。停用后再次运行返回无渠道，仍只有一笔零费记录。
-- [内核样例](../tests/Harbor.Kernel.Tests/AiRoutingTests.cs)覆盖规则、模拟 CPU、模拟线上与混合渠道。同一请求并发重放、派发前取消、断连、在途撤权、重启恢复分别核对调用次数和账目。分环境采样用 `--filter 'DisplayName~CandidateRoutingSamples&DisplayName~mixed' --logger 'console;verbosity=detailed'`，另替换为 `rules`、`cpu`、`online` 独立启动。峰值内存包含测试宿主，模拟时延不能用来推断实际模型表现。
+- [内核样例](../tests/MistyBerry.Kernel.Tests/AiRoutingTests.cs)覆盖规则、模拟 CPU、模拟线上与混合渠道。同一请求并发重放、派发前取消、断连、在途撤权、重启恢复分别核对调用次数和账目。分环境采样用 `--filter 'DisplayName~CandidateRoutingSamples&DisplayName~mixed' --logger 'console;verbosity=detailed'`，另替换为 `rules`、`cpu`、`online` 独立启动。峰值内存包含测试宿主，模拟时延不能用来推断实际模型表现。
 - [主脑原生跨应用验收](#主脑原生跨应用验收)包含 `NativeMindRoundTripCandidatePolicy`，核对签名主脑经真实 SDK 调用、停用后恢复原顺序及历史费用保留。
 
 ### 本地零费用复测
@@ -250,15 +250,15 @@ unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 
 ```bash
 dotnet restore MistyBerry.slnx --locked-mode
-dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~OnlineDecision|FullyQualifiedName~CandidateRouting'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~OnlineDecision|FullyQualifiedName~CandidateRouting'
 HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785 \
 HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" HARBOR_ROUTING_BROWSER=1 HARBOR_ONLINE_DECISION=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
 ```
 
-- [内核与真实 SDK](../tests/Harbor.Kernel.Tests/OnlineDecisionTests.cs)验证未授权不发送、逐项撤销外发与收费、临时编号、凭据保管、两种计费、拒判与无效编号、重复属性、工具动作、重定向、响应上限、超时、重放和应用在途撤权。无效上游回执保留预占，准备失败释放预占，已知费用在撤权后保留。
+- [内核与真实 SDK](../tests/MistyBerry.Kernel.Tests/OnlineDecisionTests.cs)验证未授权不发送、逐项撤销外发与收费、临时编号、凭据保管、两种计费、拒判与无效编号、重复属性、工具动作、重定向、响应上限、超时、重放和应用在途撤权。无效上游回执保留预占，准备失败释放预占，已知费用在撤权后保留。
 - [浏览器](../web/tests/ai-budgets.spec.ts)通过[测试桥](../scripts/verify/AiRoutingBrowser.cs)串联 AI 配置、AI 测试和调用与用量。未确认结构化协议时不能保存。预览不派发，运行得到 `once` 和 0.000116 USD 合成费用。按相同调用 ID 核对，停用后无渠道，全程上游收到一次请求。
-- 按[离线导入](offline-decision.md#离线导入)准备模型，设置 `HARBOR_DECISION_STAGE` 为该目录的绝对路径。执行 `dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~OnlineDecisionMixedChannels --logger 'console;verbosity=detailed'`。测试在副本中切换本地规则、真实 INT8 和两个 HTTPS 接口。每种配置 20 次，输出 P50、P95、进程峰值及模拟单价。移除权重后不得自动转付费。模拟响应固定选第一个编号，只验证传输和结算，不能推断供应商分类准确率。
+- 按[离线导入](offline-decision.md#离线导入)准备模型，设置 `HARBOR_DECISION_STAGE` 为该目录的绝对路径。执行 `dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~OnlineDecisionMixedChannels --logger 'console;verbosity=detailed'`。测试在副本中切换本地规则、真实 INT8 和两个 HTTPS 接口。每种配置 20 次，输出 P50、P95、进程峰值及模拟单价。移除权重后不得自动转付费。模拟响应固定选第一个编号，只验证传输和结算，不能推断供应商分类准确率。
 
 ## 桌面主脑工作条验收
 
@@ -276,7 +276,7 @@ HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" pnpm run test:browser gov
 
 ## 主脑只读计划与重排验收
 
-- 运行 `dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~Rerank|FullyQualifiedName~McpSubdelegation'`。覆盖试验场和应用 UDS、空命中、重复、未知编号、超时、撤权、运行任务与预算范围，以及派工工具禁止再委托。真实应用的后台策略按下文另验。
+- 运行 `dotnet test tests/MistyBerry.Kernel.Tests -c Release --filter 'FullyQualifiedName~Rerank|FullyQualifiedName~McpSubdelegation'`。覆盖试验场和应用 UDS、空命中、重复、未知编号、超时、撤权、运行任务与预算范围，以及派工工具禁止再委托。真实应用的后台策略按下文另验。
 - 运行下文主脑测试，核对续接时账号、会话、问题正文和授权代次，检查分步审批、工作区不一致、变更计数非零、返工上限、回执丢失再核对。Agent 回执由 SDK 测试桩提供。事件矩阵使用可控时钟检查优先顺序、反馈、累计和脉冲半衰期。
 - 在 `web` 执行 `pnpm run test` 和 `pnpm run test:browser ai-budgets.spec.ts window-settings.spec.ts --workers=1`。检查严格布局遇到缺失应用、权限变化、视口不足时的恢复，以及允许堆叠时的降级。浏览器使用测试目录和窗口，生产三源场景单独验收。
 
@@ -304,8 +304,8 @@ node apps/harbor-mind/tests/chat-viewport.mjs
 从仓库根目录按[工程手册](engineering.md)准备 .NET 11、静态 SDK、前端依赖、Chrome 和 bubblewrap。下列命令只使用测试生成的合成数据。需要本机允许回环、用户命名空间和禁网挂载。执行期间保持测试目录私有。
 
 ```bash
-dotnet test tests/Harbor.Kernel.Tests -c Release --filter FullyQualifiedName~ArkTests
-dotnet publish sdk/Harbor.Ark -c Release -r linux-x64 --no-restore
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --filter FullyQualifiedName~ArkTests
+dotnet publish sdk/MistyBerry.Ark -c Release -r linux-x64 --no-restore
 export HARBOR_MIND_FIXTURES="$(mktemp -d)"
 dotnet test apps/harbor-mind/tests -c Release
 bash scripts/verify/mind-ark-offline.sh
@@ -314,7 +314,7 @@ node apps/harbor-mind/tests/workshop.mjs
 ```
 
 - 主脑服务覆盖独立审议、别名重复拒绝、额度停止、单渠道回退、拒绝跨账号或失效版本、提交与事故重演、纠错、预测密钥缺失和退出。恢复演练要验证未闲置时不运行、摘要损坏、查询不一致、取消、过期、撤权和完成后不再有备份正文。
-- [离线演练脚本](../scripts/verify/mind-ark-offline.sh) 在 15 分钟内处理三种 HTTP 明文清单。使用两个禁网环境，恢复端只挂载系统运行库、工具和两张分片及加密归档。核对中文搜索、只读恢复、密钥轮换和身份错配。脚本要求采用合并 `/usr` 目录布局的 Linux x64。更换真实设备、分持人以及审查旧介质另按 [Ark 手册](../sdk/Harbor.Ark/README.md) 操作。
+- [离线演练脚本](../scripts/verify/mind-ark-offline.sh) 在 15 分钟内处理三种 HTTP 明文清单。使用两个禁网环境，恢复端只挂载系统运行库、工具和两张分片及加密归档。核对中文搜索、只读恢复、密钥轮换和身份错配。脚本要求采用合并 `/usr` 目录布局的 Linux x64。更换真实设备、分持人以及审查旧介质另按 [Ark 手册](../sdk/MistyBerry.Ark/README.md) 操作。
 
 ### 五个应用的本地源验收
 
@@ -414,13 +414,13 @@ done
 printf 'root:x:0:0:root:/root:/bin/false\nmindfixture:x:54999:54999:Fixture:/tmp:/bin/false\n' > "$HARBOR_STAGE_PARENT/passwd"
 printf 'mindrunner:x:%s:%s:Runner:/tmp:/bin/false\n' "$(id -u)" "$(id -g)" >> "$HARBOR_STAGE_PARENT/passwd"
 export HARBOR_MIND_TEST_STAGE="$HARBOR_STAGE_PARENT"
-dotnet build tests/Harbor.Kernel.Tests -c Release --no-restore -o "$HARBOR_STAGE_PARENT/integration"
+dotnet build tests/MistyBerry.Kernel.Tests -c Release --no-restore -o "$HARBOR_STAGE_PARENT/integration"
 bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc \
   --tmpfs /run/user --setenv XDG_RUNTIME_DIR /tmp --setenv HOME /tmp \
   --tmpfs /tmp --ro-bind "$HARBOR_STAGE_PARENT" "$HARBOR_STAGE_PARENT" \
   --ro-bind "$HARBOR_STAGE_PARENT/passwd" /etc/passwd \
   --setenv TMPDIR /tmp --setenv DOTNET_CLI_HOME /tmp --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1 \
-  -- dotnet vstest "$HARBOR_STAGE_PARENT/integration/Harbor.Kernel.Tests.dll" \
+  -- dotnet vstest "$HARBOR_STAGE_PARENT/integration/MistyBerry.Kernel.Tests.dll" \
   --TestCaseFilter:FullyQualifiedName~NativeMindRoundTrip
 unset HARBOR_MIND_TEST_STAGE HARBOR_STAGE_PARENT
 ```
@@ -436,7 +436,7 @@ export HARBOR_STAGE_PARENT="$(mktemp -d)"
 bash scripts/verify/verify-app.sh apps/system/local-files/manifest.json
 bash scripts/verify/verify-app.sh apps/harbor-photos/manifest.json
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -448,7 +448,7 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_IDLE=1 \
 
 ```bash
 python3 -B -m unittest discover -s scripts/packaging
-dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~DesktopOverhaulApiTests'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~DesktopOverhaulApiTests'
 (
   cd web
   HARBOR_TEST_BASE_URL=http://127.0.0.1:45932 HARBOR_DESKTOP_PORT=45932 \
@@ -481,7 +481,7 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_BASELINE="$BASE
 HARBOR_PHOTO_TEST_AGENT="$HARBOR_STAGE_PARENT/harbor-agent" HARBOR_PHOTO_TEST_RESTART=1 \
 HARBOR_PHOTO_TEST_CLIP="$MODEL_DIR/chinese-clip.hmodel" HARBOR_PHOTO_TEST_PRIVACY=1 \
 HARBOR_PHOTO_TEST_VOLUME=1 HARBOR_PHOTO_TEST_IMPORT=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore -m:1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -527,7 +527,7 @@ dotnet test apps/harbor-photos/tests -c Release --no-restore
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
   HARBOR_PHOTO_TEST_BASELINE="$HARBOR_PHOTO_TEST_BASELINE" \
   HARBOR_PHOTO_TEST_RESTART=1 HARBOR_PHOTO_TEST_PRIVACY=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore -m:1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -542,7 +542,7 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
 ```bash
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
   HARBOR_PHOTO_TEST_BASELINE="$HARBOR_PHOTO_TEST_BASELINE" \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore -m:1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -557,7 +557,7 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_VOLUME=1 \
 
 ```bash
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_CLIP_DOWNLOAD=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore -m:1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -580,7 +580,7 @@ HARBOR_PHOTO_TEST_CLIP="$MODEL_DIR/chinese-clip.hmodel" \
 HARBOR_PHOTO_TEST_WRITEBACK=1 HARBOR_PHOTO_TEST_TLS=1 \
 HARBOR_PHOTO_TEST_VAULT_BROWSER=1 HARBOR_PHOTO_TEST_PRIVACY=1 \
 HARBOR_PHOTO_TEST_VOLUME=1 HARBOR_PHOTO_TEST_IMPORT=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore -m:1 \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore -m:1 \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -594,7 +594,7 @@ HARBOR_PHOTO_TEST_VOLUME=1 HARBOR_PHOTO_TEST_IMPORT=1 \
 
 ```bash
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_PRIVACY=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 ```
 
@@ -611,7 +611,7 @@ HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_PRIVACY=1 \
 bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_PHOTO_TEST_AGENT="$HARBOR_STAGE_PARENT/harbor-agent" \
   HARBOR_PHOTO_TEST_IMPORT=1 HARBOR_PHOTO_TEST_VOLUME=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 node apps/harbor-photos/benchmarks/faces.test.mjs
 node apps/harbor-photos/benchmarks/details.test.mjs
@@ -654,7 +654,7 @@ node apps/harbor-photos/benchmarks/details.test.mjs
 bash scripts/verify/verify-app.sh apps/harbor-code/manifest.json
 bash scripts/verify/verify-app.sh apps/harbor-agent/manifest.json
 HARBOR_PHOTO_TEST_STAGE="$HARBOR_STAGE_PARENT" HARBOR_LIBRARY_TEST=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter FullyQualifiedName~NativePhotoDirectoryRoundTrip
 node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server/linux-x64/harbor-agent-server"
 ```
@@ -668,7 +668,7 @@ export HARBOR_CANDIDATE_DIR="$(mktemp -d)/candidates"
 HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-mistyberry.sh
 probe="$(mktemp -d)"
 export HARBOR_SDK_DIR="$PWD/.artifacts/sdk"
-cli="$PWD/sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
+cli="$PWD/sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
 "$cli" new photo-probe --dir "$probe/photo-probe" --headless --daemon
 dotnet restore "$probe/photo-probe/server" -r linux-x64 --use-lock-file
 mkdir "$probe/stage"
@@ -676,7 +676,7 @@ HARBOR_STAGE_PARENT="$probe/stage" bash scripts/verify/verify-app.sh "$probe/pho
 HARBOR_OFFLINE_PROBE="$probe/stage/photo-probe" HARBOR_OFFLINE_STAGE="$HARBOR_CANDIDATE_DIR" \
   bash scripts/verify/offline-install.sh
 bash scripts/verify/photo-crashes.sh
-HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter FullyQualifiedName~TidalBenchmarks --logger 'console;verbosity=detailed'
 ```
 
@@ -702,7 +702,7 @@ HARBOR_PHOTO_BENCHMARK=1 dotnet test apps/harbor-photos/tests -c Release --no-re
 
 ```bash
 # 端侧中文 ONNX 文本向量与 Wave 2 治理单测
-dotnet test tests/Harbor.Kernel.Tests/Harbor.Kernel.Tests.csproj -c Release \
+dotnet test tests/MistyBerry.Kernel.Tests/MistyBerry.Kernel.Tests.csproj -c Release \
   --filter "FullyQualifiedName~LocalTextEmbeddingTests|FullyQualifiedName~Wave2GovernanceAndPulseTests"
 
 # 桌面通知中心与治理中心/伴生浮层 E2E
@@ -732,7 +732,7 @@ bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --
 在根目录完成锁定还原与 SDK 导出后，运行以下命令。测试使用隔离目录，避免改动真实 Codex 历史及账号配置。打包器也会检查源码目录。如果本地 `.local/` 含证书或私钥，请在不含这些文件的干净源码副本中验收，保留原文件和打包检查。
 
 ```bash
-dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCliStreamTurnTests|FullyQualifiedName~AiRuntimeChatTests'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCliStreamTurnTests|FullyQualifiedName~AiRuntimeChatTests'
 dotnet test apps/system/ai-runtime/tests -c Release
 dotnet test apps/system/ai-settings/tests -c Release
 export HARBOR_STAGE_PARENT="$(mktemp -d)"
@@ -748,7 +748,7 @@ bash scripts/verify/verify-app.sh apps/harbor-browser/manifest.json
 node apps/harbor-browser/tests/development-page.mjs "$HARBOR_STAGE_PARENT/harbor-browser/server/linux-x64/harbor-browser-server"
 ```
 
-- [内核联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)运行模拟 CLI 和真实 SDK 套接字，检查工作区边界、过期轮次、重复回答、原生中断、只读拒绝、可写审批、历史分叉和目录过滤。
+- [内核联调](../tests/MistyBerry.Kernel.Tests/AiCliStreamTurnTests.cs)运行模拟 CLI 和真实 SDK 套接字，检查工作区边界、过期轮次、重复回答、原生中断、只读拒绝、可写审批、历史分叉和目录过滤。
 - [原生应用冒烟](../apps/harbor-agent/tests/smoke.mjs)使用模拟网关及临时 Git 仓库，检查项目置顶版本、导入排重、确认与回答、跨账号拒绝、搜索和终态。浏览器另验断线补读、审批按钮、历史预览、MCP 选择器及项目过滤。
 - 生产账号登录、真实服务副作用、外网权限、真实三源桌面以及升级回退需在获授权的独立环境验收。
 
@@ -776,7 +776,7 @@ export HARBOR_CURSOR_CLI=/path/to/dist-package/cursor-agent
 export HARBOR_DSH_NODE=/path/to/node
 export HARBOR_DSH_NODE_MODULES=/path/to/isolated-dsh/node_modules
 bash scripts/verify/ai-acp-engines.sh
-dotnet test tests/Harbor.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCli|FullyQualifiedName~AiRuntimeChatTests'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --filter 'FullyQualifiedName~AiCli|FullyQualifiedName~AiRuntimeChatTests'
 ```
 
 [脚本](../scripts/verify/ai-acp-engines.sh)创建临时主目录，清空环境并隔离网络。[测试程序](../scripts/verify/ai-acp-engines.mjs)使用一次性实例令牌连接原生 Runtime，转发 ACP 帧。核对三个目标的 Skill、MCP 写入与撤回、OpenCode 命令发现、DeepSeek Harness 的 MCP 参数、两轮请求和重启 CLI 后的上下文。再核对 OpenCode 历史回放和分叉、DeepSeek Harness 仅关联历史。Cursor 验证握手和无凭据时的拒绝。内核用例另用可控 CLI 测试审批归属、中断终态、历史工作区过滤、用量归属与配置回读。

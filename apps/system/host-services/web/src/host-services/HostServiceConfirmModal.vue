@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostServiceControlAction, DesktopHostServiceItem } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopHostServiceControlAction, DesktopHostServiceItem } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { AlertTriangle } from "lucide-vue-next";
 import { computed } from "vue";
 import { getControlActionMeta, isCriticalSystemService } from "./helpers";

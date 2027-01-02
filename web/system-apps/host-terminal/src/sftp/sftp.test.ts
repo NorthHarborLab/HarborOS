@@ -1,4 +1,4 @@
-import { encodeAppIntent } from "@harbor/desktop-sdk";
+import { encodeAppIntent } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createTerminalSftpApi } from "./api";
 import { MAX_INLINE_TEXT_BYTES } from "./definitions/constants";

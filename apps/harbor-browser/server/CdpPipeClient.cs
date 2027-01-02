@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 描述浏览器会话的标签页集合与当前导航历史快照

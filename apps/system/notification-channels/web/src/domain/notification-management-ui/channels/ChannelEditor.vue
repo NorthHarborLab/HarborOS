@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AppFeedbackController, DesktopNotificationsAdmin } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { AppFeedbackController, DesktopNotificationsAdmin } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, ref } from "vue";
 import { notifyAdminError } from "../api";
 import { t } from "../i18n";

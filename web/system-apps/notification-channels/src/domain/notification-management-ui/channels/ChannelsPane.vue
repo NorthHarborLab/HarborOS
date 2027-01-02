@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopNotificationChannel as Channel } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopNotificationChannel as Channel } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Inbox } from "lucide-vue-next";
 import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { gridPage, errorMessage, type PaneProps } from "../api";

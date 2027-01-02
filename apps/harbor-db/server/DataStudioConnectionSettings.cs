@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示一次数据工作台目标库连接所需的已解析连接参数, 密码仅在内存中短暂持有

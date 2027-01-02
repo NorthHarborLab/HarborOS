@@ -1,4 +1,4 @@
-import type { LadderConnection } from "@harbor/desktop-sdk";
+import type { LadderConnection } from "@mistyberry/desktop-sdk";
 import type { Application, Point } from "./definitions/types";
 
 export const BANDWIDTH_SLOT_COUNT = 7;

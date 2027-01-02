@@ -4,7 +4,7 @@ import type {
   DesktopDevGitStatus,
   DesktopDevGoal,
   DesktopDevSession,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { TurnStream } from "./turnSignal";
 import { createRequestId } from "./turnSubmission";
 

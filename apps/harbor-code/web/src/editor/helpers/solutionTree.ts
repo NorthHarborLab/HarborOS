@@ -1,4 +1,4 @@
-import type { DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import type { DesktopDevEditorTreeEntry } from "@mistyberry/desktop-sdk";
 
 export type SolutionProjectKind = "web" | "test" | "worker" | "razor" | "console" | "library";
 

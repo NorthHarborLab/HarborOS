@@ -1,4 +1,4 @@
-import { setDesktopLocale, setDesktopTimeZone } from "@harbor/desktop-sdk";
+import { setDesktopLocale, setDesktopTimeZone } from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { connectAi } from "./api";
 import { formatChinaTime, formatChinaTimeCompact } from "./definitions/time";

@@ -1,11 +1,11 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import type {
   DesktopDevCheckpoint,
   DesktopDevCheckpointPart,
   DesktopDevCheckpointPreview,
   DesktopDevGitFileStatus,
   DesktopDevRestoreScope,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export function checkpointGroups(items: DesktopDevCheckpoint[]) {
   const groups = new Map<string, DesktopDevCheckpoint[]>();

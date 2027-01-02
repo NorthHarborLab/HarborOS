@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Net.Sockets;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 编排宿主机物理网卡配置, 30 秒防失联回滚, WireGuard 加密私库持久化, 热同步与客户端配置导出的核心协调服务
@@ -30,7 +30,7 @@ internal sealed class NetworkCoordinator
     private readonly SemaphoreSlim _mutationGate;
 
     /// <summary>
-    /// Harbor.Sqlite 私库仓库
+    /// MistyBerry.Sqlite 私库仓库
     /// </summary>
     private readonly NetworkStore _store;
 

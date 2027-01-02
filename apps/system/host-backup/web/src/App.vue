@@ -6,7 +6,7 @@ import {
   useAppFeedback,
   useAppLoading,
   useHarborDesktop,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, ref } from "vue";
 import { resource } from "./api";
 import { setBackupLocale, t } from "./backupMessages";

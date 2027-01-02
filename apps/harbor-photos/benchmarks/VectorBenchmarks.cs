@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
-using Harbor.Vector;
+using MistyBerry.Sqlite;
+using MistyBerry.Vector;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 在隔离相册中测量从授权候选到精确排名的开销

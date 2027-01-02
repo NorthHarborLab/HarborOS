@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 只汇总本次会话的代理建连结果, 不保存网址, 地址, 账号或请求内容

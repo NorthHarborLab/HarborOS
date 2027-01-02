@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 按桌面账号隔离主机和信任关系

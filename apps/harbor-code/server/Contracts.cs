@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Code.Server;
+namespace MistyBerry.Code.Server;
 
 /// <summary>
 /// 描述 MistyBerry Code 识别的单个共享工作区项

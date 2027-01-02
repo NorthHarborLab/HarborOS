@@ -1,4 +1,4 @@
-import type { DesktopAuditStats } from "@harbor/desktop-sdk";
+import type { DesktopAuditStats } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import { auditChart, auditDrillFilters, auditKpis, auditFilterChips } from "./analytics";
 import { emptyAuditFilters, toAuditFilters } from "./filters";

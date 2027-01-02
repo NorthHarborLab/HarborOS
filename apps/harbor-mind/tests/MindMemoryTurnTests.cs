@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Mind.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.Mind.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 在真实前台接口与隔离私库中验收记忆筛选, 纠错和上下文隔离

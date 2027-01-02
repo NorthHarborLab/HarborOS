@@ -3,7 +3,7 @@ import type {
   DesktopDevEditor,
   DesktopDevEditorTreeEntry,
   DesktopDevGitFileStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import ExplorerSidebar from "@harbor/dev-editor/explorer";
 import type { FlattenedTreeRow } from "@harbor/dev-editor/definitions/types";
 import type { ExplorerPreferences } from "@harbor/dev-editor/layout";

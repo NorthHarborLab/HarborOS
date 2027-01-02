@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { EmptyState, type DesktopAiInvocation } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import { EmptyState, type DesktopAiInvocation } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { connectAi } from "../api";
 import {

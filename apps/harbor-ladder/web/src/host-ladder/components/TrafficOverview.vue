@@ -5,7 +5,7 @@ import {
   useDesktopTimeZone,
   type LadderRuntime,
   type LadderNode,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { BarChart, LineChart, PieChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { init, use, type ECharts } from "echarts/core";

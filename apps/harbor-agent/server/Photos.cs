@@ -1,4 +1,4 @@
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 对用户直接发起的媒体查询仅传递一次性引用, 不进入对话或项目存储

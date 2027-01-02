@@ -1,6 +1,6 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 表示个人白板业务校验或并发冲突引发的可本地化 HTTP 接口异常

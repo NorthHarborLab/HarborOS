@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopBucketSummary, DesktopLocalFileMount } from "@harbor/desktop-sdk";
+import type { DesktopBucketSummary, DesktopLocalFileMount } from "@mistyberry/desktop-sdk";
 import {
   ArrowLeft,
   Cloud,

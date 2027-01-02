@@ -8,10 +8,10 @@ import {
   type DesktopHostServiceStateFilter,
   type DesktopHostServiceSummary,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import {
   Activity,
   ChevronDown,

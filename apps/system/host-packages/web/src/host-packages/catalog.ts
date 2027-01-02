@@ -1,4 +1,4 @@
-import type { DesktopHostRepositoryPackageItem } from "@harbor/desktop-sdk";
+import type { DesktopHostRepositoryPackageItem } from "@mistyberry/desktop-sdk";
 import catalogUrl from "./debian.json.gz?url";
 
 export interface PackageText {

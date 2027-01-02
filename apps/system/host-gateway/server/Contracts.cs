@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 自定义代理标头

@@ -64,5 +64,5 @@ DOTNET_PROCESSOR_COUNT=1 taskset -c 4 bash scripts/decision/verify.sh "$cache"
 
 ```bash
 HARBOR_DECISION_STAGE="$work/decision-models" HARBOR_ROUTING_BROWSER=1 \
-  dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
+  dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore --filter FullyQualifiedName~CandidateRoutingBrowser
 ```

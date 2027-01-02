@@ -20,7 +20,7 @@ export async function personalSecurityFixture(page: Page) {
   }
   const app = {
     id: "personal-center",
-    packageName: "@harbor/personal-center",
+    packageName: "@mistyberry/personal-center",
     menuId: "system",
     name: "个人中心",
     description: "个人安全",

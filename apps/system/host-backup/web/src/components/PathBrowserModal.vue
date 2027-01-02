@@ -7,7 +7,7 @@ import {
   type AppFeedbackController,
   type DesktopHostBackup,
   type DesktopHostBackupFsListing,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, watch } from "vue";
 import { t } from "../backupMessages";
 import { formatBytes } from "../definitions/columns";

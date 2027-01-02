@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 描述一次网卡快捷配置预览

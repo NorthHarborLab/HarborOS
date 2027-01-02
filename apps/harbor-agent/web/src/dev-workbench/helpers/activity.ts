@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
 import type { CoalescedSessionBlock } from "../definitions/types";
 type ObjectFields = Record<string, unknown>;
 function fields(value: unknown): ObjectFields {

@@ -63,7 +63,7 @@ for (const engine of ["selkies", "native"]) {
       version,
       defaultSize,
       minSize,
-      packageName: "@harbor/harbor-browser",
+      packageName: "@mistyberry/mistyberry-browser",
       menuId: "test.browser",
       description: name,
       protocolVersion: 1,

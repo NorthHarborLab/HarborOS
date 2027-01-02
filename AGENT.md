@@ -14,7 +14,7 @@
    - `kernel/` 下可执行工程强制启用 `<PublishAot>true</PublishAot>`，类库工程启用 `<IsAotCompatible>true</IsAotCompatible>`，全仓（`net11.0` / `linux-x64`）开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`（零 `IL2xxx` / `IL3xxx` 裁剪与 AOT 静态分析警告）。零反射是 MistyBerry 的项目约束。不得用关闭分析器、批量抑制警告或仅运行普通构建替代 Native AOT 发布验证。
    - Web 路由统一采用 `WebApplication.CreateSlimBuilder` + **Minimal APIs**；JSON 序列化统一使用 `System.Text.Json` 编译期源生成（`[JsonSerializable]` 派生 `JsonSerializerContext`）。
    - **严禁**在 `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*`、`ControllerBase` MVC 反射路由、`Quartz.NET` 或未标注 AOT 安全的动态反射序列化/程序集加载（如 `Assembly.Load*`、`Activator.CreateInstance`）。
-   - **微内核与应用业务彻底解耦**：`kernel/Harbor.HostBridge` 与 `kernel/Harbor.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码。应用间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线经能力授权透明代理。
+   - **微内核与应用业务彻底解耦**：`kernel/MistyBerry.HostBridge` 与 `kernel/MistyBerry.HostAgent` 仅承载通用宿主机受控原语（进程执行、PTY、磁盘、防火墙、网络快照、APT 等），严禁耦合任何第三方或系统应用业务代码。应用间协作统一通过 `manifest.json` 的 `services` 声明与内核跨应用服务总线经能力授权透明代理。
 
 2. **静态零反射 MCP、持久事件总线与统一 SSE 实时推送**
    - 内核提供基于任务级 `McpCapabilityTicket` 的静态零反射 JSON-RPC MCP 网关（`/sdk/v1/mcp/rpc`），**严禁**引入反射式工具发现（如 `WithToolsFromAssembly()`）。
@@ -48,7 +48,7 @@
 
 7. **双模访问、纯 HTTP 兼容与全栈国际化（i18n）**
    - 默认以无头 `systemd` 服务运行，同时兼容 `http://<IP>:81` 直连与 `deploy/kiosk-optional/` 开机直进桌面。HTTP 仅用于本机或受控开发网络。生产和公网访问必须使用 HTTPS/WSS，保留三源隔离，详见[安全开发规范](docs/security.md)。
-   - **非安全上下文（`!window.isSecureContext`）强制兼容**：前端严禁裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS，Shell 经 `@desktop/core`、`@desktop/sdk`、`@desktop/ui` 等内部包使用兼容封装，独立应用仅消费 `@harbor/desktop-sdk` 公开制品；纯 HTTP 会话 Cookie 不附加 `Secure`，WebAuthn 不可用时平滑回退密码 + TOTP。
+   - **非安全上下文（`!window.isSecureContext`）强制兼容**：前端严禁裸调 `crypto.randomUUID()`、`crypto.subtle`、`navigator.clipboard.writeText` 与未降级 OPFS，Shell 经 `@desktop/core`、`@desktop/sdk`、`@desktop/ui` 等内部包使用兼容封装，独立应用仅消费 `@mistyberry/desktop-sdk` 公开制品；纯 HTTP 会话 Cookie 不附加 `Secure`，WebAuthn 不可用时平滑回退密码 + TOTP。
    - **UI 与隐私采样**：遵循 [docs/ui-design-system.md](docs/ui-design-system.md)（Fluent 双模 Token 与内置零依赖合成层动效引擎 `@desktop/ui/motionEngine` / `useMotion`，尊重 `prefers-reduced-motion`）；`PresenceSampler` 严禁采集任何键盘具体按键内容。
    - **全栈 i18n**：内置 `zh-CN`（默认）与 `en-US` 双语字典；**严禁在 Vue 3 组件模板**、交互提示或系统工具目录中硬编码未接入 `t(...)` 的用户可见文案。日期、时间与数值结合当前 `locale` 与 `timeZoneId` 使用 `Intl` 格式化；后端统一返回稳定错误码 `code` 与按 `Accept-Language` / `preferred_locale` 本地化的 `message`。
 
@@ -58,7 +58,7 @@
 - **锁文件与引用边界**：`Directory.Build.props` 强制 `RestorePackagesWithLockFile=true`、`TreatWarningsAsErrors=true`、`GenerateDocumentationFile=true`；`Directory.Build.targets` 在编译期拦截跨层违规引用。依赖变更必须同步更新 `packages.lock.json`（隔离应用同步流程见 [docs/engineering.md](docs/engineering.md)）。
 - **显式花括号与命名空间**：所有 `if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed` 执行体必须使用显式花括号 `{}`；统一使用文件级命名空间并遵守 `MistyBerry.slnx.DotSettings`。
 - **全量三行中文 XML 文档注释（含私有成员与测试类）**：所有手写 C# 声明（含 `private`、`internal`、字段、`const`、嵌套类型、测试方法）均须提供三行 `<summary>` 中文注释，起始标签、中文正文、结束标签各占一行，位于全部特性（如 `[Fact]`、`[JsonSerializable]`）之前。每个顶层标签独占一行，逐个参数提供 `<param>`、逐个泛型参数提供 `<typeparam>`、非 `void` 返回值提供 `<returns>`。使用英文半角标点，正文末尾不加句号。逻辑变更必须同步更新注释，审阅时核验意图、约束及副作用，详见 [C# 规范与示例](docs/csharp.md)。
-- **Roslyn AST 与数据库写门控**：所有 C# 修改必须通过以下检查（禁止在 `kernel/Harbor.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`）：
+- **Roslyn AST 与数据库写门控**：所有 C# 修改必须通过以下检查（禁止在 `kernel/MistyBerry.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`）：
   ```bash
   bash scripts/verify/csharp-xml-comments.sh --roots kernel sdk tests apps
   bash scripts/verify/csharp-style.sh --roots kernel sdk tests apps

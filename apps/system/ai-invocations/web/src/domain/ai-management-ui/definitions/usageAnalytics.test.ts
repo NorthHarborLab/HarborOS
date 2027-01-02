@@ -1,4 +1,4 @@
-import type { DesktopAiInvocation, DesktopAiUsageSummary } from "@harbor/desktop-sdk";
+import type { DesktopAiInvocation, DesktopAiUsageSummary } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import {
   addExactDecimals,

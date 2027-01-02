@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 定义宿主机本机文件执行器支持的操作种类

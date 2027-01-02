@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.Browser.NetBridge;
-using Harbor.Browser.Server;
+using MistyBerry.Browser.NetBridge;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 验证桌面与主脑创建会话的默认权限分界

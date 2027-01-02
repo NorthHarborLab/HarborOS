@@ -1,6 +1,6 @@
 {
-  "name": "@harbor/desktop-sdk",
-  "version": "1.6.2",
+  "name": "@mistyberry/desktop-sdk",
+  "version": "2.0.0",
   "description": "MistyBerry independent management module client, contracts and common UI",
   "bin": {
     "desktop-package": "./dist/packager.mjs"

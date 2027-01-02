@@ -9,7 +9,7 @@ import { category } from "../extensions/tokens";
 function fixture(contributes: object, extra: Record<string, string> = {}) {
   const files = {
     "extension/package.json": JSON.stringify({
-      publisher: "harbor",
+      publisher: "mistyberry",
       name: "sample",
       version: "1.0.0",
       main: "./danger.js",
@@ -37,7 +37,7 @@ describe("声明式扩展", () => {
           '{"colors":{"editor.background":"#101010","editor.foreground":"url(x)"}}',
       },
     );
-    const item = parseVsix(archive, "Harbor.sample");
+    const item = parseVsix(archive, "MistyBerry.sample");
     expect(item.scripted).toBe(true);
     expect(item.languages[0]?.comments?.lineComment).toBe("//");
     expect(item.grammars[0]?.scope).toBe("source.demo");

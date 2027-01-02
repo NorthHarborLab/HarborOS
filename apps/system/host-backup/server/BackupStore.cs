@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Backup.Server;
+namespace MistyBerry.Backup.Server;
 
 /// <summary>
 /// 私有备份目录与方案索引, 每次操作使用独立连接

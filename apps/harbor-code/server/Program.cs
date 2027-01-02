@@ -1,11 +1,11 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Code.Server;
+namespace MistyBerry.Code.Server;
 
 /// <summary>
 /// MistyBerry Code 独立全栈软件后端入口 (对接共享工作区, 文件锁, 全文检索, 解决方案, Git, LSP/DAP 调试与运行流)

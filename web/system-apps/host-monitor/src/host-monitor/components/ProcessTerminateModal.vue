@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { processDisplayName } from "../helpers";
 import { AlertTriangle } from "lucide-vue-next";
 import type { HostProcessItem } from "../definitions/types";

@@ -1,7 +1,7 @@
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 从内核注入的运行环境启动浏览器后端, 仅显式回环开发模式使用模拟沙箱
@@ -53,7 +53,7 @@ internal static class Program
         {
             var db = app.Services.GetRequiredService<SqliteDatabase>();
             await db.ApplyMigrationsAsync(SqliteEmbeddedMigrations.LoadFromAssembly(
-                typeof(BrowserStore).Assembly, "Harbor.Browser.Server.Migrations."));
+                typeof(BrowserStore).Assembly, "MistyBerry.Browser.Server.Migrations."));
             app.UseHarborGateway(new HarborGatewayOptions { EnableWebSockets = true });
             app.Use(BrowserEndpoints.HandleRequestAsync);
             var sessions = app.Services.GetRequiredService<BrowserSessionManager>();

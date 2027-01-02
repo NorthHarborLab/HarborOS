@@ -3,7 +3,7 @@ import type {
   DesktopAiInvocation,
   DesktopAiInvocationQuery,
   DesktopAiUsageQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, reactive } from "vue";
 import { connectAi, errorMessage, safeTotal } from "./api";
 import { presetDateRange, utcDateRange, type DatePreset } from "./definitions/dateRange";

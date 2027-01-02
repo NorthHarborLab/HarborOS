@@ -1,4 +1,4 @@
-import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@mistyberry/desktop-sdk";
 import { tAgent } from "./agentLocale";
 import {
   apiMode,
@@ -33,8 +33,8 @@ import {
   type DesktopDevMcpTool,
   type DesktopDevWorkbench,
   type DesktopDevTask,
-} from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
   createDefaultBranchDraft,

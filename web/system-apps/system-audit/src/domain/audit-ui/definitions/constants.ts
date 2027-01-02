@@ -1,4 +1,4 @@
-import type { DesktopAuditFilters } from "@harbor/desktop-sdk";
+import type { DesktopAuditFilters } from "@mistyberry/desktop-sdk";
 
 export const PAGE_SIZE = 20;
 export const MAX_EXPORT_HISTORY = 100;

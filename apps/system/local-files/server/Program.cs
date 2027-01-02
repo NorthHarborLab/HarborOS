@@ -1,13 +1,13 @@
 global using System.Text.Json;
 global using System.Text.Json.Nodes;
-global using Harbor.AppSdk;
-global using static Harbor.Files.Server.HostFileOperationKind;
+global using MistyBerry.AppSdk;
+global using static MistyBerry.Files.Server.HostFileOperationKind;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
-[assembly: InternalsVisibleTo("Harbor.Files.Server.Tests")]
+[assembly: InternalsVisibleTo("MistyBerry.Files.Server.Tests")]
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 绑定应用套接字并统一校验网关身份

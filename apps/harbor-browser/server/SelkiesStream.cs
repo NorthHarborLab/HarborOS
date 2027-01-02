@@ -4,7 +4,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 连接单个观看者的私有 Selkies 2.3.2 通道, 仅允许桌面图像, 按需输出的声音, 显式键鼠输入和单次文本传递

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { desktopFrameworkDataLinks, type DesktopResourceSort } from "@harbor/desktop-sdk";
-import { resourceFilterItems, type ResourceFilterDraft } from "@harbor/desktop-sdk/ui/query";
-import { ActiveFilterBar, activeFilterItems } from "@harbor/desktop-sdk/ui/grid";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
+import { desktopFrameworkDataLinks, type DesktopResourceSort } from "@mistyberry/desktop-sdk";
+import { resourceFilterItems, type ResourceFilterDraft } from "@mistyberry/desktop-sdk/ui/query";
+import { ActiveFilterBar, activeFilterItems } from "@mistyberry/desktop-sdk/ui/grid";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
 import { Plus, RefreshCw, Search, ServerCog, SlidersHorizontal, UsersRound } from "lucide-vue-next";
-import DynamicFilterDialog from "@harbor/desktop-sdk/ui/query/DynamicFilterDialog.vue";
+import DynamicFilterDialog from "@mistyberry/desktop-sdk/ui/query/DynamicFilterDialog.vue";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { MoreAction } from "./definitions/rowActions";
 import { userName } from "./definitions/format";

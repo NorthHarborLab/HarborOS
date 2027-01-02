@@ -3,9 +3,9 @@ import {
   createDesktopClient,
   type DesktopMatchedIntentHandler,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createHostPortsModuleApi } from "./api";
 import PortPreviewWorkspace from "./components/PortPreviewWorkspace.vue";

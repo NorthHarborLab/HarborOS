@@ -1,14 +1,14 @@
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
-import type * as DesktopSdk from "@harbor/desktop-sdk";
+import type * as DesktopSdk from "@mistyberry/desktop-sdk";
 import App from "../App.vue";
 
 const getJson = vi.fn();
 const notifyError = vi.fn();
 let loading: ReturnType<typeof DesktopSdk.useAppLoading>;
 
-vi.mock("@harbor/desktop-sdk", async (original) => {
+vi.mock("@mistyberry/desktop-sdk", async (original) => {
   const sdk = await original<typeof DesktopSdk>();
   return {
     ...sdk,

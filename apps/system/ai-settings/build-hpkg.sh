@@ -14,8 +14,8 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   mkdir "$stage"
 fi
 
-dotnet restore "$root/server/Harbor.AiSettings.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.AiSettings.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.AiSettings.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.AiSettings.csproj" -c Release -r linux-x64 --no-restore
 (
   cd "$root/web"
   pnpm install --frozen-lockfile --prefer-offline --ignore-scripts

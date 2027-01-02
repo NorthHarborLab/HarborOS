@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopLocalFileIndexStatus } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopLocalFileIndexStatus } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { RefreshCw, RotateCcw, Save, Trash2 } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import { formatBytes } from "./format";

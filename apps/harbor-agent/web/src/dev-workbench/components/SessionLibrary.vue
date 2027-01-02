@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { routeName, routeOf } from "../helpers/engineRoutes";
 import { isCompositionKey } from "../helpers/keyboard";
-import type { DesktopDevSession } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevSession } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { Star, Search } from "lucide-vue-next";
 import { computed, ref, shallowRef, watch } from "vue";
 import { agentFeedback } from "../agentFeedback";

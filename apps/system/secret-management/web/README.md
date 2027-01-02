@@ -1,6 +1,6 @@
 # 密钥管理
 
-归属 `Harbor.Secrets` 服务，默认绑定菜单 `secret.vault`（目录“密钥管理”）。如管理员已自定义原菜单，将保留原归类。打开需要 `secret.vault/read` 权限。安装前请确保已部署配套的 `Harbor.Secrets`、`Harbor.Packages`、`Harbor.Identity` 与桌面 Shell，以确保 `secret.vault` 权限与最新 SDK 桥接生效。
+归属 `MistyBerry.Secrets` 服务，默认绑定菜单 `secret.vault`（目录“密钥管理”）。如管理员已自定义原菜单，将保留原归类。打开需要 `secret.vault/read` 权限。安装前请确保已部署配套的 `MistyBerry.Secrets`、`MistyBerry.Packages`、`MistyBerry.Identity` 与桌面 Shell，以确保 `secret.vault` 权限与最新 SDK 桥接生效。
 
 ## 业务行为
 
@@ -22,7 +22,7 @@
 | 项目         | 当前源码声明                                                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 应用 ID      | `secret-management`                                                                                                                                                                       |
-| 包名 / 版本  | `@harbor/secret-management` / `1.3.2`                                                                                                                                                     |
+| 包名 / 版本  | `@mistyberry/secret-management` / `1.3.2`                                                                                                                                                     |
 | 菜单绑定     | `secret.vault`                                                                                                                                                                            |
 | 启动权限模式 | `all`                                                                                                                                                                                     |
 | 启动权限     | `secret.vault/read`                                                                                                                                                                       |

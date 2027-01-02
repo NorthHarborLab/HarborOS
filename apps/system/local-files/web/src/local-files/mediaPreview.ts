@@ -1,4 +1,4 @@
-import type { DesktopLocalFileMediaTicket } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileMediaTicket } from "@mistyberry/desktop-sdk";
 import type { FilePreviewKind, FileVisualInfo } from "./fileIcons";
 
 export type MediaPreviewKind = DesktopLocalFileMediaTicket["mediaKind"];

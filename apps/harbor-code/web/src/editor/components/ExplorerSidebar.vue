@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import FileIcon from "../extensions/FileIcon.vue";
 import { computed } from "vue";
 import type { ExplorerPreferences } from "../workspace/layout";

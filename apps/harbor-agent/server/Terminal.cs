@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 为编辑器终端提供受控的宿主机伪终端通道

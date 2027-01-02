@@ -1,4 +1,4 @@
-import type { DesktopHostFirewallState } from "@harbor/desktop-sdk";
+import type { DesktopHostFirewallState } from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import {
   measureChain,

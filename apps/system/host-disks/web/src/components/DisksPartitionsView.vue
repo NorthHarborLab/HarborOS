@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppPageTransition, type DesktopHostDiskTopology } from "@harbor/desktop-sdk";
+import { AppPageTransition, type DesktopHostDiskTopology } from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import {
   Activity,

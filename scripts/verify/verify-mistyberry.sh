@@ -5,7 +5,7 @@ export CI=true COREPACK_ENABLE_DOWNLOAD_PROMPT=0 DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 
 echo "==> 检查 Roslyn 规则和回归样例"
-guard=scripts/verify/csharp-guard/Harbor.CSharpGuard.csproj
+guard=scripts/verify/csharp-guard/MistyBerry.CSharpGuard.csproj
 dotnet restore "$guard" --locked-mode
 dotnet build "$guard" -c Release --no-restore
 bash scripts/verify/csharp-xml-comments.sh --roots kernel sdk tests apps
@@ -20,7 +20,7 @@ echo "==> 锁定还原并验证内核和 SDK"
 dotnet restore MistyBerry.slnx --locked-mode
 dotnet build MistyBerry.slnx -c Release --no-restore
 dotnet test MistyBerry.slnx -c Release --no-build
-for project in kernel/Harbor.Kernel kernel/Harbor.HostAgent sdk/Harbor.Packager sdk/Harbor.Ark; do
+for project in kernel/MistyBerry.Kernel kernel/MistyBerry.HostAgent sdk/MistyBerry.Packager sdk/MistyBerry.Ark; do
   dotnet publish "$project" -c Release -r linux-x64 --no-restore
 done
 
@@ -42,7 +42,7 @@ bash scripts/sdk/export-sdk-artifacts.sh
       tests/primary-buttons.spec.ts tests/temporary-password.spec.ts --workers=3 --timeout=45000
   fi
 )
-shell_dir=kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish/wwwroot
+shell_dir=kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish/wwwroot
 rm -rf -- "$shell_dir"
 cp -R web/apps/shell/dist "$shell_dir"
 

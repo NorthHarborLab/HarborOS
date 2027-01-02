@@ -3,7 +3,7 @@ import type {
   DesktopDevEngineKind,
   DesktopDevEngineCatalog,
   DesktopDevSessionDetail,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { effectScope, ref, nextTick } from "vue";
 import { describe, it, expect, vi } from "vitest";
 import { newAttachment } from "./helpers/attachmentDraft";

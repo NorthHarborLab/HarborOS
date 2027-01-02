@@ -1,4 +1,4 @@
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 列出宿主管理员安装的受控内核, 只允许策略传入标识

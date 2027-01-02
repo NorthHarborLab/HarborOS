@@ -3,9 +3,9 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 绑定账号且不包含凭据明文的启动快照

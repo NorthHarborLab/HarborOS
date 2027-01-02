@@ -3,7 +3,7 @@ import type {
   DesktopDevAttachment,
   DesktopDevAttachmentIndex,
   DesktopDevAttachmentTarget,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { newAttachment, prepareAttachment } from "./attachmentDraft";
 import {
   attachmentReferences,

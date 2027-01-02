@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import type { DesktopDevTask, DesktopDevTaskQuery, DesktopDevWorkbench } from "@harbor/desktop-sdk";
-import type { DesktopDevSession } from "@harbor/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import type { DesktopDevTask, DesktopDevTaskQuery, DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
+import type { DesktopDevSession } from "@mistyberry/desktop-sdk";
 import WorktreeTeam from "./WorktreeTeam.vue";
 import type { TeamApi } from "../helpers/worktreeTeam";
 import type { ProjectTeam } from "../useProjectTeam";
 import TaskInbox from "./TaskInbox.vue";
 import type { TaskInboxApi } from "../helpers/taskNotifications";
-import type { DesktopNotification } from "@harbor/desktop-sdk";
+import type { DesktopNotification } from "@mistyberry/desktop-sdk";
 
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, onMounted, ref, nextTick, watch } from "vue";
 import { taskColumns } from "../definitions/columns";
 import { routeName, routeOf } from "../helpers/engineRoutes";

@@ -8,7 +8,7 @@ import {
   useWindowSettings,
   type AppNavItem,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Download, RefreshCw } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { createLogsApi, errorMessage } from "./api";

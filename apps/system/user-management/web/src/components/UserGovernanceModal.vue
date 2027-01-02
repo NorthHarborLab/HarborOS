@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { desktopLocale, type AppFeedbackController } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { desktopLocale, type AppFeedbackController } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { RefreshCw } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {

@@ -1,4 +1,4 @@
-import { parseAppIntent, type DesktopOpenParams } from "@harbor/desktop-sdk";
+import { parseAppIntent, type DesktopOpenParams } from "@mistyberry/desktop-sdk";
 
 // Incoming paths are only hints for the OS dialog. Only grant tokens reach the backend.
 export function sqliteDialogHint(raw: string): { ok: boolean; filePath: string } {

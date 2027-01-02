@@ -1,4 +1,4 @@
-import { encodeAppIntent } from "@harbor/desktop-sdk";
+import { encodeAppIntent } from "@mistyberry/desktop-sdk";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";

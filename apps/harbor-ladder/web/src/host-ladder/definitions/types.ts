@@ -1,4 +1,4 @@
-import type { createDesktopClient, LadderApp } from "@harbor/desktop-sdk";
+import type { createDesktopClient, LadderApp } from "@mistyberry/desktop-sdk";
 import type { navigation } from "./constants";
 export type Client = ReturnType<typeof createDesktopClient>;
 export type Page = (typeof navigation)[number]["name"] | "设置";

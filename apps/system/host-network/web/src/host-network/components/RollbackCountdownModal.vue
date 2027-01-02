@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMotion } from "@harbor/desktop-sdk/ui/useMotion";
+import { useMotion } from "@mistyberry/desktop-sdk/ui/useMotion";
 import { AlertTriangle, CheckCircle2, RotateCcw, ShieldAlert } from "lucide-vue-next";
 import { nextTick, ref, useId, watch } from "vue";
 import { t } from "../i18n";

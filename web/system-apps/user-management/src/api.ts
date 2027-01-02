@@ -1,4 +1,4 @@
-import { createDesktopClient, mapGridExportRows, type DesktopUsers } from "@harbor/desktop-sdk";
+import { createDesktopClient, mapGridExportRows, type DesktopUsers } from "@mistyberry/desktop-sdk";
 import {
   governance,
   projectRecord,

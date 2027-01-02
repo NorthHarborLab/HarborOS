@@ -1,4 +1,4 @@
-import type { createDesktopClient, DesktopNotification, DesktopDevTask } from "@harbor/desktop-sdk";
+import type { createDesktopClient, DesktopNotification, DesktopDevTask } from "@mistyberry/desktop-sdk";
 
 export type TaskInboxApi = Pick<
   ReturnType<typeof createDesktopClient>["notifications"],

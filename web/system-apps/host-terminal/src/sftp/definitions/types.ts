@@ -26,7 +26,7 @@ import type {
   DesktopSftpTransferStatus,
   DesktopSftpWriteTextInput,
   DesktopSftpWriteTextResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type {
   DesktopLocalFileEntry,

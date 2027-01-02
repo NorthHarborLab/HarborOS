@@ -5,7 +5,7 @@ import type {
   DesktopAppBackendResponse,
   DesktopAppBackendWireRequest,
   DesktopMethod,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { MindMemoryItemDto, MindOverviewResponse, MindTurnDto, MindTurnResultResponse, MindStreamFrameDto } from "./types";
 
 export function createMindPreviewBackend() {

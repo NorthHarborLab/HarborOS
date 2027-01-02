@@ -1,10 +1,10 @@
 # 0035 主脑前置能力收口 Wave 2: AI 预算配额脉冲, 受控派工工作树, 端侧中文 ONNX 向量与 Forge 沙箱外签名治理
 
-状态: 已采纳 (关联变更: `Harbor.AppSdk 0.2.0-dev.6`, `harbor-agent 1.5.0`, `Core/0022_forge_builds.sql`, `MicaOverlayHost`, `GovernanceCenterModal`)
+状态: 已采纳 (关联变更: `MistyBerry.AppSdk 0.2.0-dev.6`, `harbor-agent 1.5.0`, `Core/0022_forge_builds.sql`, `MicaOverlayHost`, `GovernanceCenterModal`)
 
 ## 背景和约束
 
-在 ADR 0032–0034 完成了潮汐调度, 进程树 RSS 硬限制, 统一治理中心骨架, 伴生浮层桥接, 账号级后台只读委托, 洁净室 `Harbor.McpBridge` 及 `harbor-agent 1.4.0` 派工接口骨架后, 进入 `harbor-mind` 主脑开发前仍存在以下前置闭环缺口:
+在 ADR 0032–0034 完成了潮汐调度, 进程树 RSS 硬限制, 统一治理中心骨架, 伴生浮层桥接, 账号级后台只读委托, 洁净室 `MistyBerry.McpBridge` 及 `harbor-agent 1.4.0` 派工接口骨架后, 进入 `harbor-mind` 主脑开发前仍存在以下前置闭环缺口:
 
 1. 只读观察缺少统一的 AI 预算使用量与本机 CLI 配额摘要接口及对应后台只读 MCP 工具。
 2. `GovernanceCenterModal` 尚缺 AI 待核对调用直结, 不可变异议意见查询与提交, Ulysses 时间锁 180s 冷静期与应急旁路 (Break-Glass) 交互仪式。
@@ -15,7 +15,7 @@
 
 ## 备选方案与决定
 
-1. **System Pulse AI 预算与 CLI 配额摘要 (`Harbor.AppSdk 0.2.0-dev.6`)**:
+1. **System Pulse AI 预算与 CLI 配额摘要 (`MistyBerry.AppSdk 0.2.0-dev.6`)**:
    - 新增 `GET /sdk/v1/ai/budget-summary` 与 `HarborSdkAiBudgetSummaryResponse`, 汇总 `ai_budget_policies` (`global`, `app:{id}`, `account:{id}`), 当日 UTC 已用/预占/未核对金额, 在途并发与非阻塞缓存的本机 CLI 配额窗口。
    - 新增静态 MCP 工具 `ai.quota` (`AllowBackgroundRead: true`), 目录由 33 扩展为 34 项, 严禁泄露密钥, token 或原始 prompt。
 2. **Governance Center 闭环与 Ulysses Break-Glass 谓词**:
@@ -38,6 +38,6 @@
 
 ## 影响与验证
 
-- 受影响组件: `Harbor.AppSdk` (`0.2.0-dev.6`), `Harbor.Kernel`, `Harbor.Agent` (`1.5.0`), Shell (`GovernanceCenterModal.vue`, `MicaOverlayHost.vue`), `scripts/verify/forge-sandbox-verify.sh`, `scripts/inference/*`, Playwright E2E (`notifications.spec.ts`, `governance-and-companion.spec.ts`)。
+- 受影响组件: `MistyBerry.AppSdk` (`0.2.0-dev.6`), `MistyBerry.Kernel`, `MistyBerry.Agent` (`1.5.0`), Shell (`GovernanceCenterModal.vue`, `MicaOverlayHost.vue`), `scripts/verify/forge-sandbox-verify.sh`, `scripts/inference/*`, Playwright E2E (`notifications.spec.ts`, `governance-and-companion.spec.ts`)。
 - 兼容与回退: `web/packages/*` 保持不变, npm SDK 产物字节不变; 线上升级前执行 SQLite 热备份与二进制备份, 不自动升级已安装的 `harbor-photos 0.8.0` / `harbor-agent 1.1.0`, 不修改现有应用能力授权, 不触碰 `/opt/harbor/ladder/`。
 - 验证矩阵: C# XML/风格/AOT 门禁, `dotnet test MistyBerry.slnx`, `TidalBenchmarks`, 4 路 Native AOT 发布, Shell 全部前端校验与 Playwright 测试, `check-packages.mjs`, `verify-app.sh apps/harbor-agent/manifest.json`, `LocalTextEmbeddingTests` 真实语义相似度测试, 以及 `forge-sandbox-verify.sh --build-source --stage-out` 无网构建验证。

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ActiveFilterBar, activeFilterItems } from "@harbor/desktop-sdk/ui/grid";
+import { ActiveFilterBar, activeFilterItems } from "@mistyberry/desktop-sdk/ui/grid";
 import { RefreshCw } from "lucide-vue-next";
 import MessageList from "./components/MessageList.vue";
 import MessageDetail from "./components/MessageDetail.vue";

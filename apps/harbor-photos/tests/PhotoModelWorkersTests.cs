@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 用隔离的本机管道和合成样本验证模型工作器复用边界

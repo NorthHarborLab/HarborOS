@@ -12,7 +12,7 @@ import type {
   DesktopIssueAcmeCertInput,
   DesktopOpenProxyPortIntent,
   DesktopSaveHostProxySiteInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type Client = ReturnType<typeof createDesktopClient>;
 export type Site = DesktopHostProxySite;
@@ -57,7 +57,7 @@ export type {
   DesktopHostGatewayOverview as Overview,
   DesktopIssueAcmeCertInput as AcmeIssueInput,
   DesktopHostLoadBalancingPolicy as LoadBalancingPolicy,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type SaveSitePayload = {
   draft: SiteDraft;
   autoAcme?: DesktopIssueAcmeCertInput;

@@ -1,4 +1,4 @@
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 规则集的可发布快照

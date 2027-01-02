@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
-import SearchBox from "@harbor/desktop-sdk/ui/SearchBox.vue";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
+import SearchBox from "@mistyberry/desktop-sdk/ui/SearchBox.vue";
 import { ArrowRight, BookOpen, Plug, Plus, RefreshCw } from "lucide-vue-next";
 import { t } from "./labels";
 import { names, targets, type Kind, type Manager, type Snapshot, type Target } from "./profile";

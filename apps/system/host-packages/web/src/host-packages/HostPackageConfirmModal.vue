@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostInstalledPackageItem } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopHostInstalledPackageItem } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { AlertTriangle, ShieldAlert } from "lucide-vue-next";
 import { computed } from "vue";
 import { formatBytes } from "./helpers";

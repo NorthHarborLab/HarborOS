@@ -1,4 +1,4 @@
-import type { DesktopGenerateDevSshKeyInput } from "@harbor/desktop-sdk";
+import type { DesktopGenerateDevSshKeyInput } from "@mistyberry/desktop-sdk";
 export interface SshKeyGenerateDraft {
   name: string;
   comment: string;

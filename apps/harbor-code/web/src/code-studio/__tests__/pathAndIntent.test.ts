@@ -1,4 +1,4 @@
-import { encodeAppIntent, openAppIntent, type DesktopOpenParams } from "@harbor/desktop-sdk";
+import { encodeAppIntent, openAppIntent, type DesktopOpenParams } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import {
   ancestorDirectoriesOf,

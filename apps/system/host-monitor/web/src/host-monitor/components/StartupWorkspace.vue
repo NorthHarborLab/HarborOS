@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { HostMonitorModuleApi } from "../api";
 import { startupColumns } from "../definitions/columns";

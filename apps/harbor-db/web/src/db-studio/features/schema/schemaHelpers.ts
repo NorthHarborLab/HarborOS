@@ -1,4 +1,4 @@
-import { createFallbackUuid, type DesktopDbEngine } from "@harbor/desktop-sdk";
+import { createFallbackUuid, type DesktopDbEngine } from "@mistyberry/desktop-sdk";
 import { st } from "./schemaLocale";
 import type {
   DataExportResult,

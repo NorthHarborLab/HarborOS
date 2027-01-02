@@ -4,7 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 
-namespace Harbor.ApiMan.Server;
+namespace MistyBerry.ApiMan.Server;
 
 /// <summary>
 /// 统一调试协议的网络边界和 HTTP 报文处理

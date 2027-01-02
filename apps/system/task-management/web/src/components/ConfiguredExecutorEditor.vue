@@ -4,8 +4,8 @@ import {
   type ConfiguredTaskExecutorInput,
   type ConfiguredTaskExecutorKind,
   type ConfiguredTaskExecutorRecord,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, ref, watch } from "vue";
 import { t } from "../i18n";
 

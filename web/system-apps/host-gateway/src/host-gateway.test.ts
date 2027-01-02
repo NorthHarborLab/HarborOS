@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DesktopHostGateway } from "@harbor/desktop-sdk";
+import type { DesktopHostGateway } from "@mistyberry/desktop-sdk";
 import { applyConfig, confirmChange, saveSite, gatewayError } from "./host-gateway/api";
 import {
   acmeCertInput,

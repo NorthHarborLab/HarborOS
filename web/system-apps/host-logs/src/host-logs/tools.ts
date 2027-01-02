@@ -1,4 +1,4 @@
-import type { DesktopHostToolchain, DesktopHostRegistry } from "@harbor/desktop-sdk";
+import type { DesktopHostToolchain, DesktopHostRegistry } from "@mistyberry/desktop-sdk";
 
 const categories: Record<string, string> = {
   runtime: "开发运行时",

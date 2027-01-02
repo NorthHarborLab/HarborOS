@@ -4,7 +4,7 @@ import type {
   DesktopAiModel,
   DesktopAiProvider,
   DesktopAiSettingsUpdate,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { plainDto } from "./plainDto";
 import type { SettingsRow, SettingsSection } from "./types";
 

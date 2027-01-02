@@ -1,6 +1,6 @@
 {
   "id": "user-management",
-  "packageName": "@harbor/user-management",
+  "packageName": "@mistyberry/user-management",
   "menuId": "identity.person",
   "name": "用户管理",
   "description": "管理系统用户的账号、资料、访问权限、会话与信任设备",

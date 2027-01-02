@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import FileIcon from "../extensions/FileIcon.vue";
 import { FileCode2, Search } from "lucide-vue-next";
 import { computed, ref, watch, nextTick } from "vue";

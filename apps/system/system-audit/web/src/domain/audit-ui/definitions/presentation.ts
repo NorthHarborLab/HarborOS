@@ -1,5 +1,5 @@
-import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import type { DesktopAuditRecord } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { desktopLocale, t } from "../i18n";
 import { auditFieldLabels, categoryLabels, outcomeLabels } from "./constants";
 import type { AuditDetailEntry } from "./types";

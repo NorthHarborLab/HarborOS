@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, defineAsyncComponent, onBeforeUnmount } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopDevCheckpoint,
   DesktopDevCheckpointPreview,
   DesktopDevGitFileStatus,
   DesktopDevRestoreScope,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   changedPaths,
   checkpointGroups,

@@ -1,5 +1,5 @@
 import { nextTick, onMounted, watch } from "vue";
-import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid, type VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { resource } from "./definitions/permissions";
 
 // overview 是完整快照，两张表共用同一次读取，不在客户端重新分页。

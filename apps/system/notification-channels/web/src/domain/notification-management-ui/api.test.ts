@@ -1,4 +1,4 @@
-import { setDesktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
+import { setDesktopLocale, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { errorMessage, gridPage, notifyAdminError } from "./api";
 import { channelColumns, policyColumns } from "./definitions/columns";

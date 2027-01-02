@@ -8,13 +8,13 @@ import {
   type DesktopImportTlsCertInput,
   type DesktopOpenParams,
   type DesktopOpenProxyPortIntent,
-} from "@harbor/desktop-sdk";
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
-import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
-import AppSidebarLayout from "@harbor/desktop-sdk/ui/AppSidebarLayout.vue";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+} from "@mistyberry/desktop-sdk";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
+import AppLoadingOverlay from "@mistyberry/desktop-sdk/ui/AppLoadingOverlay.vue";
+import AppSidebarLayout from "@mistyberry/desktop-sdk/ui/AppSidebarLayout.vue";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { applyConfig, buildConfirmationPrompt, confirmChange, gatewayError, saveSite } from "./api";
 import CertificateEditor from "./components/CertificateEditor.vue";

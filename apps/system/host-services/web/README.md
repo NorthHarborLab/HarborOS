@@ -11,7 +11,7 @@
 | 项目        | 当前源码声明                                                                    |
 | ----------- | ------------------------------------------------------------------------------- |
 | 应用 ID     | `host-services`                                                                 |
-| 包名 / 版本 | `@harbor/host-services` / `1.3.4`                                               |
+| 包名 / 版本 | `@mistyberry/host-services` / `1.3.4`                                               |
 | 菜单绑定    | `host.service`                                                                  |
 | 应用图标    | `harbor:host-services`                                                          |
 | 启动权限    | `host.service/read`                                                             |

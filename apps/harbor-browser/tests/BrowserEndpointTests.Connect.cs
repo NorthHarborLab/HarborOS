@@ -1,11 +1,11 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 使用真实前台 WebSocket 验证配对, 多浏览器和逐页授权

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostDiskTopology, DesktopHostDiskMountUsage } from "@harbor/desktop-sdk";
+import type { DesktopHostDiskTopology, DesktopHostDiskMountUsage } from "@mistyberry/desktop-sdk";
 import { computed, ref } from "vue";
 import { LockKeyhole } from "lucide-vue-next";
 import { useWorkspace } from "../api";

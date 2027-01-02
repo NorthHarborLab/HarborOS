@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon, FormModal } from "@harbor/desktop-sdk";
+import { AppIcon, FormModal } from "@mistyberry/desktop-sdk";
 import { reactive, watch } from "vue";
 import { getSectionColorLabel, t } from "../i18n";
 import type { SectionColor, StickyNote, UpdateNoteInput } from "../types";

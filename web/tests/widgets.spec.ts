@@ -256,7 +256,7 @@ test("resource widget layout, click details, resize, navigation and push-only mo
   await expect(
     main
       .getByTestId("processes-workspace")
-      .getByRole("button", { name: "Harbor.Workbench", exact: true })
+      .getByRole("button", { name: "MistyBerry.Workbench", exact: true })
       .filter({ visible: true })
       .first(),
   ).toBeVisible();

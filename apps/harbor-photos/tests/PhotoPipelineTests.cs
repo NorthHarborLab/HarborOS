@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 以合成授权和进度验证分页核权, 诊断边界和阶段提交

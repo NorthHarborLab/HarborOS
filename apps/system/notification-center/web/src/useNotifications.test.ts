@@ -2,7 +2,7 @@ import {
   setDesktopLocale,
   type DesktopBadge,
   type DesktopNotificationPage,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type * as VueModule from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { plainText } from "./definitions/presentation";
@@ -89,7 +89,7 @@ const harness = vi.hoisted(() => {
 });
 
 vi.mock("./api", () => ({ connectNotifications: () => harness.client }));
-vi.mock("@harbor/desktop-sdk/ui/theme", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/theme", () => ({
   bindModuleTheme: () => ({ initialize: vi.fn(), stop: vi.fn() }),
 }));
 vi.mock("vue", async (original) => ({

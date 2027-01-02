@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDesktopFormatters } from "@harbor/desktop-sdk";
+import { useDesktopFormatters } from "@mistyberry/desktop-sdk";
 import {
   formatTaskChipTime,
   isMcpProvenance,

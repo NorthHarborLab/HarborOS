@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 只复用本次正常解码已经读取的头信息, 不将缩略图或相机内嵌预览的面积当作原图面积

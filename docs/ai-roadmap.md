@@ -100,7 +100,7 @@
 ### 二、agy ACP 与 Codex App Server
 
 - 已实现。[发现](../apps/system/ai-runtime/server/Discovery.cs)和[隔离执行](../apps/system/ai-runtime/server/Streaming.cs)已使用 ACP。Codex 支持原生会话、审批、提问、追加指令、压缩、历史、分叉和工具目录。见 [Codex 交互边界](sdk.md#codex-工作区交互)。
-- 待补齐。[工作区启动路径](../kernel/Harbor.Kernel/SystemTools/AiCliService.Runtime.cs)仍使用 agy 单向输出。需要双向 ACP 初始化、创建与恢复会话、按能力选择模型和模式、增量与工具更新、权限请求、取消、断线处理以及可用的历史操作。每次依据引擎声明协商，不虚构平台没有的功能。隔离模式必须保持只读。Codex App Server 路径需回归。
+- 待补齐。[工作区启动路径](../kernel/MistyBerry.Kernel/SystemTools/AiCliService.Runtime.cs)仍使用 agy 单向输出。需要双向 ACP 初始化、创建与恢复会话、按能力选择模型和模式、增量与工具更新、权限请求、取消、断线处理以及可用的历史操作。每次依据引擎声明协商，不虚构平台没有的功能。隔离模式必须保持只读。Codex App Server 路径需回归。
 
 ### 三、Skill 与 MCP 注册和授权
 

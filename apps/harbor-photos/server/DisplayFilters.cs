@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 单独保存个人显示偏好, 不改变索引范围或任何共享权限

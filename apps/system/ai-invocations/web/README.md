@@ -1,6 +1,6 @@
 # 调用与用量
 
-查询工作台 AI 模型调用记录、令牌/媒体用量与估算成本账本。归属 `Harbor.AI` 模块，以独立前端工程构建，通过锁定版本 `@harbor/desktop-sdk` 与桌面 `Shell` 通信。
+查询工作台 AI 模型调用记录、令牌/媒体用量与估算成本账本。归属 `MistyBerry.AI` 模块，以独立前端工程构建，通过锁定版本 `@mistyberry/desktop-sdk` 与桌面 `Shell` 通信。
 
 ## 业务行为
 
@@ -16,7 +16,7 @@
 | 项目         | 当前源码声明                                                                    |
 | ------------ | ------------------------------------------------------------------------------- |
 | 应用 ID      | `ai-invocations`                                                                |
-| 包名 / 版本  | `@harbor/ai-invocations` / `1.1.5`                                             |
+| 包名 / 版本  | `@mistyberry/ai-invocations` / `1.1.5`                                             |
 | 菜单绑定     | `ai.invocation`                                                                 |
 | 启动权限模式 | `all`                                                                           |
 | 启动权限     | `ai.invocation/read`                                                            |

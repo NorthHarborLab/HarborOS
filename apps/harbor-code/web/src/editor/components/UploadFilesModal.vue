@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
-import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import TextInput from "@mistyberry/desktop-sdk/ui/TextInput.vue";
+import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@mistyberry/desktop-sdk";
 import {
   ArrowRight,
   ArrowUp,

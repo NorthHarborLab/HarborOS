@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { AppSidebarLayout, AppSplitPaneLayout, type AppNavItem } from "@harbor/desktop-sdk";
+import { AppSidebarLayout, AppSplitPaneLayout, type AppNavItem } from "@mistyberry/desktop-sdk";
 import { RefreshCw } from "lucide-vue-next";
 import MessageList from "./components/MessageList.vue";
 import MessageDetail from "./components/MessageDetail.vue";

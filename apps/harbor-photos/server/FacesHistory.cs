@@ -1,6 +1,6 @@
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 保留最近一次人物纠错涉及的标注, 授权收回或永久删除观测时同时失效

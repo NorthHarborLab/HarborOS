@@ -24,7 +24,7 @@ const sdk = vi.hoisted(() => ({
   clipboard: {},
 }));
 
-vi.mock("@harbor/desktop-sdk", () => ({ createDesktopClient: () => sdk }));
+vi.mock("@mistyberry/desktop-sdk", () => ({ createDesktopClient: () => sdk }));
 
 describe("MistyBerry File backend", () => {
   it("sends only the bytes in the chunk view and encodes session ids", async () => {

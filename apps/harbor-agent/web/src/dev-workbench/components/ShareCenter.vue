@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopDevQuotePreview,
   DesktopDevSession,
@@ -8,7 +8,7 @@ import type {
   DesktopDevShareDirection,
   DesktopDevSharePage,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";

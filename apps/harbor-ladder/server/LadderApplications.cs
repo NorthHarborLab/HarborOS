@@ -1,4 +1,4 @@
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 以实际可执行文件为聚合键, 桌面条目仅提供候选和展示名

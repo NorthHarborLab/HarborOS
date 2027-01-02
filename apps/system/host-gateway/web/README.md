@@ -31,6 +31,6 @@ pnpm run build
 在软件包根目录发布并测试原生后端。冒烟测试在临时目录使用 Unix 套接字、模拟内核 SDK 和本机 HTTP 上游，不会重载宿主服务。
 
 ```sh
-dotnet publish server/Harbor.Gateway.Server.csproj -c Release -r linux-x64
+dotnet publish server/MistyBerry.Gateway.Server.csproj -c Release -r linux-x64
 python3 server/smoke.py
 ```

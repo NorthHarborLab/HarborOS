@@ -5,7 +5,7 @@ import type {
   DesktopDevMerge,
   DesktopDevTeam,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { useTeamMerge } from "./useTeamMerge";
 const workspace = (id: string, projectId = "1"): DesktopDevWorkspace => ({
   projectId,

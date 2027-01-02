@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { copyTextToClipboard, type DesktopAiProvider } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, type DesktopAiProvider } from "@mistyberry/desktop-sdk";
 import { ChevronRight, Copy, Cpu, KeyRound, Server, ShieldCheck, Terminal } from "lucide-vue-next";
 import { computed } from "vue";
 import { t } from "./labels";

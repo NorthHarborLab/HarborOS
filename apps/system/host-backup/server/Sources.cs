@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.Win32.SafeHandles;
 
-namespace Harbor.Backup.Server;
+namespace MistyBerry.Backup.Server;
 
 /// <summary>
 /// 统一浏览和打包时的宿主路径检查与数据库发现

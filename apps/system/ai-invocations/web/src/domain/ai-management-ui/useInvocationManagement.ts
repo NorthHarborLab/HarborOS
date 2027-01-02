@@ -4,7 +4,7 @@ import {
   type DesktopAiInvocation,
   type DesktopAiInvocationQuery,
   type DesktopAiUsageQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, reactive } from "vue";
 import { connectAi, safeTotal } from "./api";
 import { presetDateRange, utcDateRange, type DatePreset } from "./definitions/dateRange";

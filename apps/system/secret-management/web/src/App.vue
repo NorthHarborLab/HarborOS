@@ -15,7 +15,7 @@ import {
   type DesktopSecretScope,
   type DesktopSshCaSettings,
   type DesktopUsbKeyStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   ChevronRight,
   LockKeyhole,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostDiskMountOptionFlags } from "@harbor/desktop-sdk";
+import type { DesktopHostDiskMountOptionFlags } from "@mistyberry/desktop-sdk";
 const flags = defineModel<DesktopHostDiskMountOptionFlags>({ required: true });
 </script>
 <template>

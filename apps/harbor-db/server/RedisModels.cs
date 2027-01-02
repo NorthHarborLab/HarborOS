@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示 Redis 键扫描结果中的单个键

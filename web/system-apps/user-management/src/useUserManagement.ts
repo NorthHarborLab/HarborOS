@@ -1,16 +1,16 @@
 import { accessFor, type GovernanceKind } from "./definitions/governance";
-import type { DesktopResourceSort, DesktopModulePermissionSnapshot } from "@harbor/desktop-sdk";
+import type { DesktopResourceSort, DesktopModulePermissionSnapshot } from "@mistyberry/desktop-sdk";
 import { selectedUserId } from "./definitions/directory";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import type { DesktopResourceQuerySchema } from "@harbor/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
+import type { DesktopResourceQuerySchema } from "@mistyberry/desktop-sdk";
 import {
   resourceQuery,
   type ResourceFilterDraft,
   normalizeRemoteSort,
   remoteSortConfig,
-} from "@harbor/desktop-sdk/ui/query/resourceQuery";
+} from "@mistyberry/desktop-sdk/ui/query/resourceQuery";
 import { connectUserManagement, errorMessage, errorStatus } from "./api";
 import { DEFAULT_LOGIN_SHELL, LOOKUP_PAGE_SIZE, PAGE_SIZE } from "./definitions/constants";
 import type { PersonAction } from "./definitions/permissions";

@@ -3,8 +3,8 @@ import type {
   DesktopEnumDictionaries,
   DesktopResourceQuerySchema,
   DesktopResourceSort,
-} from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+} from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type { PersonRow } from "../definitions/types";

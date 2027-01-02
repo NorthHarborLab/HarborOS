@@ -40,8 +40,8 @@ async function buildOne(app) {
   const manifestPath = resolve(app.directory, "desktop-package.jsonc");
   const manifest = parseSourceManifest(readFileSync(manifestPath, "utf8"), manifestPath);
   const pkgJson = JSON.parse(readFileSync(resolve(app.directory, "package.json"), "utf8"));
-  const expectedSdk = pkgJson.dependencies?.["@harbor/desktop-sdk"] ?? "";
-  const installedSdkPkg = resolve(app.directory, "node_modules/@harbor/desktop-sdk/package.json");
+  const expectedSdk = pkgJson.dependencies?.["@mistyberry/desktop-sdk"] ?? "";
+  const installedSdkPkg = resolve(app.directory, "node_modules/@mistyberry/desktop-sdk/package.json");
   let needsInstall = !existsSync(resolve(app.directory, "node_modules/.modules.yaml"));
   if (!needsInstall && existsSync(installedSdkPkg)) {
     const currentVer = JSON.parse(readFileSync(installedSdkPkg, "utf8")).version;

@@ -3,7 +3,7 @@ import type {
   DesktopAuditFieldName,
   DesktopAuditFilters,
   DesktopAuditRecord,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export interface AuditActions {
   export: boolean;

@@ -308,7 +308,7 @@ describe("discoverUnitTests", () => {
     const csharpSource = `
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 验证 [Fact] 注释中的标记不会被误判为测试方法
@@ -342,10 +342,10 @@ public sealed class OrderPipelineTests(ITestOutputHelper output)
       framework: "csharp",
       attributeOrCall: "Fact",
       name: "ShouldCreateOrderAsync",
-      namespaceName: "Harbor.Kernel.Tests",
+      namespaceName: "MistyBerry.Kernel.Tests",
       className: "OrderPipelineTests",
-      fullyQualifiedName: "Harbor.Kernel.Tests.OrderPipelineTests.ShouldCreateOrderAsync",
-      filter: "Harbor.Kernel.Tests.OrderPipelineTests.ShouldCreateOrderAsync",
+      fullyQualifiedName: "MistyBerry.Kernel.Tests.OrderPipelineTests.ShouldCreateOrderAsync",
+      filter: "MistyBerry.Kernel.Tests.OrderPipelineTests.ShouldCreateOrderAsync",
     });
     expect(discovered[0]!.attributeLine).toBeLessThan(discovered[0]!.declarationLine);
 
@@ -354,8 +354,8 @@ public sealed class OrderPipelineTests(ITestOutputHelper output)
       framework: "csharp",
       attributeOrCall: "Theory",
       name: "ShouldComputeDiscount",
-      fullyQualifiedName: "Harbor.Kernel.Tests.OrderPipelineTests.ShouldComputeDiscount",
-      filter: "Harbor.Kernel.Tests.OrderPipelineTests.ShouldComputeDiscount",
+      fullyQualifiedName: "MistyBerry.Kernel.Tests.OrderPipelineTests.ShouldComputeDiscount",
+      filter: "MistyBerry.Kernel.Tests.OrderPipelineTests.ShouldComputeDiscount",
     });
   });
 
@@ -419,7 +419,7 @@ describe("parseLspInlayHints & editor option helpers", () => {
         kind: 1,
         paddingLeft: false,
         paddingRight: true,
-        tooltip: { kind: "markdown", value: "`Harbor.Orders.OrderSummary`" },
+        tooltip: { kind: "markdown", value: "`MistyBerry.Orders.OrderSummary`" },
         textEdits: [
           {
             range: {
@@ -450,7 +450,7 @@ describe("parseLspInlayHints & editor option helpers", () => {
       kind: 1,
       paddingLeft: false,
       paddingRight: true,
-      tooltip: { kind: "markdown", value: "`Harbor.Orders.OrderSummary`" },
+      tooltip: { kind: "markdown", value: "`MistyBerry.Orders.OrderSummary`" },
       textEdits: [
         {
           range: {

@@ -34,5 +34,5 @@ pnpm run lint
 pnpm run typecheck
 pnpm run test
 pnpm run build
-dotnet publish ../server/Harbor.Backup.Server.csproj -c Release -r linux-x64
+dotnet publish ../server/MistyBerry.Backup.Server.csproj -c Release -r linux-x64
 ```

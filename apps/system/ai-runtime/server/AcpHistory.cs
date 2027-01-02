@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 以工作区为边界处理 ACP 历史, 仅返回对话文本和受限元数据

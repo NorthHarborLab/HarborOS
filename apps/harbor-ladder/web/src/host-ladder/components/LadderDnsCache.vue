@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { RefreshCw, Trash2 } from "lucide-vue-next";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { callJson } from "../api";
 import type { Client } from "../definitions/types";
 import { dnsRows, dnsText as t, type DnsSnapshot, type DnsKey, type DnsAnswer } from "../dnsCache";

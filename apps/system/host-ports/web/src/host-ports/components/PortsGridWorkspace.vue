@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopMatchedIntentHandler } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopMatchedIntentHandler } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown, Shield } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { HostPortsModuleApi } from "../api";

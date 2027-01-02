@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { AlertTriangle } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import type { DesktopHostPortItem, TerminateSignalKind } from "../definitions/types";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppLoadingState, EmptyState, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { AppLoadingState, EmptyState, type AppFeedbackController } from "@mistyberry/desktop-sdk";
 import { RefreshCw, Search } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import type { LogsApi } from "../api";

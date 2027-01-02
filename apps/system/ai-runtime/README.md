@@ -1,6 +1,6 @@
 # MistyBerry AI Runtime
 
-`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 Harbor.AppSdk 0.6.0 的数据契约。MistyBerry Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
+`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 MistyBerry.AppSdk 0.6.0 的数据契约。MistyBerry Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
 
 ## 统一引擎与本机同步
 
@@ -45,7 +45,7 @@ export HARBOR_STAGE_PARENT="$(mktemp -d)"
 bash scripts/verify/verify-app.sh apps/system/ai-runtime/manifest.json
 export HARBOR_AI_RUNTIME_STAGE="$HARBOR_STAGE_PARENT/ai-runtime"
 bash scripts/verify/ai-runtime-native.sh
-dotnet test tests/Harbor.Kernel.Tests -c Release --no-build --filter 'FullyQualifiedName~AiCliStreamTurnTests|FullyQualifiedName~CompatibleChatAndFailure|FullyQualifiedName~EmbeddingsReserveBeforeDispatchAndReconcileOnRestart'
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-build --filter 'FullyQualifiedName~AiCliStreamTurnTests|FullyQualifiedName~CompatibleChatAndFailure|FullyQualifiedName~EmbeddingsReserveBeforeDispatchAndReconcileOnRestart'
 ```
 
 原生验证使用 Bubblewrap 隔离网络、进程与文件系统。在沙箱中用临时发布者签发工厂包，再用同一二进制生成下一补丁版本。通过实际管理 API 验证模型调用、热升级和回退，检查内核进程号不变且后台进程号分别改变。该测试仅使用回环模拟模型。若还保留了上一版候选目录，可将 `HARBOR_AI_RUNTIME_BASELINE_STAGE` 指向旧的单包目录，再执行 `bash scripts/verify/ai-runtime-native.sh manual`。脚本会强制核对二进制不同、版本升高以及手动确认前尚未安装。

@@ -16,7 +16,7 @@ function fixture(t, dependencies = {}) {
   writeFileSync(
     resolve(directory, "package.json"),
     JSON.stringify({
-      dependencies: { "@harbor/desktop-sdk": "file:vendor/sdk-2.0.0.tgz", ...dependencies },
+      dependencies: { "@mistyberry/desktop-sdk": "file:vendor/sdk-2.0.0.tgz", ...dependencies },
     }),
   );
   return { directory, name: "fixture" };
@@ -27,7 +27,7 @@ test("allows local code and a portable versioned SDK artifact without enforcing 
   writeFileSync(resolve(app.directory, "src/local.css"), "");
   writeFileSync(
     resolve(app.directory, "src/App.ts"),
-    'import { createDesktopClient } from "@harbor/desktop-sdk"; import "./local.css";',
+    'import { createDesktopClient } from "@mistyberry/desktop-sdk"; import "./local.css";',
   );
   assert.deepEqual(checkModule(app), []);
 });
@@ -127,7 +127,7 @@ test("checks each desktop SDK consumer against its own immutable release", (t) =
     applications: { first: "1.0.0", second: "2.0.0" },
   };
   const first = "vendor/harbor-desktop-sdk-1.0.0.tgz";
-  const second = "vendor/harbor-desktop-sdk-2.0.0.tgz";
+  const second = "vendor/mistyberry-desktop-sdk-2.0.0.tgz";
   writeFileSync(resolve(directory, first), "first");
   writeFileSync(resolve(directory, second), "second");
   const check = (id, file) => checkDesktopSdk(lock, id, directory, "file:" + file);

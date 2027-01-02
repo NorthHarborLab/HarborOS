@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 解析 Redis 命令行并按命令名判定写命令与硬性禁止的危险命令

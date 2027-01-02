@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from "vue";
 import ContainerDialog from "./ContainerDialog.vue";
-import type { DesktopDevWorkbench, DesktopDevContainer, DesktopSudo } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench, DesktopDevContainer, DesktopSudo } from "@mistyberry/desktop-sdk";
 import { matchesContainer, type TerminalTarget } from "../helpers/workspaceTerminal";
 import type { RunStorage } from "../helpers/runProfiles";
 import RunProfileDialog from "./RunProfileDialog.vue";

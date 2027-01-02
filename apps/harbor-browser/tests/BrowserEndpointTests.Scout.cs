@@ -1,12 +1,12 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk.Testing;
-using Harbor.Browser.Server;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Browser.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 经回环网关和真实私库验证探索舱, 公网和图形单元全部使用离线替身

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MonitorFrame, MonitorSummary } from "@harbor/desktop-sdk";
+import type { MonitorFrame, MonitorSummary } from "@mistyberry/desktop-sdk";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import {

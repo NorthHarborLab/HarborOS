@@ -1,4 +1,4 @@
-import type { DesktopHostLogs, DesktopHostLogQueryResult } from "@harbor/desktop-sdk";
+import type { DesktopHostLogs, DesktopHostLogQueryResult } from "@mistyberry/desktop-sdk";
 import { effectScope, nextTick, ref, type EffectScope } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultFilters } from "./definitions/constants";

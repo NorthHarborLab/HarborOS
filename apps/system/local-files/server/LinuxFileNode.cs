@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 通过 openat2 禁止路径中的链接跳转, 使用固定描述符访问已核验对象

@@ -1,10 +1,10 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk.Testing;
+using MistyBerry.AppSdk.Testing;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 使用实际顺序包通道验证文件交付和原生收藏事件

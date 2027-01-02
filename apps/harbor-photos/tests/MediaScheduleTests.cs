@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 校验应用层临时并发档位, 续期和匿名重复诊断

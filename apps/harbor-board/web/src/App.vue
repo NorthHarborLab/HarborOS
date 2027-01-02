@@ -10,7 +10,7 @@ import {
   useHarborDesktop,
   useWindowIntent,
   type AppNavItem,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { createBoardApi } from "./api";
 import {

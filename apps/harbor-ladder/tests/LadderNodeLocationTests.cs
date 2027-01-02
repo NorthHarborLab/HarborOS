@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 通过内存控制通道及本地规则夹具验证节点入口归属查询, 全程不访问真实网络

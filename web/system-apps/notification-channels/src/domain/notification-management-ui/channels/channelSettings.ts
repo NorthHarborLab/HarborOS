@@ -3,7 +3,7 @@ import type {
   DesktopNotificationChannelUpdate,
   DesktopNotificationAdminAccess,
   DesktopNotificationChannelEditableField,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { senderSecretReferenceView } from "./senderSecretReference";
 
 export type ChannelKind = "email" | "telegram" | "webhook";

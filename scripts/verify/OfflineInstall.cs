@@ -1,15 +1,15 @@
 using System.Security.Cryptography;
-using Harbor.Kernel.Configuration;
-using Harbor.Kernel.Packages;
-using Harbor.Packager;
-using Harbor.Sqlite;
-using Harbor.Kernel.Core;
+using MistyBerry.Kernel.Configuration;
+using MistyBerry.Kernel.Packages;
+using MistyBerry.Packager;
+using MistyBerry.Sqlite;
+using MistyBerry.Kernel.Core;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 使用全新私有目录验证出厂包离线引导及重启

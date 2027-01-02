@@ -1,4 +1,4 @@
-import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import type { FlattenedTreeRow } from "../definitions/types";
 
 export interface ExplorerRow extends FlattenedTreeRow {

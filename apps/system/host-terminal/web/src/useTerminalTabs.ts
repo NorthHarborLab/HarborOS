@@ -1,4 +1,4 @@
-import type { DesktopRemoteHostItem } from "@harbor/desktop-sdk";
+import type { DesktopRemoteHostItem } from "@mistyberry/desktop-sdk";
 import { computed, ref } from "vue";
 import { buildLocalUserTabPresentation, formatHostEndpoint } from "./definitions/hostHelpers";
 import { createInitialTerminalSessionState } from "./definitions/terminalProtocol";

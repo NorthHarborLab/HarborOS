@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
-import { useAppFeedback, type DesktopDevEditor } from "@harbor/desktop-sdk";
+import TextInput from "@mistyberry/desktop-sdk/ui/TextInput.vue";
+import { useAppFeedback, type DesktopDevEditor } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
 import { ArrowUp, Folder, ArrowRight, ChevronRight } from "lucide-vue-next";
 import { computed, ref, watch, onBeforeUnmount } from "vue";

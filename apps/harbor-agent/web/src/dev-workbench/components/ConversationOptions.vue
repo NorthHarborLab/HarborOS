@@ -33,7 +33,7 @@ import {
   type AgentCatalog,
   type AiSection,
 } from "../helpers/engineRoutes";
-import { formatUtcToDesktopDateTime, type DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import { formatUtcToDesktopDateTime, type DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import { quotaWindowName } from "../helpers/quotaWindow";
 import ComposerPopover from "./ComposerPopover.vue";
 

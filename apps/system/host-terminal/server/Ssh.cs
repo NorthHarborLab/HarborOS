@@ -4,10 +4,10 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using Microsoft.Win32.SafeHandles;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 扫描得到的主机公钥

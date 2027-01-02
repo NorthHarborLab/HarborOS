@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { CheckCircle2, XCircle, Download, ImagePlus, MessageSquarePlus } from "lucide-vue-next";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { tAgent as t } from "../agentLocale";
 import {
   resultLabel,

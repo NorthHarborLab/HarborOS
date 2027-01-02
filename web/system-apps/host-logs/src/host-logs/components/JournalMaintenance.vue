@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { Archive, Trash2, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { errorMessage, type LogsApi } from "../api";

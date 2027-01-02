@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeAppIntent, setDesktopLocale } from "@harbor/desktop-sdk";
+import { encodeAppIntent, setDesktopLocale } from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { operationMessage } from "../operationMessages";
 import { createTerminalSftpApi } from "./api";

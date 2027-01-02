@@ -15,14 +15,14 @@
 
 ## 数据访问
 
-- 内核业务通过 [Harbor.Sqlite](../kernel/Harbor.Sqlite/) 的查询、事务和写门控访问数据库。全仓禁止在该库之外直接 `new SqliteConnection` 或 `new SqliteCommand`。禁止以别名、工厂或反射分散创建连接来规避写入审阅。
+- 内核业务通过 [MistyBerry.Sqlite](../kernel/MistyBerry.Sqlite/) 的查询、事务和写门控访问数据库。全仓禁止在该库之外直接 `new SqliteConnection` 或 `new SqliteCommand`。禁止以别名、工厂或反射分散创建连接来规避写入审阅。
 - 应用私有存储由应用数据访问层统一管理连接、参数、写入串行化、事务和释放。应用不得为复用内核实现而添加源码引用。公开 SDK 没有合适封装时，应先设计版本化访问契约，列出已有调用的迁移计划。私有库的所有权不会解除 C# 构造限制。
 - SQL 值使用参数绑定，动态列名和排序方向使用白名单。写事务尽量短，避免在事务中等待外部进程或网络。重试必须有上限、取消处理和幂等依据。跨库或外部副作用需明确失败补偿和恢复顺序。
 - `local-files` 必须把 `.harborignore` 和 `.nomedia` 作为无条件子树排除标记，空文件和非空文件都生效，独立于普通忽略规则。`local_file_privacy_exclusions` 在列举、搜索、读取、传输、监听中均须生效。检查增量索引、移动及缓存刷新，按需计算 `content_sha256`。
 
 ## 迁移和恢复
 
-1. 在 [Migrations](../kernel/Harbor.Kernel/Migrations/) 的所属库目录追加版本化 SQL，已发布脚本保持不变。滚动审计库与应用私有库按其初始化机制单独测试。
+1. 在 [Migrations](../kernel/MistyBerry.Kernel/Migrations/) 的所属库目录追加版本化 SQL，已发布脚本保持不变。滚动审计库与应用私有库按其初始化机制单独测试。
 2. 审阅数据量、索引、锁等待、磁盘需求、新旧版本兼容性和回退策略。破坏性变更先安排备份与验证恢复，优先分阶段增加、迁移、切换、清理。
 3. 用空库、受支持的旧库副本、重复启动与中断恢复验证。记录迁移前后版本、行数或业务校验值、约束和关键查询结果。不得在用户生产库试跑。
 4. 在线备份使用 [SQLite 一致性快照](https://www.sqlite.org/backup.html)或经验证的等效机制。单库快照不保证跨库一致性，必要时暂停写入并记录共同恢复点。禁止只复制活跃主库或手工删除 [WAL](https://www.sqlite.org/wal.html)。具体恢复顺序见[部署手册](deployment.md)。

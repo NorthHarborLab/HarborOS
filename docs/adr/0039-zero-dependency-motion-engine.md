@@ -1,16 +1,16 @@
 # 0039 内置零依赖合成层动效引擎替代 GSAP
 
-状态：已采纳（关联变更：`web/packages/ui/src/motionEngine.ts`、`@desktop/ui/motionEngine`、`@harbor/desktop-sdk 1.2.1`、桌面 Shell 动效原语及配套设计/工程文档）。部分替代 [0036 前后端 SDK 中间版本升级、标准布局与动效体系及全量应用重构](0036-sdk-layout-motion-and-ecosystem-v2.md) 中的 GSAP 动画引擎选型；保留 0036 的标准布局、公开动效 API、时长/缓动参数、加载态与宿主反馈规范。
+状态：已采纳（关联变更：`web/packages/ui/src/motionEngine.ts`、`@desktop/ui/motionEngine`、`@mistyberry/desktop-sdk 1.2.1`、桌面 Shell 动效原语及配套设计/工程文档）。部分替代 [0036 前后端 SDK 中间版本升级、标准布局与动效体系及全量应用重构](0036-sdk-layout-motion-and-ecosystem-v2.md) 中的 GSAP 动画引擎选型；保留 0036 的标准布局、公开动效 API、时长/缓动参数、加载态与宿主反馈规范。
 
 ## 背景和约束
 
-在 [ADR 0036](0036-sdk-layout-motion-and-ecosystem-v2.md) 中，桌面外壳与 `@harbor/desktop-sdk 1.2.0` 采用 `gsap`（`^3.15.0`）作为唯一 JS 动画引擎。后续审视依赖合规与包体边界时发现以下问题：
+在 [ADR 0036](0036-sdk-layout-motion-and-ecosystem-v2.md) 中，桌面外壳与 `@mistyberry/desktop-sdk 1.2.0` 采用 `gsap`（`^3.15.0`）作为唯一 JS 动画引擎。后续审视依赖合规与包体边界时发现以下问题：
 
 1. **专有许可合规风险**：`gsap` 使用 Webflow Standard "No Charge" 专有许可协议，并非 OSI 认证开源许可，在第三方集成、再分发或企业合规审计中会引入外部专有依赖边界。
 2. **能力过度耦合与包体积冗余**：MistyBerry 桌面与 `.hpkg` 前端严格遵循 [UI 视觉设计规范](../ui-design-system.md)，实际仅需短时合成层补间（`transform` 的 `translate3d` / `scale` 与 `opacity`，常规 `<= 260ms`、页面切换 `<= 220ms`）、标准多项式缓动（`power2.in` / `power2.out` / `power3.out`）、可中断覆盖、`clearProps` 内联样式清理、`prefers-reduced-motion` 跳过以及 Vue `Teleport` 卸载期安全收尾，不需要通用时间线或插件生态。
 3. **兼容性与不可变制品约束**：
    - 必须 100% 保持既有公开 Vue 动效契约（`useMotion`、`MotionTransition`、`AppPageTransition`、`vInteractive`）、过渡时长、精确数学缓动曲线与 `prefers-reduced-motion` / `Teleport` 行为不变。
-   - 依据 [SDK 契约](../sdk.md) 的同名同版本不可变原则，已发布的 `@harbor/desktop-sdk 1.2.0` 归档必须保持字节不变；移除 `gsap` 依赖须通过补丁版本 **`1.2.1`** 发布。
+   - 依据 [SDK 契约](../sdk.md) 的同名同版本不可变原则，已发布的 `@mistyberry/desktop-sdk 1.2.0` 归档必须保持字节不变；移除 `gsap` 依赖须通过补丁版本 **`1.2.1`** 发布。
    - 引擎实现须通过 `web/scripts/build-sdk.mjs` 的纯 DOM 严格 TypeScript 编译配置（`strict`、`noUncheckedIndexedAccess`、`verbatimModuleSyntax`、零 Node 全局类型依赖）。
 
 ## 备选方案与决定
@@ -30,7 +30,7 @@
 2. **全量替换内部调用并冻结外部动画库引入**：
    - 将 `web/packages/ui/src/{useMotion.ts,pageTransition.ts,interaction.ts}` 与 `web/apps/shell/src/components/{WindowFrame.vue,MicaOverlayHost.vue}` 全部切换至内置引擎，对外 100% 保留 `useMotion`、`MotionTransition`、`AppPageTransition`、`vInteractive` 接口、时长与 `prefersReducedMotion()` 行为。
    - 从 `web/package.json`、`web/packages/module-sdk/package.json` 及工作区锁文件移除 `gsap`，后续禁止引入 `gsap` 或任何第二套第三方 JS 动画库。
-3. **发布 `@harbor/desktop-sdk 1.2.1` 并保留 `1.2.0` 归档不可变**：
+3. **发布 `@mistyberry/desktop-sdk 1.2.1` 并保留 `1.2.0` 归档不可变**：
    - 将 `web/packages/module-sdk/package.json` 升级至 **`1.2.1`**，导出 `.artifacts/sdk/npm/harbor-desktop-sdk-1.2.1.tgz`；历史归档 `harbor-desktop-sdk-1.2.0.tgz` 保持字节不变以保障既有已锁定包的可复现构建。
 
 ## 影响与验证

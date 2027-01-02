@@ -5,7 +5,7 @@ import {
   type DesktopHostBackupItem,
   type DesktopHostBackupList,
   type DesktopHostBackupPlan,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 type Client = ReturnType<typeof createDesktopClient>;
 type Request = Parameters<Client["appBackend"]["request"]>[0];

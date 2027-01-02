@@ -21,7 +21,7 @@
 - 浏览器使用仓库外的模拟桌面客户端。已检查模板填参、手动端口校验、加入草稿、预检、模拟应用与确认、刷新后检索、删除及立即回滚、只读入口、暂停采样和单条规则趋势。暗色用 65 条规则翻至第 2 页，再切换禁行，回到第 1 页并显示 24 条匹配记录。
 - 浏览器控制台在临时 iframe 对照和窄窗页面切换时出现 MutationObserver 的非 Node 参数错误。独立打开主界面及模拟写入流程未复现，未确定该提示来源。
 - 独立项目执行 `corepack pnpm install --frozen-lockfile`、`format`、`format:check`、`lint`、`typecheck`、`test` 和 `build`。首次测试 15 通过、1 失败，端口校验用例补齐有效网段后 16 通过，追加 5 个回归用例后共 21 通过、0 失败、0 跳过。仓库外复制后冻结安装、全量检查、21 个测试、构建与 `corepack pnpm package` 均通过。Vite 提示主包大于 500 kB。该模块无独立布局检查脚本。
-- .NET SDK 11.0.100。仓库根执行 `dotnet restore tests/Harbor.Host.Tests/Harbor.Host.Tests.csproj --locked-mode -m:1`。首次发布因 MSBuild 创建临时脚本失败，更换临时目录后 `dotnet publish src/services/Harbor.Host/Harbor.Host.csproj -c Release --no-restore -m:1` 指定仓库外输出成功。`dotnet test tests/Harbor.Host.Tests/Harbor.Host.Tests.csproj -c Release -m:1 --no-restore --filter 'FullyQualifiedName~Firewall|FullyQualifiedName~HostIdentityAuthorizationIntegrationTests'` 通过 2、失败 0、跳过 0。
+- .NET SDK 11.0.100。仓库根执行 `dotnet restore tests/MistyBerry.Host.Tests/MistyBerry.Host.Tests.csproj --locked-mode -m:1`。首次发布因 MSBuild 创建临时脚本失败，更换临时目录后 `dotnet publish src/services/MistyBerry.Host/MistyBerry.Host.csproj -c Release --no-restore -m:1` 指定仓库外输出成功。`dotnet test tests/MistyBerry.Host.Tests/MistyBerry.Host.Tests.csproj -c Release -m:1 --no-restore --filter 'FullyQualifiedName~Firewall|FullyQualifiedName~HostIdentityAuthorizationIntegrationTests'` 通过 2、失败 0、跳过 0。
 - 尚未部署、连接真实宿主机进行浏览器写入验收或验证实际流量。安装后需核对应用版本、权限目录版本及管理员授权，再在获准的测试主机核对实际计数、保存与超时回滚。
 
 仅针对上述设计对照及模拟交互，未发现未解决的 P0、P1 或 P2 视觉问题。

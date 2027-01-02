@@ -20,7 +20,7 @@ import {
   type DesktopHostDockerStackSummary,
   type DesktopHostDockerStreamJob,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { BrushCleaning, RefreshCw, Shield, ShieldAlert, ShieldCheck } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { createHostDockerModuleApi } from "./api";

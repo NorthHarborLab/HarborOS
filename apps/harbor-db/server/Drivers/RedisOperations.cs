@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-namespace Harbor.DataStudio.Drivers;
+namespace MistyBerry.DataStudio.Drivers;
 
 /// <summary>
 /// 将 RESP2 响应映射为工作台的键, 集合与命令结果

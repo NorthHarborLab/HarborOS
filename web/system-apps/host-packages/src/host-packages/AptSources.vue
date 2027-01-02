@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopAptSource, DesktopAptSourceChange } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAptSource, DesktopAptSourceChange } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { aptSourceColumns } from "./columns";
 import { formatPackageErrorMessage, isConflictError, isUserCancelledError } from "./helpers";

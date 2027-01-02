@@ -4,7 +4,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
 
-namespace Harbor.DataStudio.Drivers;
+namespace MistyBerry.DataStudio.Drivers;
 
 /// <summary>
 /// 提供关系型数据工作台驱动共用的单元格安全格式化, 标识符方言转义, 参数化过滤构造与结果集限流读取能力

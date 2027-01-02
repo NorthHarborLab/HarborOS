@@ -1,6 +1,6 @@
 # 系统审计
 
-[系统审计](desktop-package.jsonc) 由 Harbor.Audit 提供，桌面和开始菜单统一绑定 `audit.system`。权限目录中该资源名为“系统操作审计”。应用使用锁定的 SDK 与 Shell 通信。
+[系统审计](desktop-package.jsonc) 由 MistyBerry.Audit 提供，桌面和开始菜单统一绑定 `audit.system`。权限目录中该资源名为“系统操作审计”。应用使用锁定的 SDK 与 Shell 通信。
 
 ## 业务行为
 
@@ -25,7 +25,7 @@
 | 项目         | 当前源码声明                                                                                 |
 | ------------ | -------------------------------------------------------------------------------------------- |
 | 应用 ID      | `system-audit`                                                                               |
-| 包名 / 版本  | `@harbor/system-audit` / `1.1.1`                                                             |
+| 包名 / 版本  | `@mistyberry/system-audit` / `1.1.1`                                                             |
 | 菜单绑定     | `audit.system`                                                                               |
 | 启动权限模式 | `any`                                                                                        |
 | 启动权限     | `audit.event/read`, `audit.system/read`, `audit.settings/read`                               |

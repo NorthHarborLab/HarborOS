@@ -16,7 +16,7 @@ export const sampleProcess = {
   startTimeUtc: "2026-12-20T00:00:00Z",
   cpuTimeSeconds: 42.3,
   unitName: "harbor-workbench.service",
-  commandLine: "/usr/bin/dotnet Harbor.Workbench.dll",
+  commandLine: "/usr/bin/dotnet MistyBerry.Workbench.dll",
   isProtected: true,
 };
 

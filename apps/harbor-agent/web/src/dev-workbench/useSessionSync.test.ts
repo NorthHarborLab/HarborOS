@@ -5,7 +5,7 @@ import type {
   DesktopDevSessionEvent,
   DesktopDevSessionEventsResult,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { useSessionSync } from "./useSessionSync";
 
 const initial: DesktopDevSession = {

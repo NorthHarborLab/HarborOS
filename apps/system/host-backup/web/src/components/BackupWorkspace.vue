@@ -13,8 +13,8 @@ import {
   type DesktopHostBackupPlan,
   type DesktopHostBackupTargets,
   type DesktopSaveHostBackupPlanInput,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { downloadBackup, loadBackups, resource } from "../api";
 import { backupLocale, t } from "../backupMessages";

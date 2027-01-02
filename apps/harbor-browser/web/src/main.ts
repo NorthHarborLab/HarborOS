@@ -1,4 +1,4 @@
-import "@harbor/desktop-sdk/theme.css";
+import "@mistyberry/desktop-sdk/theme.css";
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./browser.css";
@@ -7,7 +7,7 @@ import "./menuBar.css";
 async function bootstrap(): Promise<void> {
   if (import.meta.env.DEV && window.parent === window) {
     const [{ startDesktopPreview }, { createBrowserPreviewHandlers }] = await Promise.all([
-      import("@harbor/desktop-sdk/devtools"),
+      import("@mistyberry/desktop-sdk/devtools"),
       import("./preview"),
     ]);
     const preview = startDesktopPreview({

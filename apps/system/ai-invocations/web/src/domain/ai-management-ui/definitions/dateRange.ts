@@ -1,4 +1,4 @@
-import { formatDesktopDate, toDesktopZonedParts } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDate, toDesktopZonedParts } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { t } from "../i18n";
 
 export type DatePreset = "custom" | "last-30-days" | "last-7-days" | "today" | "yesterday";

@@ -1,6 +1,6 @@
 {
   "id": "ai-playground",
-  "packageName": "@harbor/ai-playground",
+  "packageName": "@mistyberry/ai-playground",
   "menuId": "ai.model",
   "name": "AI 测试",
   "description": "按模型能力直接测试文字、视觉、翻译、向量与媒体生成能力",

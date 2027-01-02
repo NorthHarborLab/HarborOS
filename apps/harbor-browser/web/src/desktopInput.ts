@@ -1,4 +1,4 @@
-import { copyTextToClipboard, type DesktopWindowDrag } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, type DesktopWindowDrag } from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 import type { DesktopGesture } from "./types";
 import type { ViewportSessionController } from "./viewportController";

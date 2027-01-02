@@ -1,4 +1,4 @@
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { t } from "../i18n";
 import type { Certificate, Site } from "./types";
 

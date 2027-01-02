@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { ENGINE_META } from "../definitions/constants";
 import type { DesktopDbConnection } from "../definitions/types";
 

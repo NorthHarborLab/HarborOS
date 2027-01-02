@@ -5,7 +5,7 @@ import type {
   DesktopHostSmartDecodedAttribute as Attribute,
   DesktopHostSmartSnapshotDetail as Snapshot,
   DesktopHostSmartSelfTestInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch, shallowRef } from "vue";
 import { useWorkspace } from "../api";
 import { health } from "../definitions/constants";

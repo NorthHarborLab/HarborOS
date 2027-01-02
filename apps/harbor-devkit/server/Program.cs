@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.DevKit.Server;
+namespace MistyBerry.DevKit.Server;
 
 /// <summary>
 /// 启动开发者工作箱零反射 Native AOT 后端并挂载网关路由

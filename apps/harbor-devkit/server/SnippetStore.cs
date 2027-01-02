@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Harbor.DevKit.Server;
+namespace MistyBerry.DevKit.Server;
 
 /// <summary>
 /// 串行执行应用实例内的片段读取和原子更新

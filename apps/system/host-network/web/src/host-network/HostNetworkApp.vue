@@ -10,7 +10,7 @@ import {
   type AppNavItem,
   type DesktopOpenParams,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import {
   clearCachedRollbackToken,

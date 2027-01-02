@@ -5,7 +5,7 @@ import type {
   DesktopUserCreate,
   DesktopUserPatch,
   DesktopUserReason,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { PersonAction } from "./permissions";
 
 export type PersonRow = DesktopUser;

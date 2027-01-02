@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopNotificationsAdmin, DesktopNotificationChannel } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopNotificationsAdmin, DesktopNotificationChannel } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { reactive, ref } from "vue";
 import { channelKind, testTarget } from "./channelSettings";
 import { errorMessage } from "../api";

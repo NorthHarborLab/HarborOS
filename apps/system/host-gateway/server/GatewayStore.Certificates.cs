@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 保存网关证书元数据与单例续期策略

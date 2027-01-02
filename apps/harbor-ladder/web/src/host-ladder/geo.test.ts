@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { LadderPolicy } from "@harbor/desktop-sdk";
+import type { LadderPolicy } from "@mistyberry/desktop-sdk";
 import { geoPolicy, missing, single } from "./geo";
 
 it("keeps app bindings, orders domains ahead of CIDRs and preserves rule identities", () => {

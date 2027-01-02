@@ -1,9 +1,9 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 单次授权调用对应一条内核连接, 多次调用仅共享当前待审批的轮次索引

@@ -3,7 +3,7 @@ import {
   type DesktopEnumDictionaries,
   type DesktopEnumDictionary,
   type DesktopLocaleCode,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { InterfaceKind, PersistenceBackend, WireGuardMode } from "./types";
 
 export const NETWORK_DICTIONARY = {

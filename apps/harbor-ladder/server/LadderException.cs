@@ -1,4 +1,4 @@
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 表示 MistyBerry Ladder 分流引擎或受控通道拒绝的结构化异常

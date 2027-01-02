@@ -7,7 +7,7 @@ using MySqlConnector;
 using Npgsql;
 using SQLitePCL;
 
-namespace Harbor.DataStudio.Drivers;
+namespace MistyBerry.DataStudio.Drivers;
 
 /// <summary>
 /// 封装共享 PostgreSQL 数据源的非拥有租约句柄, 防止外层 await using 误销毁全局连接池
@@ -471,7 +471,7 @@ internal static class RelationalConnectionPool
                 KeepAlive = KeepAliveSeconds,
                 Timeout = ConnectTimeoutSeconds,
                 CommandTimeout = DataStudioLimits.DefaultTimeoutSeconds,
-                ApplicationName = "Harbor.DataStudio",
+                ApplicationName = "MistyBerry.DataStudio",
             };
 
             var created = new NpgsqlSlimDataSourceBuilder(builder.ConnectionString)
@@ -532,7 +532,7 @@ internal static class RelationalConnectionPool
                 DefaultCommandTimeout = (uint)DataStudioLimits.DefaultTimeoutSeconds,
                 AllowLoadLocalInfile = false,
                 AllowUserVariables = true,
-                ApplicationName = "Harbor.DataStudio",
+                ApplicationName = "MistyBerry.DataStudio",
             };
 
             var connStr = builder.ConnectionString;

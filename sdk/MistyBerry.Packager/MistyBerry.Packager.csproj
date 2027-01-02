@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>harbor-packager</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../scripts/verify/system-package-policy.json" LogicalName="system-package-policy.json" WithCulture="false" />
+    <EmbeddedResource Include="Templates/*.tpl" LogicalName="%(Filename)" WithCulture="false" />
+    <ProjectReference Include="../MistyBerry.AppSdk/MistyBerry.AppSdk.csproj" />
+    <ProjectReference Include="../../kernel/MistyBerry.Crypto/MistyBerry.Crypto.csproj" />
+  </ItemGroup>
+</Project>

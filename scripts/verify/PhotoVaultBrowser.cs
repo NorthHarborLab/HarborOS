@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 通过受限桌面桥在浏览器中执行私密相册完整往返, 后端和文件服务均为隔离的原生包

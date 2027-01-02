@@ -4,7 +4,7 @@ import type {
   DesktopHostDockerContainerSortField,
   DesktopHostDockerPruneTarget,
   DesktopHostDockerStackAction,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   ContainerActionMeta,
   DockerHostTargetOption,

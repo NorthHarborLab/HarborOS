@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import {
   AlertTriangle,
   ArchiveRestore,

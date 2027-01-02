@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Copy } from "lucide-vue-next";
-import type { DesktopHostGateway, DesktopHostGatewayConfigPreview } from "@harbor/desktop-sdk";
+import type { DesktopHostGateway, DesktopHostGatewayConfigPreview } from "@mistyberry/desktop-sdk";
 import { gatewayError } from "../api";
 import { engines } from "../definitions/constants";
 import type { Engine, Overview } from "../definitions/types";

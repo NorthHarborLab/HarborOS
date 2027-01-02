@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 将已校验的站点快照转换为独立代理配置

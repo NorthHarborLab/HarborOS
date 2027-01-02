@@ -2,7 +2,7 @@ import type {
   DesktopAiStreamEvent,
   DesktopAiStreamPayload,
   DesktopAiUsage,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { AiTestRunStatus } from "./testTypes";
 
 export interface AiTestRunResult {

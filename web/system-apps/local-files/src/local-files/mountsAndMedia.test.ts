@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { DesktopLocalFileMount } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileMount } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import { isMediaPreviewable, isTextPreviewable, resolveFileVisual } from "./fileIcons";
 import { classifyFileKind } from "./format";

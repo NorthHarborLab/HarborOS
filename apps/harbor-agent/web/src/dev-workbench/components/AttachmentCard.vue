@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { FileText, RotateCw, X } from "lucide-vue-next";
-import type { DesktopDevAttachmentTarget } from "@harbor/desktop-sdk";
+import type { DesktopDevAttachmentTarget } from "@mistyberry/desktop-sdk";
 import { tAgent } from "../agentLocale";
 import { sizeLabel } from "../helpers/attachmentDraft";
 import { type DraftAttachment, textDocumentTarget } from "../helpers/attachments";

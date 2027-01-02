@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import type { DesktopDevAttachment } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import type { DesktopDevAttachment } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { FolderOpen, X } from "lucide-vue-next";
 import { tAgent } from "../agentLocale";
 import { type AttachmentApi, downloadFile, uploadFile, saveDownload } from "../helpers/attachments";

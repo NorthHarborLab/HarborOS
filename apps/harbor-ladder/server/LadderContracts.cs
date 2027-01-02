@@ -1,4 +1,4 @@
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 透明接管与本机代理入口

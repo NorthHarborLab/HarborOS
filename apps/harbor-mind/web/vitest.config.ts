@@ -8,7 +8,7 @@ export default defineConfig({
     environment: "node",
     server: {
       deps: {
-        inline: ["@harbor/desktop-sdk"],
+        inline: ["@mistyberry/desktop-sdk"],
       },
     },
   },

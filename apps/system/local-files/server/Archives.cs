@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.IO.Compression;
-using static Harbor.Files.Server.HostLocalFileExecutor;
+using static MistyBerry.Files.Server.HostLocalFileExecutor;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 使用相同的受限文件流实现在线归档和目录下载

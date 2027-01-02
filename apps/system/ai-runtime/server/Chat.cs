@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 编解码兼容对话协议, 密钥和目标地址始终留在内核

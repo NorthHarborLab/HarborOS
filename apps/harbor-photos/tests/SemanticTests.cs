@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 验证独立图文用途在断点, 人工隔离和撤销时的行为

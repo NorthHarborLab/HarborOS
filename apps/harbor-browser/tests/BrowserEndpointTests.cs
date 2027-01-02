@@ -2,16 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
-using Harbor.Browser.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Browser.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 为测试客户端提供编译期 JSON 元数据, 原样保留桌面和内核的字段拼写

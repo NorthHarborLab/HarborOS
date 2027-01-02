@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 表示从标准 WireGuard .conf 解析出的单个对端配置草稿

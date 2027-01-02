@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopLocalFileTreeNode } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileTreeNode } from "@mistyberry/desktop-sdk";
 import { ChevronDown, ChevronRight, FolderOpen, Link2 } from "lucide-vue-next";
 import { resolveFileVisual } from "./fileIcons";
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, SquareSwitch, useAppFeedback, useMotion } from "@harbor/desktop-sdk";
+import { FormModal, SquareSwitch, useAppFeedback, useMotion } from "@mistyberry/desktop-sdk";
 import { CheckCircle2, Clock, Loader2, Pause, Play, X, XCircle } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type {

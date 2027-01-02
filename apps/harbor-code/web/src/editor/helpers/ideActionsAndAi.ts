@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import type * as Monaco from "monaco-editor";
 import {
   fromFileUri,
@@ -2135,7 +2135,7 @@ export function createDefaultIdeAiInvoker(client: MinimalDesktopAiHostClient): I
       throw new Error(t("已取消 AI 生成", "AI generation cancelled"));
     }
 
-    // Path 1: Harbor.AI configured chat models via desktop SDK aiAdmin
+    // Path 1: MistyBerry.AI configured chat models via desktop SDK aiAdmin
     try {
       const modelList = await client.aiAdmin.models();
       if (request.signal?.aborted) {

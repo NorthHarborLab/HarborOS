@@ -1,4 +1,4 @@
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 仅允许镜像内实际安装的区域和受限资源组合, 不接受任意环境变量或额外启动参数

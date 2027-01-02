@@ -1,4 +1,4 @@
-import { setDesktopLocale, type DesktopAiCliCatalog } from "@harbor/desktop-sdk";
+import { setDesktopLocale, type DesktopAiCliCatalog } from "@mistyberry/desktop-sdk";
 import { afterEach, expect, it } from "vitest";
 import {
   authState,

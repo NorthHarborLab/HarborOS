@@ -1,4 +1,4 @@
-import { createTranslator, desktopLocale, resolveDesktopTimeZone } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale, resolveDesktopTimeZone } from "@mistyberry/desktop-sdk";
 
 export const riskText = createTranslator({
   AssembleRaid: {

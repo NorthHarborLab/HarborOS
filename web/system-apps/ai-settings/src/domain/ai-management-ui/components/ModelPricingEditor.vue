@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiPrice } from "@harbor/desktop-sdk";
+import type { DesktopAiPrice } from "@mistyberry/desktop-sdk";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { type MediaPricingKind, validateMediaPricing } from "../definitions/settingsRules";

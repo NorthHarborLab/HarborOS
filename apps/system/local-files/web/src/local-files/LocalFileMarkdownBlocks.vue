@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage, useAppFeedback } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, clipboardMessage, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { AlertCircle, AlertTriangle, Check, Copy, Flame, Info, Lightbulb } from "lucide-vue-next";
 import { ref } from "vue";
 import LocalFileMarkdownInlines from "./LocalFileMarkdownInlines.vue";

@@ -1,4 +1,4 @@
-import type { DesktopDevCheckpointPart, DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevCheckpointPart, DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import { changedPaths, checkpointPaths, reviewLayers, versionLabel } from "./helpers/checkpoints";
 

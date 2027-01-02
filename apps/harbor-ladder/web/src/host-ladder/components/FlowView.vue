@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 import { Server, ArrowRightLeft, Maximize, Minus, Plus } from "lucide-vue-next";
 import AppIcon from "./AppIcon.vue";
 import { appText } from "../definitions/columns";

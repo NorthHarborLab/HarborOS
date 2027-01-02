@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 将浏览器的合成源只读请求映射到一次性票据固定的开发服务, 从不转发网页提供的请求头

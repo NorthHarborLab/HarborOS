@@ -1,8 +1,8 @@
 using System.Text;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 基于隔离的原生安装包验证语义模型和单项元数据写入

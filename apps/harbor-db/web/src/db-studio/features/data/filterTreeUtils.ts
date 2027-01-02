@@ -1,4 +1,4 @@
-import { createFallbackUuid } from "@harbor/desktop-sdk";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
 import { quoteSqlIdentifierIfNeeded } from "../../helpers/sqlGenerator";
 import { dt } from "./dataLocale";
 import type {

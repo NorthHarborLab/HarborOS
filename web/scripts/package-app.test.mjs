@@ -9,7 +9,7 @@ import { parseSourceManifest } from "../packages/module-sdk/src/source-manifest.
 
 const valid = {
   id: "sample-app",
-  packageName: "@harbor/sample-app",
+  packageName: "@mistyberry/sample-app",
   name: "示例",
   description: "示例模块",
   icon: "Box",
@@ -363,7 +363,7 @@ test("storage capabilities require their isolated read permissions", () => {
 test("MistyBerry Info combines status with optional security access and replaces both old packages", () => {
   const app = validateManifest({
     id: "harbor-info",
-    packageName: "@harbor/harbor-info",
+    packageName: "@mistyberry/mistyberry-info",
     name: "MistyBerry Info",
     description: "System status and security",
     icon: "harbor:harbor-info",
@@ -398,7 +398,7 @@ test("MistyBerry Info combines status with optional security access and replaces
     "session-management",
     "trusted-devices",
   ]) {
-    assert.throws(() => validateManifest({ ...valid, id, packageName: `@harbor/${id}` }), /下线/);
+    assert.throws(() => validateManifest({ ...valid, id, packageName: `@mistyberry/${id}` }), /下线/);
   }
 });
 

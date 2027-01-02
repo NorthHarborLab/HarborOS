@@ -1,4 +1,4 @@
-import type { DesktopDevSessionStreamEvent } from "@harbor/desktop-sdk";
+import type { DesktopDevSessionStreamEvent } from "@mistyberry/desktop-sdk";
 import type { TurnStream } from "./turnSignal";
 
 export function turnSignalFixture() {

@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 表示通过魔数核验的图片二进制真实媒体类型与像素尺寸元数据

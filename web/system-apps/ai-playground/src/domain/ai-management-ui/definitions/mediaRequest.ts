@@ -3,7 +3,7 @@ import type {
   DesktopAiMediaTestOutput,
   DesktopAiMediaTestRequest,
   DesktopAiOption,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { AiTestConfiguration, AiTestDefinition, AiTestKind } from "./testTypes";
 
 const imageSizes = new Set(["1K", "1.5K", "2K", "3K", "4K"]);

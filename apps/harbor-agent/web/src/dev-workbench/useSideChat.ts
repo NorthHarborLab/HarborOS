@@ -4,7 +4,7 @@ import type {
   DesktopDevWorkbench,
   DesktopDevSessionEvent,
   DesktopDevEngineKind,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, watch, onScopeDispose, type Ref } from "vue";
 import type { ComposerParameters } from "./definitions/types";
 import { useEngineCatalog } from "./useEngineCatalog";

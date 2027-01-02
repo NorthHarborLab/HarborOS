@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 验证浏览器前台指令与普通对话, 记忆和外部网页内容的隔离

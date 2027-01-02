@@ -4,9 +4,9 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 抽象出站代理的单次 DNS 解析与已核验 IP 套接字传输层, 支持无外网确定性防 DNS 重绑定测试

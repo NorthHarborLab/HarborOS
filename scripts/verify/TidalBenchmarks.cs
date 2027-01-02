@@ -1,9 +1,9 @@
 using System.Diagnostics;
-using Harbor.HostBridge;
+using MistyBerry.HostBridge;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 在显式启用的隔离测试中测量算力抢占和前台响应

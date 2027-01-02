@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 import type { AiTestKind } from "./definitions/testTypes";
 import type { TranslationLanguage } from "./definitions/translation";
 

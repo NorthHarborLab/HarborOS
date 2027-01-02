@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 表示到期且尚未投递的单条任务提醒内部扫描记录

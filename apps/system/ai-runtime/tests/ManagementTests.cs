@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using Xunit;
 
-namespace Harbor.AiRuntime.Tests;
+namespace MistyBerry.AiRuntime.Tests;
 
 /// <summary>
 /// 在独立主目录验证引擎分派和不同原生配置的所有权约束

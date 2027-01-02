@@ -2,7 +2,7 @@
 import { tAgent } from "../agentLocale";
 import { computed, ref } from "vue";
 import { Check, ChevronRight, ChevronLeft, Zap } from "lucide-vue-next";
-import type { DesktopDevEngineCatalog, DesktopDevEffortLevel as Effort } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevEffortLevel as Effort } from "@mistyberry/desktop-sdk";
 import ComposerPopover from "./ComposerPopover.vue";
 type Model = DesktopDevEngineCatalog["models"][number];
 const props = defineProps<{

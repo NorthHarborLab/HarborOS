@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 
 export const t = createTranslator({
   navRouting: { "zh-CN": "能力路由", "en-US": "Capability routing" },

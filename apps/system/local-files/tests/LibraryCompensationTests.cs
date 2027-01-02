@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Files.Server.Tests;
+namespace MistyBerry.Files.Server.Tests;
 
 /// <summary>
 /// 用临时主目录验证批量变更在临界点中断后只按已批准版本恢复

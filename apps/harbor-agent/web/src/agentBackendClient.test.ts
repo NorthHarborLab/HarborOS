@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   openEventStream: vi.fn(),
   openWebSocket: vi.fn(),
 }));
-vi.mock("@harbor/desktop-sdk", () => ({
+vi.mock("@mistyberry/desktop-sdk", () => ({
   createDesktopClient: () => ({ appBackend: api, permissions: {}, intents: api }),
 }));
 

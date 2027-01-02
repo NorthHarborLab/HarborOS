@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 连接前台会话交互与内核受限的 Codex 协议
@@ -140,7 +140,7 @@ internal sealed partial class Agent
     /// <returns>历史页, 预览或已持久化的本地会话</returns>
     private async Task<JsonObject> History(string operation, JsonArray args)
     {
-        if (args.Count < 2 || !Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(args[1]?.ToString()))
+        if (args.Count < 2 || !MistyBerry.AiRuntime.LocalProfile.IsWorkspaceEngine(args[1]?.ToString()))
         {
             throw new NotSupportedException();
         }

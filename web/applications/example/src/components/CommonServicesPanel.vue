@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { onBeforeUnmount, ref } from "vue";
-import type { DesktopAttachment, DesktopReminder } from "@harbor/desktop-sdk";
+import type { DesktopAttachment, DesktopReminder } from "@mistyberry/desktop-sdk";
 import type { DesktopClient, RecordResult } from "../definitions/types";
 
 const props = defineProps<{ client: DesktopClient; record: RecordResult }>();

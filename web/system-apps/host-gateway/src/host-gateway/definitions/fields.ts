@@ -6,7 +6,7 @@ import {
   type DesktopIssueAcmeCertInput,
   type DesktopOpenParams,
   type DesktopOpenProxyPortIntent,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { Site, SiteDraft } from "./types";
 
 const domainLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;

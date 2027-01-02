@@ -79,7 +79,7 @@ test("titlebar settings button appears only for apps that enable it and dispatch
   const apps = [
     {
       id: "with-settings",
-      packageName: "@harbor/with-settings",
+      packageName: "@mistyberry/with-settings",
       menuId: "system.settings-test",
       name: "带设置应用",
       description: "测试标题栏设置",
@@ -93,7 +93,7 @@ test("titlebar settings button appears only for apps that enable it and dispatch
     },
     {
       id: "without-settings",
-      packageName: "@harbor/without-settings",
+      packageName: "@mistyberry/without-settings",
       menuId: "system.plain-test",
       name: "无设置应用",
       description: "不应显示标题栏设置按钮",

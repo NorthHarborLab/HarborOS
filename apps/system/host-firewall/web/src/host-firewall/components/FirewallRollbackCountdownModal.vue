@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMotion } from "@harbor/desktop-sdk/ui/useMotion";
+import { useMotion } from "@mistyberry/desktop-sdk/ui/useMotion";
 import { AlertTriangle, CheckCircle2, RotateCcw, ShieldAlert } from "lucide-vue-next";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import type { RollbackCountdownSnapshot } from "../definitions/types";
@@ -104,7 +104,7 @@ function preventAccidentalDismiss(event: Event): void {
 
         <div v-if="snapshot.expired" class="hf-callout-card warning" role="status">
           <AlertTriangle :size="16" />
-          <span>倒计时已结束，Harbor.HostAgent 正在自动恢复变更前的安全规则快照…</span>
+          <span>倒计时已结束，MistyBerry.HostAgent 正在自动恢复变更前的安全规则快照…</span>
         </div>
       </div>
 

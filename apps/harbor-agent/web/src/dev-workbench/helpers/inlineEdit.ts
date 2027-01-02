@@ -2,7 +2,7 @@ import type {
   DesktopDevEngineCatalog,
   DesktopDevSessionDetail,
   DesktopCreateDevSessionInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { InlineEdit } from "@harbor/dev-editor/helpers/inlineEdit";
 import { nextPrompt } from "./nextEdit";
 import type { ComposerParameters } from "../definitions/types";

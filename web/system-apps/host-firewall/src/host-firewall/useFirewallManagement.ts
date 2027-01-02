@@ -6,8 +6,8 @@ import {
   type DesktopOpenParams,
   type DesktopPrefillFirewallPortIntent,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, ref, watch } from "vue";
 import {
   clearCachedRollbackToken,

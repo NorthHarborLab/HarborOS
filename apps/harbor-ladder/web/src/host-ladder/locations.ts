@@ -1,4 +1,4 @@
-import { createTranslator, desktopLocale, type LadderNode } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale, type LadderNode } from "@mistyberry/desktop-sdk";
 import { computed, shallowRef, watch } from "vue";
 
 export const locationText = createTranslator({

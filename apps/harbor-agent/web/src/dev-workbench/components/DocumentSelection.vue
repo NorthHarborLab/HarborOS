@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { tAgent } from "../agentLocale";
 import { computed, ref, watch } from "vue";
-import type { DesktopDevAttachmentIndex, DesktopDevAttachmentTarget } from "@harbor/desktop-sdk";
+import type { DesktopDevAttachmentIndex, DesktopDevAttachmentTarget } from "@mistyberry/desktop-sdk";
 import { sheetDocumentTarget } from "../helpers/attachments";
 
 const props = defineProps<{

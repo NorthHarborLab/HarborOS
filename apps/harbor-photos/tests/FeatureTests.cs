@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
-using Harbor.Vector;
+using MistyBerry.Sqlite;
+using MistyBerry.Vector;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 验证相册私库的向量精度和可见范围

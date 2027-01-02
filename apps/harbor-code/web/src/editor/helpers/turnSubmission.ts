@@ -1,4 +1,4 @@
-import type { DesktopCreateDevSessionInput, DesktopSendDevTurnInput } from "@harbor/desktop-sdk";
+import type { DesktopCreateDevSessionInput, DesktopSendDevTurnInput } from "@mistyberry/desktop-sdk";
 
 interface PendingTurn {
   intent: string;

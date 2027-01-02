@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LadderPolicy } from "@harbor/desktop-sdk";
+import type { LadderPolicy } from "@mistyberry/desktop-sdk";
 import { preset, layer, references, ruleProbe } from "./policy";
 function draft(): LadderPolicy {
   return {

@@ -4,7 +4,7 @@ import type {
   DesktopDevTeamCommand,
   DesktopDevTeamMember,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { checkTeam, type TeamSlot } from "./helpers/worktreeTeam";
 
 function members(rows: DesktopDevTeamMember[]): DesktopDevTeamMember[] {

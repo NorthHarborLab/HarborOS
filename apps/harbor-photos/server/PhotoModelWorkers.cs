@@ -1,9 +1,9 @@
-using Harbor.Inference;
+using MistyBerry.Inference;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 分别复用隐私和照片分类模型, 进程只接收限长的内存样本, 不传账号或媒体路径

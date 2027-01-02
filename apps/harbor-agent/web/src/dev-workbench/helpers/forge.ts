@@ -4,7 +4,7 @@ import type {
   DesktopDevForgeRepository,
   DesktopDevForgeResult,
   DesktopDevForgeWrite,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export const forgeKinds = { issue: "Issue", pull: "合并请求", run: "CI 运行" } as const;
 export type ForgeDraft = { title: string; body: string; source: string; destination: string };

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>harbor-ark</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../kernel/MistyBerry.Crypto/MistyBerry.Crypto.csproj" />
+    <ProjectReference Include="../../kernel/MistyBerry.Sqlite/MistyBerry.Sqlite.csproj" />
+    <InternalsVisibleTo Include="MistyBerry.Kernel.Tests" />
+  </ItemGroup>
+</Project>

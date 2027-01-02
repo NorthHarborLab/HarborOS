@@ -1,4 +1,4 @@
-import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
+import type { DesktopAuditRecord } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import { auditFieldLabels } from "./constants";
 import { auditDetailEntries, displayAuditValue } from "./presentation";

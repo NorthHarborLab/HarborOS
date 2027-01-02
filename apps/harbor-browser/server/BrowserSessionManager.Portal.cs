@@ -2,9 +2,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Globalization;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 隔离桌面发出的文件选择或书签变更, 不接受宿主路径及账号

@@ -3,7 +3,7 @@ import type {
   DesktopAiMediaTestOutput,
   DesktopAiMediaTestRequest,
   DesktopAiOption,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import type { AiTestConfiguration, AiTestDefinition, AiTestKind } from "./testTypes";
 

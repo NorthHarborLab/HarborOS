@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 核验用户配置文件的边界, 写入仅由显式管理命令执行

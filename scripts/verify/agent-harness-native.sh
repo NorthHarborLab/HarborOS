@@ -2,8 +2,8 @@
 # 在断网沙箱演练 Agent 升级, 模型记账及回退
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-kernel="${HARBOR_KERNEL_DIR:-kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish}"
-packager=sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
+kernel="${HARBOR_KERNEL_DIR:-kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish}"
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
 current="${HARBOR_AGENT_STAGE:?请指定 Agent 候选包目录}"
 baseline="${HARBOR_AGENT_BASELINE_STAGE:?请指定正在使用的旧版 Agent 候选目录}"
 runtime="${HARBOR_AI_RUNTIME_STAGE:?请指定 Runtime 候选目录}"

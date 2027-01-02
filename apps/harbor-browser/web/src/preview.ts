@@ -3,7 +3,7 @@ import {
   type DesktopAppBackendResponse,
   type DesktopAppBackendWireRequest,
   type DesktopMethod,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { BrowserBookmark, BrowserDownload, BrowserProfile, BrowserSession } from "./types";
 
 function jsonResponse(status: number, payload: unknown): DesktopAppBackendResponse {

@@ -1,4 +1,4 @@
-import type { DesktopLocalFileMount } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileMount } from "@mistyberry/desktop-sdk";
 import { normalizeHomeBoundPath } from "./homeScope";
 
 export type MountUsageSeverity = "normal" | "warning" | "danger";

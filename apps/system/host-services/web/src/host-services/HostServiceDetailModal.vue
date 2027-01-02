@@ -10,7 +10,7 @@ import {
   type DesktopHostServiceDetail,
   type DesktopHostServiceItem,
   type DesktopHostServiceLogs,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Check, Copy, FileCode2, Info, RefreshCw, Search, Terminal } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {

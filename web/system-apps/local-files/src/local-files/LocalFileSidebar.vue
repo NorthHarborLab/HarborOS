@@ -4,7 +4,7 @@ import type {
   DesktopLocalFileIndexStatus,
   DesktopLocalFilePlace,
   DesktopLocalFileTreeNode,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   Cloud,
   Database,

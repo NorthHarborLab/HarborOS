@@ -4,7 +4,7 @@ import {
   type DesktopDevSessionStreamEvent,
   type DesktopDevSession,
   type DesktopDevHistoryPage,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { createRequestId } from "./dev-workbench/helpers/turnSubmission";
 
 type Client = ReturnType<typeof createDesktopClient>;

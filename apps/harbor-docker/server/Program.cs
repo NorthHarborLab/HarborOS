@@ -2,11 +2,11 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
 
-namespace Harbor.Docker.Server;
+namespace MistyBerry.Docker.Server;
 
 /// <summary>
 /// 为应用请求和响应提供静态序列化元数据

@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Mind.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.Mind.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 用真实前台路由和私库核对流程证据, 配套离线代理回执

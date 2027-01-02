@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using static Harbor.Mind.Server.MindWorkshopEndpoints;
+using MistyBerry.AppSdk;
+using static MistyBerry.Mind.Server.MindWorkshopEndpoints;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 用户选定图片的离线文字预览, 不接收路径, 不写入私库

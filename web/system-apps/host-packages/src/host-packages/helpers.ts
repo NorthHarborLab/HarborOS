@@ -2,7 +2,7 @@ import {
   formatCountdownMmSs as formatSdkCountdownMmSs,
   formatUtcToDesktopDateTime,
   formatUtcToDesktopTime,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   DesktopHostInstalledPackageItem,
   DesktopHostPackageJob,
@@ -13,7 +13,7 @@ import type {
   DesktopHostPackageSortOrder,
   DesktopHostUpgradablePackageItem,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type PackageViewTab = "installed" | "upgradable" | "repository" | "sources";
 

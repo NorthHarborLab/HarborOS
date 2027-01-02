@@ -1,4 +1,4 @@
-import type { DesktopAiCliEngineCode, DesktopAiCliCatalog } from "@harbor/desktop-sdk";
+import type { DesktopAiCliEngineCode, DesktopAiCliCatalog } from "@mistyberry/desktop-sdk";
 import type { useAiSettingsManagement } from "../useAiSettingsManagement";
 import { t } from "./labels";
 

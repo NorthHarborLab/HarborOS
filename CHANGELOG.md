@@ -143,7 +143,7 @@
 
 - [MistyBerry Mind 0.1.10](apps/harbor-mind/README.md) 新增独立审议、受限微应用候选、历史重演、可退出的选择预测和闲时恢复。升级前备份私库及账号校验文件。迁移 0007–0008 后需保管本地预测密钥。
 - [MistyBerry Browser 0.1.10](apps/harbor-browser/README.md) 新增探索舱、指定来源与频次、人工交还和主动分享。增加应用私库迁移 0002。登录后的小屏分享入口需要同步更新桌面 Shell。
-- [MistyBerry Ark](sdk/Harbor.Ark/README.md) 以独立命令行工具封存指定资料、年度结语和传承清单，支持离线检索、只读重建和密钥轮换。
+- [MistyBerry Ark](sdk/MistyBerry.Ark/README.md) 以独立命令行工具封存指定资料、年度结语和传承清单，支持离线检索、只读重建和密钥轮换。
 
 - [MistyBerry Mind 0.1.9](apps/harbor-mind/README.md) 增加项目记忆、待确认建议、冲突纠错、带来源的本地召回和只读流程对照。迁移 0004–0006 后需保留每个账号的快照核对文件。旧库与核对文件不一致时停止使用记忆和流程。
 - [MistyBerry Agent 1.6.5](apps/harbor-agent/README.md) 在前台打开只读 CLI 流，任务状态查询复核工作区和 Git 状态。沿用原有能力声明。
@@ -158,7 +158,7 @@
 ## 2026-12-30 候选路由与调用记录
 
 - 内核与 Shell 新增[候选路由](docs/sdk.md#候选路由)。管理员可在「AI 配置」1.1.4 配置策略，在「AI 测试」1.1.3 预览或运行合成样例，在「调用与用量」1.1.7 核对调用编号、费用和未确认状态。
-- MistyBerry Mind 0.1.7 通过 Harbor.AppSdk 0.4.0 尝试调整已有只读卡片的顺序。默认关闭，不会启用聊天模型、下载权重或外发内容。本次内置渠道仅提供本地精确匹配。
+- MistyBerry Mind 0.1.7 通过 MistyBerry.AppSdk 0.4.0 尝试调整已有只读卡片的顺序。默认关闭，不会启用聊天模型、下载权重或外发内容。本次内置渠道仅提供本地精确匹配。
 - 配套升级先备份 AI 库，更新内核与 Shell，再更新四个应用。迁移 0006 保留原账目，新增策略表、可空计量列及去重索引。需要退回原行为时先停用策略并核对未确认调用。详见[升级及回退步骤](docs/deployment.md#候选路由配套升级)和[验收记录](docs/testing.md#候选路由验收)。
 
 ## 2026-12-30 桌面 Shell 与主脑工作条
@@ -243,7 +243,7 @@
 
 ### 开发与迁移
 
-- 22 个系统包与 9 款独立应用统一使用 `@harbor/desktop-sdk 1.2.0`。前端增加标准布局、加载状态和宿主反馈组件。后端采用 `Harbor.AppSdk 0.3.0`，支持显式传递任务身份、可替换的测试客户端和 Native AOT 宿主。版本与锁文件要求见 [SDK 契约](docs/sdk.md)。
+- 22 个系统包与 9 款独立应用统一使用 `@harbor/desktop-sdk 1.2.0`。前端增加标准布局、加载状态和宿主反馈组件。后端采用 `MistyBerry.AppSdk 0.3.0`，支持显式传递任务身份、可替换的测试客户端和 Native AOT 宿主。版本与锁文件要求见 [SDK 契约](docs/sdk.md)。
 - 打包工具增加纯前端及 SQLite 模板、[清单 Schema](docs/schemas/manifest.schema.json)和项目检查。历史签名包保持不变，修改应用后使用新版本发布。
 
 ## 2026-12-29 MistyBerry Ladder 1.4.5
@@ -268,11 +268,11 @@
 - 本轮完成主脑前九项基础设施能力的开发与隔离验收（详见 [ADR 0032](docs/adr/0032-background-yielding-and-tree-limits.md)、[ADR 0033](docs/adr/0033-desktop-governance-and-companion-bridge.md) 与 [ADR 0034](docs/adr/0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)）。
 - **系统组件**：激活 `harbor-kernel`（Core 0021、Ops 0013–0014）、`harbor-host-agent`、独立洁净室桥接器 `harbor-mcp-bridge` 与新版桌面 Shell（统一治理与恢复中心、伴生提议卡片与脱敏活跃度心跳）。
 - **本地软件源**：上架 `harbor-photos 0.8.1` 与 `harbor-agent 1.4.0`，保留既有已安装版本与授权，由管理员在软件中心按需升级与逐项审批。
-- **SDK 制品**：`Harbor.AppSdk 0.2.0-dev.5`、`Harbor.Inference 0.1.0-dev.3`，`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变。
+- **SDK 制品**：`MistyBerry.AppSdk 0.2.0-dev.5`、`MistyBerry.Inference 0.1.0-dev.3`，`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变。
 
 ### Wave 2 收口（主脑开发前全量前置闭环）
 
-- **System Pulse AI 预算与配额只读汇总**：`Harbor.AppSdk` 升级为 `0.2.0-dev.6`（`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变），新增 `GET /sdk/v1/ai/budget-summary` 与只读 MCP 工具 `ai.quota`（`AllowBackgroundRead: true`，静态工具目录增至 34 项），非阻塞返回当日预算使用量、未核对调用计数及本机 CLI 配额缓存快照。
+- **System Pulse AI 预算与配额只读汇总**：`MistyBerry.AppSdk` 升级为 `0.2.0-dev.6`（`@harbor/desktop-sdk` 保持 `1.1.0-dev.3` 字节不变），新增 `GET /sdk/v1/ai/budget-summary` 与只读 MCP 工具 `ai.quota`（`AllowBackgroundRead: true`，静态工具目录增至 34 项），非阻塞返回当日预算使用量、未核对调用计数及本机 CLI 配额缓存快照。
 - **治理中心三项闭环与 Forge 页签**：新增 `GET /api/governance/audit/dissent`、`GovernanceService.EvaluateUlyssesBreakGlass`（强制管理员、有效 Sudo、>=40 字且 >=10 不同字符的理由及 `BREAK-GLASS:<id>` 确认码）及 `Core/0022_forge_builds.sql`（`/api/governance/forge/{verify,builds,builds/{id}/sign-and-install,builds/{id}/rollback}`）。`GovernanceCenterModal.vue` 补齐 AI 待核对直结、异议记录浏览/提交、180s 冷静期应急旁路仪式与微应用工厂沙箱外签名安装/回滚页签。
 - **MistyBerry Agent 1.5.0 受控派工工作树与返工对比**：升级 `apps/harbor-agent/server/Dispatch.cs`，支持后台真实执行 `read-only-analysis`（`plan` 模式）与 `isolated-worktree`（`git worktree add -b harbor-dispatch/{taskId}`，绝不修改主工作分支）、Diff 遥测采集与 `GET /dispatch/tasks/{id}/rework` 对比接口；`SdkMcpAgentDispatch.cs` 同步扩充白名单投影字段。
 - **端侧 CPU 中文 ONNX 向量运行时**：新增零 Python `scripts/inference/text-embedding-worker.mjs` 与 `scripts/inference/prepare-bge-small-zh.sh`，支持将 MIT 许可的 `BAAI/bge-small-zh-v1.5`（512 维，固定提交与 SHA-256 校验）外置装配至 `/var/lib/harbor-os/models/bge-small-zh-v1.5/` 并经 `LocalTextEmbeddingEngine` 通过真实中文语义相似度校验（权重不入库）。
@@ -288,10 +288,10 @@
 
 ### 新增
 
-- **资源调度与进程树硬限制**：`TidalExecutionGate` 增加分段抢占计时与活跃监控间隔自适应（移除跨 `await` 线程优先级改动），七组 `TidalBenchmarks` 全部达标（前台退化比 `0.967–1.081 ≤ 1.10`）。`AppProcessSupervisor` 支持 `MaxTasks` / `LowPriorityCpuWeight` 与 `MemorySwapMax=0`（无 cgroup 退化为 `/usr/bin/nice -n 10`）；`Harbor.Inference 0.1.0-dev.3` 新增 `ProcessTreeResourceMonitor`、高水位空闲驱逐与 `ExecuteTransientCommandAsync`；`harbor-photos 0.8.1` 声明 `maxMemoryMb=1536` / `cpuQuotaPercent=200` / `maxTasks=96` / `lowPriorityCpuWeight=25`。
+- **资源调度与进程树硬限制**：`TidalExecutionGate` 增加分段抢占计时与活跃监控间隔自适应（移除跨 `await` 线程优先级改动），七组 `TidalBenchmarks` 全部达标（前台退化比 `0.967–1.081 ≤ 1.10`）。`AppProcessSupervisor` 支持 `MaxTasks` / `LowPriorityCpuWeight` 与 `MemorySwapMax=0`（无 cgroup 退化为 `/usr/bin/nice -n 10`）；`MistyBerry.Inference 0.1.0-dev.3` 新增 `ProcessTreeResourceMonitor`、高水位空闲驱逐与 `ExecuteTransientCommandAsync`；`harbor-photos 0.8.1` 声明 `maxMemoryMb=1536` / `cpuQuotaPercent=200` / `maxTasks=96` / `lowPriorityCpuWeight=25`。
 - **统一桌面治理与恢复中心**：内核新增 `GET /api/governance/overview` 与 `POST /api/governance/consents/{id}/manual-takeover`；Shell 新增 `GovernanceCenterModal.vue`（双语 Fluent Token、Sudo 提权联动、待批操作、未知/补偿失败/人工接管核对、未核销 AI 账单、后台只读委托与时间锁审计校验）。
 - **1C 只读主脑前置桥**：新增伴生胶囊状态持久化、防重打扰提议卡片（`rejected`/`grounded` 同键去重）、脱敏活跃度心跳上报/读取、账号级持久后台只读委托（`AllowBackgroundRead` 放行与撤权即时吊销），以及带滞回边界的 `SystemHealthEventMonitor`（`os.resources.pressure`、`os.health.storage`、`os.health.governance`）。
-- **洁净室 MCP 桥接与子委托派工**：新增零引用 Native AOT `sdk/Harbor.McpBridge` 与 `AiCliCleanroomMcpSession`（单轮 Unix 套接字、方法白名单与 250 ms 撤票断路器）；支持受控 `AGENTS.md` 注入；实现单层非递归 MCP 子委托与父票据/批次级联吊销；静态工具目录增至 33 项并接入 `harbor-agent 1.4.0` `/dispatch/tasks*` 幂等派工服务。
+- **洁净室 MCP 桥接与子委托派工**：新增零引用 Native AOT `sdk/MistyBerry.McpBridge` 与 `AiCliCleanroomMcpSession`（单轮 Unix 套接字、方法白名单与 250 ms 撤票断路器）；支持受控 `AGENTS.md` 注入；实现单层非递归 MCP 子委托与父票据/批次级联吊销；静态工具目录增至 33 项并接入 `harbor-agent 1.4.0` `/dispatch/tasks*` 幂等派工服务。
 - **通用端侧 CPU 文本 Embedding 与 Forge 离线源构建**：新增 `LocalTextEmbeddingEngine`（SHA-256 校验、冷启动 L2 归一化探针、`protocol == "local-cpu"` 零费用记账）；`scripts/verify/forge-sandbox-verify.sh` 支持 `--build-source` 在 `bwrap --unshare-net` 下执行 `--locked-mode` 离线构建与测试。
 
 ## 2026-12-28 本地软件源
@@ -345,13 +345,13 @@
 - 文件管理 1.9.0 支持大目录续页与原件复核。内核、Shell 和相册配套更新，新增限期共享、评论、条件相册、去位置预览与可选外链收件。外链默认关闭。升级前备份内核及相册私库，数据库版本分别推进到 16、12。
 - MistyBerry Agent 1.2.0 可由用户手动执行[受控相册查询](docs/sdk.md#受控相册查询)。需明确批准三项新增能力。调用方只拿到短期引用，结果在相册打开。
 
-- MistyBerry Agent 1.1.0 锁定 `Harbor.AppSdk 0.2.0-dev.4`，解决旧缓存与当前导出件摘要不一致导致的独立构建失败。
-- 内核 AI 模块新增统一流式 CLI 会话端点 `POST /sdk/v1/ai/cli/turns/stream`（`Harbor.AppSdk 0.2.0-dev.3`，见 [ADR 0004](docs/adr/0004-unified-ai-cli-runtime.md)），收口 `agy` / `codex` 多轮流式执行、工作区权限校验、洁净室模式、分级预算门控、取消强杀与统一账本落库。
+- MistyBerry Agent 1.1.0 锁定 `MistyBerry.AppSdk 0.2.0-dev.4`，解决旧缓存与当前导出件摘要不一致导致的独立构建失败。
+- 内核 AI 模块新增统一流式 CLI 会话端点 `POST /sdk/v1/ai/cli/turns/stream`（`MistyBerry.AppSdk 0.2.0-dev.3`，见 [ADR 0004](docs/adr/0004-unified-ai-cli-runtime.md)），收口 `agy` / `codex` 多轮流式执行、工作区权限校验、洁净室模式、分级预算门控、取消强杀与统一账本落库。
 - 相册 `0.4.1` 将照片、相册、共享移至左上，后台设置、刷新、相册目录移至左下。右侧独立滚动，共享页可切换收发。沿用 `0.4.0` 授权和数据库。见[相册使用与研发计划](docs/harbor-photos.md)。
 - 相册 `0.4.0` 新增分级预览、日月年虚拟时间线、视频分段播放、后台增量分类、人物纠错、收藏、标签、条件相册和动态只读共享。升级需配套 Shell、内核及文件管理 `1.8.0`，并准备 FFmpeg 和 Node.js 18 或以上。后台读取和大视频需单独授权。见 [ADR 0007](docs/adr/0007-photo-library.md)。
 - 相册 `0.3.0` 新增照片与视频时间线、手动相册、可选本机人物命名与场景和地点分组、指定账号只读共享及撤回。同步更新 Shell、内核、文件管理 `1.7.0`，核准 `service.local-files.share` 并在目录选择器勾选原件预览。旧小图许可保持原范围。见 [ADR 0006](docs/adr/0006-photo-media.md)。
 - 文件管理 `1.6.0` 用应用注册的“库”替换预设的桌面、文档、下载和图片入口。相册 `0.2.0` 支持多目录来源。MistyBerry Code `1.2.0` 与 MistyBerry Agent `1.1.0` 共同提供“开发”，Agent 另提供工作树库“Work”。需同步升级内核和文件管理的 `service.files.libraries` 授权，详见 [ADR 0005](docs/adr/0005-file-libraries.md)。
-- 独立相册 `harbor-photos` 可申请为期 30 天的后台元数据索引。支持按文件名和路径离线检索、单独授权小图预览、撤销目录及清理私库。新增 `Harbor.Vector 0.1.0-dev.2` 本地浮点计算制品。
+- 独立相册 `harbor-photos` 可申请为期 30 天的后台元数据索引。支持按文件名和路径离线检索、单独授权小图预览、撤销目录及清理私库。新增 `MistyBerry.Vector 0.1.0-dev.2` 本地浮点计算制品。
 - 新增无窗口应用模板、后台包验签和候选入口检查。管理员可以设置 SDK 模型预算并核对未知费用，审批后可在隔离目录创建一次文本导出，内容未变时可按原审批单撤回。
 
 - 增加 C# 审阅示例、依赖方向、数据迁移、前端开发、SDK 版本、软件包交付、安全评审、验收矩阵及部署恢复指南。
@@ -359,11 +359,11 @@
 
 ### 修订
 
-- 后台索引需要同版内核、Shell 和至少 `local-files 1.4.0`。升级后须重新确认后台授权。Harbor.AppSdk 与 Harbor.Sqlite 升级到 `0.2.0-dev.2`。真实 SDK 聊天、CLI 文本和嵌入请求须有已核验的账号与预算，模拟嵌入不再生成占位向量。
+- 后台索引需要同版内核、Shell 和至少 `local-files 1.4.0`。升级后须重新确认后台授权。MistyBerry.AppSdk 与 MistyBerry.Sqlite 升级到 `0.2.0-dev.2`。真实 SDK 聊天、CLI 文本和嵌入请求须有已核验的账号与预算，模拟嵌入不再生成占位向量。
 
 - 保留七项核心架构铁律与全量 C# 注释要求，明确独立应用的状态管理和路由适用范围。
 - 更正签名算法、SDK 包名、公开来源配置键与系统包验收范围，按实际对比度核验主题色。
 - 内核按请求链路或显式委托核验调用方。HostAgent 强制校验共享令牌和对端 UID，状态变更与预览 WebSocket 要求有效 Origin。
-- 升级 Harbor.AppSdk、Harbor.Sqlite 至 `0.2.0-dev.1`，桌面 SDK 至 `1.1.0-dev.3`。旧客户端须按 [SDK 迁移说明](docs/sdk.md) 同步升级。应用构建和签名分离，锁定依赖并检查同版本制品内容。
+- 升级 MistyBerry.AppSdk、MistyBerry.Sqlite 至 `0.2.0-dev.1`，桌面 SDK 至 `1.1.0-dev.3`。旧客户端须按 [SDK 迁移说明](docs/sdk.md) 同步升级。应用构建和签名分离，锁定依赖并检查同版本制品内容。
 - Ladder 改用事务写入私库，本地文件统一排除隐私标记目录，系统备份仅支持本地 SQLite 和文件，外部数据库目标会明确报错。
 - 改进桌面主题对比度、受限剪贴板回退和双语操作提示，扩展 C# 中文注释、应用边界、浏览器和离线包验证。

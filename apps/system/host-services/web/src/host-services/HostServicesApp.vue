@@ -15,7 +15,7 @@ import {
   type DesktopHostServiceStateFilter,
   type DesktopHostServiceSummary,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   Cpu,
   FileCog,

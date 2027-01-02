@@ -1,5 +1,5 @@
-import { createFallbackUuid } from "@harbor/desktop-sdk";
-import type { DesktopPreviewOptions } from "@harbor/desktop-sdk/devtools";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
+import type { DesktopPreviewOptions } from "@mistyberry/desktop-sdk/devtools";
 import type {
   DesktopHostDiskPreviewInput,
   DesktopHostDiskSubmitInput,
@@ -7,7 +7,7 @@ import type {
   DesktopHostSmartDictionaryItem,
   DesktopHostDiskInspectionSettings,
   DesktopHostLuksProfile,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { MiB, operations } from "./definitions/constants";
 import { flatten } from "./rules";
 import type { Device } from "./definitions/types";

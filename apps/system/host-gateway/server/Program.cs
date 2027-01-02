@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 在应用专属套接字或本地开发回环端口上托管网关管理接口

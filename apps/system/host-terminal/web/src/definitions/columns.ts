@@ -1,5 +1,5 @@
-import type { DesktopRemoteHostItem } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopRemoteHostItem } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 
 type Columns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;
 

@@ -1,4 +1,4 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 
 export function formatChinaTime(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) return "—";

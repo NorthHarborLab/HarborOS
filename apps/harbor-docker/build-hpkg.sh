@@ -14,8 +14,8 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   mkdir "$stage"
 fi
 export DOTNET_PROCESSOR_COUNT="${DOTNET_PROCESSOR_COUNT:-4}"
-dotnet restore "$root/server/Harbor.Docker.Server.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.Docker.Server.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.Docker.Server.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.Docker.Server.csproj" -c Release -r linux-x64 --no-restore
 (
   cd "$root/web"
   pnpm install --frozen-lockfile --prefer-offline --ignore-scripts

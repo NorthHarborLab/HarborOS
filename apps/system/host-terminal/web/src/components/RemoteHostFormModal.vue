@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useAppFeedback, type DesktopRemoteHostSecretOption } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useAppFeedback, type DesktopRemoteHostSecretOption } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { KeyRound, RefreshCw } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { client } from "../api";

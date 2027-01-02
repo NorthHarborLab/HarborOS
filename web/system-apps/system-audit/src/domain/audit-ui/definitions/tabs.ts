@@ -1,4 +1,4 @@
-import type { DesktopAuditKind } from "@harbor/desktop-sdk";
+import type { DesktopAuditKind } from "@mistyberry/desktop-sdk";
 
 export type AuditRailTabId = DesktopAuditKind | "analytics";
 export type AuditCenterTabId = AuditRailTabId | "settings";

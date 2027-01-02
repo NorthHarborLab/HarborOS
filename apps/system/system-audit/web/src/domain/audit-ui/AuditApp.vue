@@ -11,7 +11,7 @@ import {
   useWindowSettings,
   type AppNavItem,
   type DesktopAuditKind,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage } from "./api";
 import AuditAnalyticsPane from "./components/AuditAnalyticsPane.vue";

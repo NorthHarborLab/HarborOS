@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { Ban, CircleCheck, Pause, Play, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { verdict, formatRate, windowMs, type TrafficSample } from "../definitions/traffic";

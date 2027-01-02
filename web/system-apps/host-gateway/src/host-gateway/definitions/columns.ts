@@ -1,4 +1,4 @@
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import type { Site, Certificate } from "./types";
 
 type Column<T extends object> = NonNullable<VxeTableGridOptions<T>["columns"]>[number] & {

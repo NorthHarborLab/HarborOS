@@ -26,7 +26,7 @@ if [[ "$root" == apps/system/* ]]; then
   args+=(--system-id "$id")
 fi
 cmp "$root/manifest.json" "$HARBOR_STAGE_PARENT/$id/manifest.json"
-packager="${HARBOR_PACKAGER:-sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
+packager="${HARBOR_PACKAGER:-sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
 "$packager" check "$root" "${args[@]}"
 "$packager" check "$HARBOR_STAGE_PARENT/$id" "${args[@]}"
 bash scripts/verify/forge-sandbox-verify.sh "$HARBOR_STAGE_PARENT/$id" "${args[@]}"

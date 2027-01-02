@@ -9,7 +9,7 @@ import type {
   DesktopHostDockerSortOrder,
   DesktopHostDockerStreamJob,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { CONTAINER_ACTION_META, STACK_ACTION_META } from "./definitions/constants";
 import type {
   ContainerActionMeta,

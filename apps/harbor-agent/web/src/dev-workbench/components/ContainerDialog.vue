@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopDevWorkbench, DesktopDevContainer, DesktopSudo } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevWorkbench, DesktopDevContainer, DesktopSudo } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { matchesContainer, type TerminalTarget } from "../helpers/workspaceTerminal";

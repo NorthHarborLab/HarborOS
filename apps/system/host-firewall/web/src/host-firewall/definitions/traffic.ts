@@ -1,4 +1,4 @@
-import type { DesktopHostFirewallChain, DesktopHostFirewallRule } from "@harbor/desktop-sdk";
+import type { DesktopHostFirewallChain, DesktopHostFirewallRule } from "@mistyberry/desktop-sdk";
 import { formatBytes } from "./formatters";
 
 export type Verdict = "allow" | "block" | "other";

@@ -1,5 +1,5 @@
-import type { DesktopNotificationsAdmin } from "@harbor/desktop-sdk";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import type { DesktopNotificationsAdmin } from "@mistyberry/desktop-sdk";
+import type { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 export interface PaneProps {
   admin: DesktopNotificationsAdmin;
   toast: ReturnType<typeof useToastFeedback>;

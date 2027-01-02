@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { createFallbackUuid } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid, type VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import {
   AlertCircle,
   ArrowDown,

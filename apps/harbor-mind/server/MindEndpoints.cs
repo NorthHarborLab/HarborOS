@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 注册面向主脑星冕工作台, 桌面空间伴生舱与小组件的账号隔离 REST 与 SSE 流式对话路由

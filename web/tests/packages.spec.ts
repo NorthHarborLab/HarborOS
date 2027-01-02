@@ -66,7 +66,7 @@ const auditPackage = (): PackageRecord => ({
   name: "审计日志",
   description: "查询平台审计和登录记录",
   icon: "ScrollText",
-  packageName: "@harbor/desktop-audit",
+  packageName: "@mistyberry/desktop-audit",
   version: "1.0.0",
   permissions: ["audit.event/read"],
   optionalPermissions: [],
@@ -370,7 +370,7 @@ test("module grid expands its page size when the window is maximized", async ({ 
     ...auditPackage(),
     appId: `audit-log-${index + 1}`,
     name: `审计模块 ${index + 1}`,
-    packageName: `@harbor/desktop-audit-${index + 1}`,
+    packageName: `@mistyberry/desktop-audit-${index + 1}`,
   }));
   const state = {
     items,
@@ -457,12 +457,12 @@ test("authorized administrator installs, upgrades, rolls back, toggles and unins
     .getByRole("dialog", { name: /升级“审计日志”/ })
     .getByRole("button", { name: "升级", exact: true })
     .click();
-  await expect(window.getByText("@harbor/desktop-audit · 2.0.0")).toBeVisible();
+  await expect(window.getByText("@mistyberry/desktop-audit · 2.0.0")).toBeVisible();
   await expect(window.locator('[data-version="1.0.0"]')).toBeVisible();
 
   await window.locator('[data-version="1.0.0"]').getByTestId("package-rollback").click();
   await chooseDesktopMessage(page, "回滚", "回滚模块版本");
-  await expect(window.getByText("@harbor/desktop-audit · 1.0.0")).toBeVisible();
+  await expect(window.getByText("@mistyberry/desktop-audit · 1.0.0")).toBeVisible();
   await window.getByTestId("package-disable").click();
   await chooseDesktopMessage(page, "停用", "停用模块");
   await expect(window.getByText("已停用", { exact: true }).first()).toBeVisible();
@@ -549,7 +549,7 @@ test("versioned package assets load the real example build and disabling immedia
     ...auditPackage(),
     appId: "desktop-example",
     name: "桌面实验室",
-    packageName: "@harbor/desktop-example",
+    packageName: "@mistyberry/desktop-example",
     description: "探索窗口与本地数据",
     icon: "FlaskConical",
   };

@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Vector;
+using MistyBerry.AppSdk;
+using MistyBerry.Vector;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 显式请求时按当次授权核验样本与候选, 不向调用端回传私库向量

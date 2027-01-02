@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 供桌面探测终端后端可用性的状态快照

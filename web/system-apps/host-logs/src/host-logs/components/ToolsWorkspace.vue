@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopHostToolchainSnapshot } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import type { DesktopHostToolchainSnapshot } from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { Cpu, Layers, Monitor, RefreshCw, CircleCheck } from "lucide-vue-next";
 import { computed, onMounted, shallowRef, ref } from "vue";
 import { errorMessage, type LogsApi } from "../api";

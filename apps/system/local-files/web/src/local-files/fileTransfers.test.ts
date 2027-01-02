@@ -1,5 +1,5 @@
 import { describe, it, vi, expect } from "vitest";
-import type { DesktopTasks, DesktopTask, DesktopStorageAdmin } from "@harbor/desktop-sdk";
+import type { DesktopTasks, DesktopTask, DesktopStorageAdmin } from "@mistyberry/desktop-sdk";
 import { createFileTransfers } from "./fileTransfers";
 
 function setup() {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
 import {
   Activity,
   ArrowLeftRight,

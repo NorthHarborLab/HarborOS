@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 只保留最近活动账号的分阶段累计值, 不保存文件标识或识别内容
@@ -33,7 +33,7 @@ internal sealed class MediaMetrics
     /// <summary>
     /// 可选进程池诊断回调, 用于向设置页公开真实进程树内存和硬上限驱逐统计
     /// </summary>
-    internal Func<Harbor.Inference.CpuInferencePoolDiagnostics>? PoolDiagnostics { get; set; }
+    internal Func<MistyBerry.Inference.CpuInferencePoolDiagnostics>? PoolDiagnostics { get; set; }
 
     /// <summary>
     /// 只用于本次运行中比较重复派发的随机密钥, 不跨进程保存

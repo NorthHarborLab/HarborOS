@@ -1,4 +1,4 @@
-import type { DesktopHostFirewallApplyResult, DesktopHostFirewallState } from "@harbor/desktop-sdk";
+import type { DesktopHostFirewallApplyResult, DesktopHostFirewallState } from "@mistyberry/desktop-sdk";
 import { DEFAULT_ROLLBACK_TIMEOUT_SECONDS } from "./constants";
 import type { RollbackCountdownSnapshot } from "./types";
 

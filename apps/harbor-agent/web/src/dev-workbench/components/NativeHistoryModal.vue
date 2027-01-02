@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { isDesktopCliEngine, desktopCliEngines } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine, desktopCliEngines } from "@mistyberry/desktop-sdk";
 import { routeName } from "../helpers/engineRoutes";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import type { DesktopDevEngineKind, DesktopDevSession } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import type { DesktopDevEngineKind, DesktopDevSession } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, onMounted, watch, ref } from "vue";
 import { archiveHistory, archivedHistory } from "../../agentBackendClient";
 import { tAgent } from "../agentLocale";

@@ -1,5 +1,5 @@
 import { watch, type WatchSource } from "vue";
-import { createTranslator, useAppFeedback } from "@harbor/desktop-sdk";
+import { createTranslator, useAppFeedback } from "@mistyberry/desktop-sdk";
 
 export const agentFeedback = useAppFeedback();
 

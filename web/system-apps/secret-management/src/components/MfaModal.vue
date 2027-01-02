@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { onBeforeUnmount, ref, watch } from "vue";
 const props = defineProps<{ open: boolean; busy: boolean }>();
 const emit = defineEmits<{ cancel: []; submit: [code: string] }>();

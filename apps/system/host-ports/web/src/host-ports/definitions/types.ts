@@ -14,7 +14,7 @@ import type {
   DesktopHostPortTerminateProcessResult,
   DesktopPortPreviewTicket,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type HostPortsDesktopClient = ReturnType<typeof createDesktopClient>;
 

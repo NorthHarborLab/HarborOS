@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 
 const msg = (zh: string, en: string) => ({ "zh-CN": zh, "en-US": en });
 export const c = createTranslator({

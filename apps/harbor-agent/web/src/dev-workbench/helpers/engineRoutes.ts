@@ -1,5 +1,5 @@
-import { isDesktopCliEngine, desktopCliEngines } from "@harbor/desktop-sdk";
-import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine, desktopCliEngines } from "@mistyberry/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import { tAgent } from "../agentLocale";
 import type { ComposerParameters, ApiMode } from "../definitions/types";
 

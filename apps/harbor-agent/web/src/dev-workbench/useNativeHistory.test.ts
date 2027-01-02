@@ -2,7 +2,7 @@ import type {
   DesktopDevHistoryPage,
   DesktopDevHistoryPreview,
   DesktopDevSession,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { effectScope } from "vue";
 import { describe, it, expect, vi } from "vitest";
 import { useNativeHistory } from "./useNativeHistory";

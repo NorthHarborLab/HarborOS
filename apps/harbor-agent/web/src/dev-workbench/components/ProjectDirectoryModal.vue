@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick, watch, ref, shallowRef } from "vue";
 import { Pin, PinOff } from "lucide-vue-next";
 import { pinProject } from "../../agentBackendClient";

@@ -1,6 +1,6 @@
 # MistyBerry Net（`host-ports`）
 
-宿主机监听端口与进程归属巡检及 `:8082` 独立跨源本地 Web 开发服务预览桌面应用（`@harbor/host-ports@1.1.1`），隶属 `Harbor.Host` 服务，基于锁定版本 `@harbor/desktop-sdk@1.0.208` 制品独立构建，零 `@desktop/*` 宿主私有源码依赖。
+宿主机监听端口与进程归属巡检及 `:8082` 独立跨源本地 Web 开发服务预览桌面应用（`@mistyberry/host-ports@1.1.1`），隶属 `MistyBerry.Host` 服务，基于锁定版本 `@mistyberry/desktop-sdk@1.0.208` 制品独立构建，零 `@desktop/*` 宿主私有源码依赖。
 
 ## 核心功能
 

@@ -9,8 +9,8 @@ LOG_DIR="${RUNTIME_DIR}/logs"
 SOCK_DIR="${RUNTIME_DIR}/run"
 AGENT_SOCK="/run/harbor-dev/host-agent.sock"
 
-KERNEL_PUB="${ROOT_DIR}/kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish"
-AGENT_PUB="${ROOT_DIR}/kernel/Harbor.HostAgent/bin/Release/net11.0/linux-x64/publish"
+KERNEL_PUB="${ROOT_DIR}/kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish"
+AGENT_PUB="${ROOT_DIR}/kernel/MistyBerry.HostAgent/bin/Release/net11.0/linux-x64/publish"
 
 if [[ ! -x "${KERNEL_PUB}/harbor-kernel" || ! -x "${AGENT_PUB}/harbor-host-agent" ]]; then
   echo "Native AOT binaries not found; building now..."

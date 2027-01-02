@@ -33,7 +33,7 @@ done
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$out_dir"
-packager="${HARBOR_PACKAGER:-$script_dir/../../sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
+packager="${HARBOR_PACKAGER:-$script_dir/../../sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager}"
 forge="$script_dir/../../scripts/verify/forge-sandbox-verify.sh"
 temp_dir="$(mktemp -d "$out_dir/.sign.XXXXXX")"
 trap 'rm -rf -- "$temp_dir"' EXIT

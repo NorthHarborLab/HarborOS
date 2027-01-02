@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Files.Server.Tests;
+namespace MistyBerry.Files.Server.Tests;
 
 /// <summary>
 /// 用临时主目录验证原子更新, 授权目标绑定和隐私排除

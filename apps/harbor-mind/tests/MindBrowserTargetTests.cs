@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 验证主脑的多浏览器目标选择与每次操作前的目录复核

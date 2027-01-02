@@ -8,7 +8,7 @@ export function checkModule(app) {
   const errors = [];
   const pkg = JSON.parse(readFileSync(resolve(app.directory, "package.json"), "utf8"));
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies };
-  const sdk = dependencies["@harbor/desktop-sdk"];
+  const sdk = dependencies["@mistyberry/desktop-sdk"];
   if (!sdk) errors.push("missing versioned SDK dependency");
   for (const [name, value] of Object.entries(dependencies)) {
     if (name.startsWith("@desktop/") || /^(workspace:|link:)/.test(value))

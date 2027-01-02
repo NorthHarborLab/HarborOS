@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace Harbor.Backup.Server;
+namespace MistyBerry.Backup.Server;
 
 /// <summary>
 /// 管理主机密钥并封装 HBK1 兼容与 HBK2 流式认证加密

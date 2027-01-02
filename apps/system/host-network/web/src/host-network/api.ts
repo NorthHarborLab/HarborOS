@@ -4,7 +4,7 @@ import {
   openAppIntent,
   type createDesktopClient,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   DiagnoseInput,
   DiagnoseResponse,

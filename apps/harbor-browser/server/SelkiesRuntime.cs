@@ -1,6 +1,6 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 隔离 Docker 与内核的外部依赖, 会话管理器统一执行授权校验和审计

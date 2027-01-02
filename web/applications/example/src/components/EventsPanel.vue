@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import type { DesktopEventName } from "@harbor/desktop-sdk";
+import type { DesktopEventName } from "@mistyberry/desktop-sdk";
 import type { DesktopClient, RecordResult } from "../definitions/types";
 const props = defineProps<{ client: DesktopClient; record: RecordResult }>();
 const active = ref(false);

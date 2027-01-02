@@ -3,10 +3,10 @@ import type {
   DesktopLocalArchiveEntries,
   DesktopLocalArchiveEntry,
   DesktopLocalFileEntry,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import {
   AlertTriangle,
   File,

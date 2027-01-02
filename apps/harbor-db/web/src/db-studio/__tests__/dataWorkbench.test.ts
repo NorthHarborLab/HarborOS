@@ -117,13 +117,13 @@ describe("筛选树逻辑、嵌套分组、算子分组与列头/抽屉三处直
     expect(evaluateFilterNodeOnRecord(createFilterCondition("id", "gte", "42"), sample)).toBe(true);
 
     expect(
-      evaluateFilterNodeOnRecord(createFilterCondition("name", "contains", "OS_"), sample),
+      evaluateFilterNodeOnRecord(createFilterCondition("name", "contains", "Berry_"), sample),
     ).toBe(true);
     expect(
-      evaluateFilterNodeOnRecord(createFilterCondition("name", "contains", "os_"), sample),
+      evaluateFilterNodeOnRecord(createFilterCondition("name", "contains", "berry_"), sample),
     ).toBe(false);
     expect(
-      evaluateFilterNodeOnRecord(createFilterCondition("name", "icontains", "harboros"), sample),
+      evaluateFilterNodeOnRecord(createFilterCondition("name", "icontains", "mistyberry"), sample),
     ).toBe(true);
     expect(
       evaluateFilterNodeOnRecord(createFilterCondition("name", "notContains", "Guest"), sample),
@@ -133,7 +133,7 @@ describe("筛选树逻辑、嵌套分组、算子分组与列头/抽屉三处直
     ).toBe(false);
 
     expect(
-      evaluateFilterNodeOnRecord(createFilterCondition("name", "startsWith", "Harbor"), sample),
+      evaluateFilterNodeOnRecord(createFilterCondition("name", "startsWith", "MistyBerry"), sample),
     ).toBe(true);
     expect(
       evaluateFilterNodeOnRecord(createFilterCondition("name", "notStartsWith", " Guest"), sample),
@@ -407,9 +407,9 @@ describe("十六进制虚拟切片、图像魔数嗅探、语义类型徽标与�
     const lines = buildHexInspectorSlice(sample, 0, 2);
     expect(lines).toHaveLength(2);
     expect(lines[0]!.offsetHex).toBe("00000000");
-    expect(lines[0]!.ascii).toBe("MistyBerry DB 2.0!");
+    expect(lines[0]!.ascii).toBe("MistyBerry DB 2.");
     expect(lines[1]!.offsetHex).toBe("00000010");
-    expect(lines[1]!.ascii.startsWith(".Second line")).toBe(true);
+    expect(lines[1]!.ascii.startsWith("0!.Second line")).toBe(true);
 
     expect(isCellLikelyTruncated("short")).toBe(false);
     expect(isCellLikelyTruncated("a".repeat(CELL_TRUNCATION_THRESHOLD_BYTES))).toBe(true);

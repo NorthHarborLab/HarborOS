@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiTokenInputTier } from "@harbor/desktop-sdk";
+import type { DesktopAiTokenInputTier } from "@mistyberry/desktop-sdk";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { normalizePositiveInteger, normalizeTokenPrice } from "../definitions/settingsRules";
 

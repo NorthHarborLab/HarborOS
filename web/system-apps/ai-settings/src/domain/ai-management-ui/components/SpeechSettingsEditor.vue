@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiSpeechSettings } from "@harbor/desktop-sdk";
+import type { DesktopAiSpeechSettings } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 
 const props = defineProps<{

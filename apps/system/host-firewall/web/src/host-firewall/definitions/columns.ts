@@ -1,4 +1,4 @@
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import type { FirewallRuleRow } from "./types";
 
 type Columns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;

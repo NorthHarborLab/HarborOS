@@ -26,7 +26,7 @@ export default defineConfig({
           if (id.includes("/vxe-table/")) return "tables";
           if (id.includes("/vxe-pc-ui/")) return "controls";
           if (id.includes("/lucide-vue-next/")) return "icons";
-          if (id.includes("/@harbor/desktop-sdk/")) return "desktop";
+          if (id.includes("/@mistyberry/desktop-sdk/")) return "desktop";
           if (id.includes("/node_modules/")) return "vendor";
         },
       },

@@ -3,7 +3,7 @@ import type {
   DesktopAiTokenInputTier,
   DesktopAiTokenPricing,
   DesktopAiTokenPricingTimeOfUse,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { normalizeTokenPrice, validateTokenPricing } from "../definitions/settingsRules";
 import InputTierPricingEditor from "./InputTierPricingEditor.vue";

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { tAgent } from "../agentLocale";
 import { Check } from "lucide-vue-next";
-import type { DesktopDevSessionMode as Mode } from "@harbor/desktop-sdk";
+import type { DesktopDevSessionMode as Mode } from "@mistyberry/desktop-sdk";
 import { formatModeLabel } from "../definitions/constants";
 import ComposerPopover from "./ComposerPopover.vue";
 defineProps<{ mode: Mode; modes: Mode[]; disabled: boolean; codex: boolean }>();

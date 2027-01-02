@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDesktopFormatters } from "@harbor/desktop-sdk";
+import { useDesktopFormatters } from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { t } from "../i18n";
 import { desktopZones, type DesktopOptions } from "../types";

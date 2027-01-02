@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeAppIntent, parseAppIntent } from "@harbor/desktop-sdk";
+import { encodeAppIntent, parseAppIntent } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createHostPortsModuleApi } from "./host-ports/api";
 import { hostPortsColumns } from "./host-ports/definitions/columns";
@@ -43,8 +43,8 @@ const samplePorts: DesktopHostPortItem[] = [
     state: "LISTEN",
     exposure: "public",
     pid: 1024,
-    processName: "Harbor.Workbench",
-    commandLine: "/opt/harbor/Harbor.Workbench",
+    processName: "MistyBerry.Workbench",
+    commandLine: "/opt/harbor/MistyBerry.Workbench",
     username: "harbor",
     uid: 998,
     workingDirectory: "/opt/harbor",

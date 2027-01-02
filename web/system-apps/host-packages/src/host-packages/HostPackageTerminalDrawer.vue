@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostPackageJob, DesktopHostPackageJobLogLine } from "@harbor/desktop-sdk";
+import type { DesktopHostPackageJob, DesktopHostPackageJobLogLine } from "@mistyberry/desktop-sdk";
 import {
   AlertTriangle,
   Check,

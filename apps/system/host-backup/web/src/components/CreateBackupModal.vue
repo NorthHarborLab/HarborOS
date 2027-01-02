@@ -5,7 +5,7 @@ import {
   type AppFeedbackController,
   type DesktopCreateHostBackupInput,
   type DesktopHostBackup,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { t } from "../backupMessages";
 import { initialDraft, prepareBackup } from "../definitions/fields";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
-import { copyTextToClipboard } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
+import { copyTextToClipboard } from "@mistyberry/desktop-sdk";
 import FileIcon from "../extensions/FileIcon.vue";
 import {
   Check,

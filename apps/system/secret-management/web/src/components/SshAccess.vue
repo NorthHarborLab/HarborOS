@@ -7,9 +7,9 @@ import {
   type DesktopSshApplication,
   type DesktopSshCertificate,
   type DesktopSshGrant,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime, formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime, formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import { useVbenVxeGrid, type VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { ShieldCheck } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { desktop, readDirectory, secrets } from "../api";

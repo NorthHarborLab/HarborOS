@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopAiModel, DesktopEnumDictionaries } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAiModel, DesktopEnumDictionaries } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Bot, Plus, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, watch } from "vue";
 import { modelColumns } from "../definitions/columns";

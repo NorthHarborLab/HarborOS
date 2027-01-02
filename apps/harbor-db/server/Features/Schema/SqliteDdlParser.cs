@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供 SQLite 原始建表, 索引与触发器 DDL 文本的零反射词法解析辅助能力

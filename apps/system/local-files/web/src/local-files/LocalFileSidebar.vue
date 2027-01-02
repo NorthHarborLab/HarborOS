@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { createTranslator, desktopLocale } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale } from "@mistyberry/desktop-sdk";
 import type {
   DesktopBucketSummary,
   DesktopLocalFileIndexStatus,
   DesktopLocalFileTreeNode,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   Cloud,
   Database,

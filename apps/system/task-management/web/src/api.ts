@@ -1,4 +1,4 @@
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 
 export const client = createDesktopClient();

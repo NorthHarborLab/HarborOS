@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 校验授权文件的名称与 SQLite 文件头

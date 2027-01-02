@@ -1,8 +1,8 @@
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 启动个人白板 Native AOT 后端进程, 挂载嵌入式 SQLite 迁移, 账号隔离网关与常驻到期提醒服务
@@ -52,7 +52,7 @@ internal static class Program
             var db = app.Services.GetRequiredService<SqliteDatabase>();
             await db.ApplyMigrationsAsync(SqliteEmbeddedMigrations.LoadFromAssembly(
                 typeof(BoardStore).Assembly,
-                "Harbor.Board.Server.Migrations.")).ConfigureAwait(false);
+                "MistyBerry.Board.Server.Migrations.")).ConfigureAwait(false);
 
             app.UseHarborGateway(new HarborGatewayOptions
             {

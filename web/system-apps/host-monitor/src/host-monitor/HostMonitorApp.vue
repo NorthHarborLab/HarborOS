@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopOpenParams, MonitorFrame } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
+import type { DesktopOpenParams, MonitorFrame } from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
 
 import { computed, onBeforeUnmount, onMounted, ref, watch, shallowRef, nextTick } from "vue";
 import { createHostMonitorModuleApi } from "./api";

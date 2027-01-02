@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppLoadingState, FormModal, type DesktopAuditRecord } from "@harbor/desktop-sdk";
+import { AppLoadingState, FormModal, type DesktopAuditRecord } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 import { auditDetailEntries } from "../definitions/presentation";
 import { t } from "../i18n";

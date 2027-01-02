@@ -1,10 +1,10 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using Harbor.AppSdk;
-using Harbor.Kernel.Configuration;
+using MistyBerry.AppSdk;
+using MistyBerry.Kernel.Configuration;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 使用真实签名候选和内核单次票据验证移动备份只写通道

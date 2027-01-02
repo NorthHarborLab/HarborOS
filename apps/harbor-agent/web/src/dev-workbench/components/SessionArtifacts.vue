@@ -4,7 +4,7 @@ import { ClipboardList, FileDiff, CodeXml, LocateFixed, Copy } from "lucide-vue-
 import type { CoalescedSessionBlock } from "../definitions/types";
 import { sessionArtifacts, type SessionArtifact } from "../helpers/sessionArtifacts";
 import WorkspaceDelivery from "./WorkspaceDelivery.vue";
-import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import ArtifactReview from "./ArtifactReview.vue";
 import AgentCode from "./AgentCode.vue";
 import InlinePatch from "./InlinePatch.vue";

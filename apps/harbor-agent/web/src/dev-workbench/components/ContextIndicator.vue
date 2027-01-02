@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 import { Minimize2 } from "lucide-vue-next";
 import ComposerPopover from "./ComposerPopover.vue";

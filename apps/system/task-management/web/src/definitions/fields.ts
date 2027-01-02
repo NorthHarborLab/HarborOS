@@ -1,4 +1,4 @@
-import { isValidIanaTimeZone, validateCronExpression } from "@harbor/desktop-sdk";
+import { isValidIanaTimeZone, validateCronExpression } from "@mistyberry/desktop-sdk";
 import { inputFields } from "./permissions";
 import type { TaskDraft } from "./types";
 

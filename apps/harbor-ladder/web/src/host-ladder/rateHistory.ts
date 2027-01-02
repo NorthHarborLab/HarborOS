@@ -1,4 +1,4 @@
-import type { LadderRuntime } from "@harbor/desktop-sdk";
+import type { LadderRuntime } from "@mistyberry/desktop-sdk";
 import { shallowRef } from "vue";
 import type { Point } from "./definitions/types";
 import { appendRate, maxMinutes, rateGap, windowStart } from "./rateWindow";

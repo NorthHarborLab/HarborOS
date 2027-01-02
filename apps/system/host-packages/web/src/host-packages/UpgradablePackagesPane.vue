@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { operationMessage } from "../operationMessages";
-import type { DesktopHostPackages, DesktopHostUpgradablePackageItem } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopHostPackages, DesktopHostUpgradablePackageItem } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick } from "vue";
 import type { PackageText } from "./catalog";
 import { upgradablePackageColumns } from "./columns";

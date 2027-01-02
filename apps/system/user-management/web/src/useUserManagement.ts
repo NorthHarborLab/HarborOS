@@ -4,14 +4,14 @@ import {
   type DesktopModulePermissionSnapshot,
   type DesktopResourceQuerySchema,
   type DesktopResourceSort,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   normalizeRemoteSort,
   remoteSortConfig,
   resourceQuery,
   type ResourceFilterDraft,
-} from "@harbor/desktop-sdk/ui/query/resourceQuery";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk/ui/query/resourceQuery";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { connectUserManagement, errorMessage, errorStatus } from "./api";
 import { DEFAULT_LOGIN_SHELL, LOOKUP_PAGE_SIZE, PAGE_SIZE } from "./definitions/constants";

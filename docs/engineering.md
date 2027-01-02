@@ -23,18 +23,18 @@ pnpm --version
 
 | 目录 | 定位与职责 | 构建/隔离约束 |
 | --- | --- | --- |
-| `kernel/Harbor.Kernel` | Native AOT 主微内核宿主（`:81` / `:82` / `:83`、Minimal APIs、SDK UDS 服务、事件总线、MCP 网关、包管理） | `<PublishAot>true</PublishAot>`，位于 `MistyBerry.slnx` |
-| `kernel/Harbor.HostAgent` | root 特权宿主机守护进程（`/run/harbor/host-agent.sock`） | `<PublishAot>true</PublishAot>`，**仅允许引用 `Harbor.HostBridge`** |
-| `kernel/Harbor.HostBridge` | 零反射宿主机受控原语库（进程、PTY、磁盘、防火墙、网络、APT） | 基础库零内部反向引用，**严禁混入应用业务代码** |
-| `kernel/Harbor.Sqlite` | 统一嵌入式 SQLite（WAL）访问层与写门控 | 唯一允许直接实例化 `SqliteConnection` / `SqliteCommand` 的工程 |
-| `kernel/Harbor.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
-| `sdk/Harbor.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
-| `sdk/Harbor.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
+| `kernel/MistyBerry.Kernel` | Native AOT 主微内核宿主（`:81` / `:82` / `:83`、Minimal APIs、SDK UDS 服务、事件总线、MCP 网关、包管理） | `<PublishAot>true</PublishAot>`，位于 `MistyBerry.slnx` |
+| `kernel/MistyBerry.HostAgent` | root 特权宿主机守护进程（`/run/harbor/host-agent.sock`） | `<PublishAot>true</PublishAot>`，**仅允许引用 `MistyBerry.HostBridge`** |
+| `kernel/MistyBerry.HostBridge` | 零反射宿主机受控原语库（进程、PTY、磁盘、防火墙、网络、APT） | 基础库零内部反向引用，**严禁混入应用业务代码** |
+| `kernel/MistyBerry.Sqlite` | 统一嵌入式 SQLite（WAL）访问层与写门控 | 唯一允许直接实例化 `SqliteConnection` / `SqliteCommand` 的工程 |
+| `kernel/MistyBerry.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
+| `sdk/MistyBerry.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
+| `sdk/MistyBerry.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
 | `apps/system/` | 24 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `MistyBerry.slnx` 与 `web/pnpm-workspace.yaml` |
 | `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [MistyBerry Browser](../apps/harbor-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
-| `tests/Harbor.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
+| `tests/MistyBerry.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
 | `scripts/verify/` | Roslyn AST 门禁（`csharp-guard`）、离线沙箱校验、全量验收脚本 | 按[测试矩阵](testing.md)执行并记录覆盖范围 |
 | `scripts/sdk/` | SDK 制品导出脚本（`export-sdk-artifacts.sh`） | 开发环境导出与正式发布的差异见第 3 节 |
 | `deploy/systemd/` | `harbor-host-agent.service`、`harbor-kernel.service` | 生产宿主托管单元 |
@@ -47,9 +47,9 @@ pnpm --version
 - 非测试工程默认开启：`IsAotCompatible=true`、`EnableTrimAnalyzer=true`、`EnableSingleFileAnalyzer=true`、`EnableAotAnalyzer=true`。
 - `EnforceMistyBerryArchitectureBoundaries` MSBuild 目标在 `ResolveProjectReferences` 前对非测试项目执行检查。当前 [MSBuild 条件](../Directory.Build.targets)枚举部分包名，仍须复核包名前缀、传递依赖与源码引用。下列行为均被禁止。
   - `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*` 或 `Quartz`；
-  - `Harbor.Sqlite` / `Harbor.Crypto` / `Harbor.HostBridge` 反向引用其他内部工程；
-  - `Harbor.HostAgent` 引用 `Harbor.HostBridge` 以外的工程；
-  - `Harbor.AppSdk` 引用任何内核工程；
+  - `MistyBerry.Sqlite` / `MistyBerry.Crypto` / `MistyBerry.HostBridge` 反向引用其他内部工程；
+  - `MistyBerry.HostAgent` 引用 `MistyBerry.HostBridge` 以外的工程；
+  - `MistyBerry.AppSdk` 引用任何内核工程；
   - `apps/*` 通过 `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` 源码。
 
 ---
@@ -58,11 +58,11 @@ pnpm --version
 
 ### 2.1 模块化扩展约定（`partial` 与迁移）
 
-为保持文件精简并降低并发修改冲突，向 `Harbor.Kernel` 新增能力时遵循以下布局：
+为保持文件精简并降低并发修改冲突，向 `MistyBerry.Kernel` 新增能力时遵循以下布局：
 
-1. **请求/响应契约**：在 `kernel/Harbor.Kernel/Contracts/<Feature>Contracts.cs` 定义 `record`，并声明 `public sealed partial class KernelJsonContext` 注册 `[JsonSerializable(typeof(...))]` 源生成元数据。
-2. **HTTP 路由端点**：在 `kernel/Harbor.Kernel/SystemTools/<Feature>Endpoints.cs`（或 `Core/`）通过 `internal sealed partial class CoreApi` 挂载 Minimal APIs 路由。
-3. **数据库变更**：按所属库将增量版本 SQL 迁移放入 `kernel/Harbor.Kernel/Migrations/{Core,Secrets,Ops,Ai}/`，禁止在业务代码中绕过 `Harbor.Sqlite` 直接操作数据库连接或命令。
+1. **请求/响应契约**：在 `kernel/MistyBerry.Kernel/Contracts/<Feature>Contracts.cs` 定义 `record`，并声明 `public sealed partial class KernelJsonContext` 注册 `[JsonSerializable(typeof(...))]` 源生成元数据。
+2. **HTTP 路由端点**：在 `kernel/MistyBerry.Kernel/SystemTools/<Feature>Endpoints.cs`（或 `Core/`）通过 `internal sealed partial class CoreApi` 挂载 Minimal APIs 路由。
+3. **数据库变更**：按所属库将增量版本 SQL 迁移放入 `kernel/MistyBerry.Kernel/Migrations/{Core,Secrets,Ops,Ai}/`，禁止在业务代码中绕过 `MistyBerry.Sqlite` 直接操作数据库连接或命令。
 
 ### 2.2 三行中文 XML 文档注释规范
 
@@ -108,11 +108,11 @@ bash scripts/verify/aot-boundary.sh
 其中 `aot-boundary.sh` 默认仅扫描 `kernel` 和 `sdk`，按[验收矩阵](testing.md)补查应用、测试与变更工具。规则包括以下三类。
 - 按项目架构禁止 `Microsoft.EntityFrameworkCore*`、MVC 控制器与 `Quartz`；
 - 禁用 `Assembly.Load*`、`Activator.CreateInstance`、`AddControllers*`；
-- 禁用在 `kernel/Harbor.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`。
+- 禁用在 `kernel/MistyBerry.Sqlite` 之外直接 `new SqliteConnection` / `new SqliteCommand`。
 
 ---
 
-## 3. `.hpkg` 打包、`Harbor.AppSdk` 制品与锁文件同步
+## 3. `.hpkg` 打包、`MistyBerry.AppSdk` 制品与锁文件同步
 
 ### 3.1 构建、锁定与更新
 
@@ -124,9 +124,9 @@ dotnet restore MistyBerry.slnx --locked-mode
 bash scripts/sdk/export-sdk-artifacts.sh
 ```
 
-[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 MistyBerry Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
+[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 MistyBerry.AppSdk、MistyBerry.Sqlite、MistyBerry.Vector、MistyBerry.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 MistyBerry Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-Harbor.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
+MistyBerry.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
@@ -134,9 +134,9 @@ Harbor.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应�
 (
   set -eu
   cd apps/system/host-backup/server
-  dotnet restore Harbor.Backup.Server.csproj --configfile nuget.config --force-evaluate
+  dotnet restore MistyBerry.Backup.Server.csproj --configfile nuget.config --force-evaluate
   git diff -- packages.lock.json
-  dotnet restore Harbor.Backup.Server.csproj --configfile nuget.config --locked-mode
+  dotnet restore MistyBerry.Backup.Server.csproj --configfile nuget.config --locked-mode
 )
 ```
 
@@ -174,7 +174,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 5. **密钥保护与硬件封存**
    - 应用调用外部带密钥 API 时优先使用 `Sentinel` 不透明密钥代理（`/sdk/v1/secrets/proxy`），代理层注入真实密钥、自动对响应中的密钥文本做 `••••` 脱敏，并阻断云元数据与链路本地地址（SSRF 防护）。
    - TPM 2.0 `MasterKeyProvider` 封存发生异常时遵循 fail-closed 策略，不得静默退回弱明文密钥。
-   - 通用高敏密码学操作（Shamir 秘密分片、分区信封加密、节点身份密钥）统一复用 `kernel/Harbor.Crypto`。
+   - 通用高敏密码学操作（Shamir 秘密分片、分区信封加密、节点身份密钥）统一复用 `kernel/MistyBerry.Crypto`。
 6. **防篡改审计与治理门控**
    - `RollingAuditStore` 采用按月 SQLite 分库与 SHA-256 哈希链保存审计事件，禁止提供静默修改或删除历史记录的接口。
    - 高危/持久化变更通过 `GovernanceService` 时间锁与持久化同意票据（`/api/governance/*`）控制执行时机与授权凭据。
@@ -206,7 +206,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 | 浏览器能力 | 非安全上下文风险 | 强制替代方案 |
 | --- | --- | --- |
 | 剪贴板写入 | `navigator.clipboard.writeText` 为 `undefined` 或抛错 | 使用带 `document.execCommand("copy")` 兜底的封装 |
-| UUID 生成 | `crypto.randomUUID()` 不存在 | Shell 从 `@desktop/core`、独立应用从 `@harbor/desktop-sdk` 调用 `createFallbackUuid()`。避免把封装函数安装为同名全局方法，否则会递归调用自身 |
+| UUID 生成 | `crypto.randomUUID()` 不存在 | Shell 从 `@desktop/core`、独立应用从 `@mistyberry/desktop-sdk` 调用 `createFallbackUuid()`。避免把封装函数安装为同名全局方法，否则会递归调用自身 |
 | 客户端存储 | OPFS SQLite 不可用 | 自动平滑降级至 IndexedDB / 内存缓存并实时同步内核 |
 | 鉴权与 Cookie | `Secure` Cookie 不发送、WebAuthn 不可用 | 纯 HTTP 不附加 `Secure`，平滑回退密码 + TOTP |
 

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 封装桌面清单的纯文本入口, 不解析前端传入的本机文件地址

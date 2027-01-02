@@ -3,11 +3,11 @@
           Condition="'$(IsTestProject)' != 'true'">
     <PropertyGroup>
       <_HarborKernelRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/'))</_HarborKernelRoot>
-      <_HarborHostAgentRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/Harbor.HostAgent'))</_HarborHostAgentRoot>
-      <_HarborHostBridgeProj>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/Harbor.HostBridge/Harbor.HostBridge.csproj'))</_HarborHostBridgeProj>
-      <_HarborKernelAppRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/Harbor.Kernel'))</_HarborKernelAppRoot>
+      <_HarborHostAgentRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/MistyBerry.HostAgent'))</_HarborHostAgentRoot>
+      <_HarborHostBridgeProj>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/MistyBerry.HostBridge/MistyBerry.HostBridge.csproj'))</_HarborHostBridgeProj>
+      <_HarborKernelAppRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/MistyBerry.Kernel'))</_HarborKernelAppRoot>
       <_HarborSdkRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)sdk/'))</_HarborSdkRoot>
-      <_HarborAppSdkRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)sdk/Harbor.AppSdk'))</_HarborAppSdkRoot>
+      <_HarborAppSdkRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)sdk/MistyBerry.AppSdk'))</_HarborAppSdkRoot>
       <_HarborAppsRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)apps/'))</_HarborAppsRoot>
     </PropertyGroup>
 
@@ -22,20 +22,20 @@
     <Error Condition="'@(_HarborInvalidFoundationRef)' != ''"
            Text="MistyBerry 架构门禁拦截: kernel 基础原语库 (Sqlite/Crypto/HostBridge) 保持零内部跨库耦合，禁止引用其他工程: @(_HarborInvalidFoundationRef)" />
 
-    <!-- Harbor.HostAgent 特权守护进程仅允许引用零反射 Harbor.HostBridge -->
+    <!-- MistyBerry.HostAgent 特权守护进程仅允许引用零反射 MistyBerry.HostBridge -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborHostAgentRoot)'))">
       <_HarborInvalidAgentRef Include="@(ProjectReference)"
                               Condition="'$([System.IO.Path]::GetFullPath(&quot;%(ProjectReference.FullPath)&quot;))' != '$(_HarborHostBridgeProj)'" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidAgentRef)' != ''"
-           Text="MistyBerry 架构门禁拦截: Harbor.HostAgent 特权守护进程仅允许引用 Harbor.HostBridge，实际违规引用: @(_HarborInvalidAgentRef)" />
+           Text="MistyBerry 架构门禁拦截: MistyBerry.HostAgent 特权守护进程仅允许引用 MistyBerry.HostBridge，实际违规引用: @(_HarborInvalidAgentRef)" />
 
-    <!-- Harbor.AppSdk 对外开发包不得反向引用内核实现工程 -->
+    <!-- MistyBerry.AppSdk 对外开发包不得反向引用内核实现工程 -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborAppSdkRoot)'))">
       <_HarborInvalidAppSdkRef Include="@(ProjectReference)" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidAppSdkRef)' != ''"
-           Text="MistyBerry 架构门禁拦截: Harbor.AppSdk 必须保持独立契约闭合，禁止引用 kernel 内部工程: @(_HarborInvalidAppSdkRef)" />
+           Text="MistyBerry 架构门禁拦截: MistyBerry.AppSdk 必须保持独立契约闭合，禁止引用 kernel 内部工程: @(_HarborInvalidAppSdkRef)" />
 
     <!-- apps/* 全栈应用包严禁通过 ProjectReference 偷引 kernel/* 或 sdk/* 源码 -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborAppsRoot)'))">

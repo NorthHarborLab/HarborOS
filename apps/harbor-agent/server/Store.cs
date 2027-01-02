@@ -1,11 +1,11 @@
-global using Harbor.AppSdk;
+global using MistyBerry.AppSdk;
 global using System.Text.Json;
 global using System.Text.Json.Nodes;
-global using static Harbor.Agent.Server.Wire;
+global using static MistyBerry.Agent.Server.Wire;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 定义前端动态消息的编译期序列化契约

@@ -6,7 +6,7 @@
 
 内核已提供 `/api/governance/*` 审批, 时间锁, 审计链, 包与服务补偿及 AI 预占对账端点, 但前端尚未建立统一桌面入口。同时, 常驻无窗口应用 (`harbor-mind` 前置条件) 无法在关闭 iframe 后持续更新任务栏胶囊状态或投递低打扰提议, 浏览器活跃度采样未上报聚合状态, 多数只读 MCP 工具仍硬性要求前台在途身份, 且内核缺乏主动周期性的亚健康 `os.*` 事件发射器。
 
-为保持 `@harbor/desktop-sdk` (`1.1.0-dev.3`) 归档字节不变以避免刷新全部 30 个应用的 vendor 与锁文件, 桌面治理中心与伴生浮层交互全部置于 `web/apps/shell/src/` 内实现。
+为保持 `@mistyberry/desktop-sdk` (`1.1.0-dev.3`) 归档字节不变以避免刷新全部 30 个应用的 vendor 与锁文件, 桌面治理中心与伴生浮层交互全部置于 `web/apps/shell/src/` 内实现。
 
 ## 备选方案与决定
 
@@ -26,4 +26,4 @@
 
 ## 影响与验证
 
-新增 Core `0021` 与 Ops `0013` 迁移, 扩展 `Harbor.AppSdk 0.2.0-dev.5`, 不改动 `web/packages/*`。通过内核集成测试 (治理总览, 人工接管, 委托暂停/撤权即时拦截, 提议接地去皮去重, 健康事件滞回) 与 Shell Vitest 组件测试及 `check:ui-messages` 验证。
+新增 Core `0021` 与 Ops `0013` 迁移, 扩展 `MistyBerry.AppSdk 0.2.0-dev.5`, 不改动 `web/packages/*`。通过内核集成测试 (治理总览, 人工接管, 委托暂停/撤权即时拦截, 提议接地去皮去重, 健康事件滞回) 与 Shell Vitest 组件测试及 `check:ui-messages` 验证。

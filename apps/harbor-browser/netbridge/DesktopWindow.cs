@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
-namespace Harbor.Browser.NetBridge;
+namespace MistyBerry.Browser.NetBridge;
 
 /// <summary>
 /// 将个人桌面的窗口操作限制为主窗几何查询及贴合, 不导出 X11 连接或网页调试接口

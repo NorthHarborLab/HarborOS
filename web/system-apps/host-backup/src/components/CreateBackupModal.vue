@@ -3,8 +3,8 @@ import type {
   DesktopCreateHostBackupInput,
   DesktopHostBackup,
   DesktopHostBackupTargets,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { FolderSearch } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { initialDraft, prepareBackup } from "../definitions/fields";
@@ -150,7 +150,7 @@ function toggleDb(name: string, checked: boolean) {
         <select v-model="draft.destinationKind" :disabled="busy">
           <option value="local">本地受控备份仓库</option>
           <option value="special-path">U盘 / 特殊目录路径</option>
-          <option value="oss">OSS 逻辑桶（Harbor.Storage）</option>
+          <option value="oss">OSS 逻辑桶（MistyBerry.Storage）</option>
           <option value="sftp">SFTP 远端主机（MistyBerry Terminal）</option>
         </select>
       </label>

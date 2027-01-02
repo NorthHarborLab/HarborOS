@@ -5,8 +5,8 @@ import type {
   DesktopDevForgeResult,
   DesktopDevForgeIntent,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { confirmForge, emptyForgeDraft, forgeIntent, forgeKinds } from "../helpers/forge";

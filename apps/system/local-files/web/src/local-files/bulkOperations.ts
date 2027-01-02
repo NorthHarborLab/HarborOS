@@ -4,7 +4,7 @@ import type {
   DesktopLocalArchiveJob,
   DesktopLocalFileEntry,
   DesktopStorageAdmin,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { normalizePosixPath, splitPosixParentAndBase } from "./intents";
 
 export const SUDO_BULK_UNSUPPORTED_TITLE = "当前版本仅支持以普通进程用户身份执行压缩解压与分片上传";

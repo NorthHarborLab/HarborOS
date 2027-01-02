@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDesktopClient } from "./desktopSdkShim";
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock("@harbor/desktop-sdk", () => ({
+vi.mock("@mistyberry/desktop-sdk", () => ({
   createDesktopClient: () => ({
     appBackend: { request },
     storageAdmin: {},

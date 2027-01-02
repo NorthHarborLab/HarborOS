@@ -1,4 +1,4 @@
-import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine } from "@mistyberry/desktop-sdk";
 import type {
   CoalescedSessionBlock,
   DesktopDevEngineKind,

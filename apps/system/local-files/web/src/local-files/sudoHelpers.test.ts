@@ -1,4 +1,4 @@
-import type { DesktopSudoStatus } from "@harbor/desktop-sdk";
+import type { DesktopSudoStatus } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildSafeSvgDataUri,

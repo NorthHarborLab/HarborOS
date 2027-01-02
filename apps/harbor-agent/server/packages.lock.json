@@ -2,21 +2,6 @@
   "version": 1,
   "dependencies": {
     "net11.0": {
-      "Harbor.AiRuntime.Management": {
-        "type": "Direct",
-        "requested": "[1.4.1, )",
-        "resolved": "1.4.1",
-        "contentHash": "414j+ZSTK8V+hA9IkZEfehx6QPmvBLc82dCS9veGgb+391ijgSR1rWOIyC7HbDGE34ljd1vwFAdUUsze0RgMIQ==",
-        "dependencies": {
-          "Tomlyn": "2.11.6"
-        }
-      },
-      "Harbor.AppSdk": {
-        "type": "Direct",
-        "requested": "[0.6.1, )",
-        "resolved": "0.6.1",
-        "contentHash": "hUllPWTZjNRXK0e7MYWv1xjqfSoHpqz7R1xqtm4ep4H6WXV+YK5HayZ8H25enuUgdACvfXOoFsjT2Igkb99BbQ=="
-      },
       "Microsoft.Data.Sqlite": {
         "type": "Direct",
         "requested": "[11.0.1, )",
@@ -39,6 +24,21 @@
         "requested": "[11.0.0, )",
         "resolved": "11.0.0",
         "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
+      },
+      "MistyBerry.AiRuntime.Management": {
+        "type": "Direct",
+        "requested": "[1.4.1, )",
+        "resolved": "1.4.1",
+        "contentHash": "ZMU7iWOSZrsTrmi5bc299K5XWZRKOB05y0fmGhYSO+h/4hfY0jclGeV51f1IpnXePSfUoJ9rDtroSvdP3QdgRA==",
+        "dependencies": {
+          "Tomlyn": "2.11.6"
+        }
+      },
+      "MistyBerry.AppSdk": {
+        "type": "Direct",
+        "requested": "[0.6.1, )",
+        "resolved": "0.6.1",
+        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
       },
       "PdfPig": {
         "type": "Direct",

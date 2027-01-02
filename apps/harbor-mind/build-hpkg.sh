@@ -18,8 +18,8 @@ if ! command -v pnpm >/dev/null 2>&1; then
   pnpm_cmd=(corepack pnpm)
 fi
 
-dotnet restore "$root/server/Harbor.Mind.Server.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.Mind.Server.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.Mind.Server.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.Mind.Server.csproj" -c Release -r linux-x64 --no-restore
 
 # 独立构建前端快照, 避免覆盖开发中的依赖目录与预览产物
 web_build="$(mktemp -d "$root/server/obj/web-build.XXXXXXXX")"

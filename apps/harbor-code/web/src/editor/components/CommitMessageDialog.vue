@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { RefreshCw } from "lucide-vue-next";
 import type {
   DesktopDevEngineKind,
   DesktopDevEngineCatalog,
   createDesktopClient,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, shallowRef, watch, onBeforeUnmount, computed } from "vue";
 import {
   commitContext,
@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
             :title="
               engine === 'custom'
                 ? '刷新自定义 AI 模型与额度'
-                : '手动刷新 Harbor.AI 托管的本机 CLI 模型目录（默认按日缓存）'
+                : '手动刷新 MistyBerry.AI 托管的本机 CLI 模型目录（默认按日缓存）'
             "
             :disabled="loading || busy"
             @click="read(true)"
@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
         <pre>{{ input.prompt }}</pre>
       </details>
       <p>
-        将通过 Harbor.AI
+        将通过 MistyBerry.AI
         无状态推理接口草拟纯文本提交说明（不创建持久化研发会话），可能消耗额度或产生费用。请先检查敏感内容。{{
           draft ? "生成后会替换现有草稿。" : ""
         }}提交仍需手动确认。

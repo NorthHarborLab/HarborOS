@@ -3,7 +3,7 @@ import type {
   DesktopDevSession,
   DesktopDevTurnQueue,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch, type Ref } from "vue";
 import {
   formatErrorMessage,

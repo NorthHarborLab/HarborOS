@@ -1,7 +1,7 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Runtime.InteropServices;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 从本机账号文件解析用户主目录和属主名称

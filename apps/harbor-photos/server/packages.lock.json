@@ -2,33 +2,6 @@
   "version": 1,
   "dependencies": {
     "net11.0": {
-      "Harbor.AppSdk": {
-        "type": "Direct",
-        "requested": "[0.3.0, )",
-        "resolved": "0.3.0",
-        "contentHash": "4iYtB0SN5ie/HflWzSOn9LL/cSQBRP4X1kq9UlHX9/3okrXZ8DpKyFtWtdmw5iAYfkj6ax0+mHpcvYq8eb7SZw=="
-      },
-      "Harbor.Inference": {
-        "type": "Direct",
-        "requested": "[0.2.0, )",
-        "resolved": "0.2.0",
-        "contentHash": "fyye0DXnCXQkZPdfwHPELregzymzOPjz7h1cTVtEO9DmCspVlW7I7rEFXi74w/Weaaa24PdigAfuTD7mwtDWOg=="
-      },
-      "Harbor.Sqlite": {
-        "type": "Direct",
-        "requested": "[0.3.0, )",
-        "resolved": "0.3.0",
-        "contentHash": "NKhmHrjjnlU3ou+0TtGNqEgpd1WVK4VLyxZqNqigPfCpH4bLJ2RcPI9OPLFfRJDUJLrx62Zx1ipttBXHvYTphQ==",
-        "dependencies": {
-          "Microsoft.Data.Sqlite": "11.0.1"
-        }
-      },
-      "Harbor.Vector": {
-        "type": "Direct",
-        "requested": "[0.2.0, )",
-        "resolved": "0.2.0",
-        "contentHash": "cVKDR44vbSIu9OhmdCzsqzyk8EkqjLRtTwA5blQvn9QHdKsyrr8+s32znLpUsQo9dP9Qw4ZS9A6xRFC0ltaPkQ=="
-      },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",
         "requested": "[11.0.0, )",
@@ -40,6 +13,33 @@
         "requested": "[11.0.0, )",
         "resolved": "11.0.0",
         "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
+      },
+      "MistyBerry.AppSdk": {
+        "type": "Direct",
+        "requested": "[0.6.1, )",
+        "resolved": "0.6.1",
+        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+      },
+      "MistyBerry.Inference": {
+        "type": "Direct",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "R4r0QK1I6cC76LyBDXJvuSPOl/jpmX16yA0GRKpWsvETWciKfb17aLk4aYD2XE/oHLQeMSjw163CFxQwIf2nKw=="
+      },
+      "MistyBerry.Sqlite": {
+        "type": "Direct",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "yierzvNclEcCGuFRt9R8gDywMo3nnHWPRa1JO+9EYcYPJ+c+u+QZQBK8NounGXJU460BmHp/hwD9Xgzisc8hig==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "11.0.1"
+        }
+      },
+      "MistyBerry.Vector": {
+        "type": "Direct",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "25osxRPVMIQet4OgeN931lGfBwjyM8zWFp7cbkxzoNjAdDjw4w2yNI8XQxsAhF805o+erfIcHeC9ap4c3ZLF+g=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "Transitive",

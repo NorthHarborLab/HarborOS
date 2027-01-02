@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 对当前账号执行时间线分页及用户主动整理操作

@@ -1,6 +1,6 @@
 {
   "id": "host-packages",
-  "packageName": "@harbor/host-packages",
+  "packageName": "@mistyberry/host-packages",
   "menuId": "host.package",
   "name": "MistyBerry Apt",
   "description": "浏览并管理宿主机 Linux 已安装软件包、安全更新补丁、软件源检索与受 Sudo 保护的流式安装升级作业",

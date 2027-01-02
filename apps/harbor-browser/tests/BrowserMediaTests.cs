@@ -1,7 +1,7 @@
-using Harbor.Browser.Server;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 检查静态画面恢复, 运动采集上限以及视频控制通道的隔离

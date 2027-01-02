@@ -1,7 +1,7 @@
 using System.Net;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 校验多目标延迟测试与订阅合并过程的错误隔离和并发一致性

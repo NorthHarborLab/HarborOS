@@ -34,7 +34,7 @@ python3 scripts/packaging/build-index.py "$REPO" \
 在发布目录外保管索引签名私钥，客户端只需要公钥。发布者可以为索引和软件包使用不同密钥。以下命令在源码根目录执行，构建产物路径对应 Linux x64。先准备已验签的包、独立公私钥和空闲的镜像目标名。
 
 ```bash
-CLI=sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
+CLI=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
 REPO=/srv/harbor/repo
 python3 scripts/packaging/build-index.py "$REPO" --valid-days 30
 "$CLI" sign-index "$REPO/index.json" /secure/repo-private.pem

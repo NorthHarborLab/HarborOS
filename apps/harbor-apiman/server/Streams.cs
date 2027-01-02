@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace Harbor.ApiMan.Server;
+namespace MistyBerry.ApiMan.Server;
 
 /// <summary>
 /// 用一次性凭据衔接桌面流连接与预先提交的请求配置

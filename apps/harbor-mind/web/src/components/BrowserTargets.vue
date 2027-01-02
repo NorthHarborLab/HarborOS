@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from "vue";
 import { ArrowDown, ArrowUp, Globe, RefreshCw, X } from "lucide-vue-next";
-import type { AppFeedbackController, createDesktopClient } from "@harbor/desktop-sdk";
+import type { AppFeedbackController, createDesktopClient } from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 
 interface Target {

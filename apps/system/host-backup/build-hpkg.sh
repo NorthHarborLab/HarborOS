@@ -13,8 +13,8 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   stage="$HARBOR_STAGE_PARENT/$(basename "$root")"
   mkdir "$stage"
 fi
-dotnet restore "$root/server/Harbor.Backup.Server.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.Backup.Server.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.Backup.Server.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.Backup.Server.csproj" -c Release -r linux-x64 --no-restore
 (
   cd "$root/web"
   CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts

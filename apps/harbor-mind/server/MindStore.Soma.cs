@@ -1,6 +1,6 @@
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 实现 Soma Bus 四层硅基神经动力学, 八大调质积分与四大防崩溃物理保护阀

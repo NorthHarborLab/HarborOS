@@ -5,10 +5,10 @@ import {
   validateCronExpression,
   type DesktopDevMaintenanceSettingsUpdate,
   type DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
+} from "@mistyberry/desktop-sdk";
+import CronExpressionInput from "@mistyberry/desktop-sdk/ui/CronExpressionInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import TimeZoneSelect from "@mistyberry/desktop-sdk/ui/TimeZoneSelect.vue";
 import { defaultCommitPrompt, edges, labels, type WorkspaceState } from "@harbor/dev-editor/layout";
 import { RotateCcw } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";

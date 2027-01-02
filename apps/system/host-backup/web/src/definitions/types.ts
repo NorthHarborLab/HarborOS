@@ -4,7 +4,7 @@ import type {
   DesktopHostBackupList,
   DesktopHostBackupScheduleKind,
   DesktopHostBackupSymlinkPolicy,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type WorkspaceTab = "packages" | "plans" | "targets";
 

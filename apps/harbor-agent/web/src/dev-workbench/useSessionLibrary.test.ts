@@ -1,4 +1,4 @@
-import type { DesktopDevSession, DesktopDevSessionMatches } from "@harbor/desktop-sdk";
+import type { DesktopDevSession, DesktopDevSessionMatches } from "@mistyberry/desktop-sdk";
 import { describe, it, expect, vi } from "vitest";
 import { effectScope, ref } from "vue";
 import { usePromptDrafts } from "./usePromptDrafts";

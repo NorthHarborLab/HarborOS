@@ -1,4 +1,4 @@
-import type { createDesktopClient, DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import type { createDesktopClient, DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import {
   getCurrentInstance,
   onMounted,

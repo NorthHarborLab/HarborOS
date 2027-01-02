@@ -5,7 +5,7 @@ import {
   AppLoadingOverlay,
   useAppLoading,
   useDesktopFormatters,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { createDesktopInput } from "../desktopInput";
 import type { StreamSample } from "../streamMetrics";

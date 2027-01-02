@@ -15,13 +15,13 @@
    - 显式指定 `PollInterval` 时严格沿用调用方间隔以保证测试确定性; 未显式指定时, 空闲等待仍为 250 毫秒, 活跃工作监控采用 2 毫秒 (注入采样) 或 20 毫秒 (直读 Linux 文件且在 100 毫秒窗口内复用温度与 PSI 采样)。
    - 新增 `TidalPreemptionTiming` 记录检测时刻, 信号停发延迟与退出延迟。
 2. **应用进程树 cgroup v2 硬限制**
-   - `Harbor.AppSdk` 升级至 `0.2.0-dev.5`, `HarborAppBackendSpec` 末尾追加可选 `MaxTasks` 与 `LowPriorityCpuWeight`。
+   - `MistyBerry.AppSdk` 升级至 `0.2.0-dev.5`, `HarborAppBackendSpec` 末尾追加可选 `MaxTasks` 与 `LowPriorityCpuWeight`。
    - `AppProcessSupervisor` 在 systemd scope 可用时配置 `CPUQuota`, `MemoryHigh`, `MemoryMax`, `MemorySwapMax=0`, `TasksMax`, `CPUWeight` 与 `IOWeight`; 不可用时移除 `prlimit --as`, 回退为 `nice -n 10` 软降权并注入 `HARBOR_RESOURCE_QUOTA_MODE` 与 `HARBOR_MAX_MEMORY_MB`。
 3. **进程树真实 RSS 采样与统一短进程纳管**
-   - `Harbor.Inference` 升级至 `0.1.0-dev.3`, 新增 `ProcessTreeResourceMonitor` 通过 Linux `/proc/{pid}/task/*/children` 与 `/proc/{pid}/statm` 统计整棵进程树 RSS 与子进程数。
+   - `MistyBerry.Inference` 升级至 `0.1.0-dev.3`, 新增 `ProcessTreeResourceMonitor` 通过 Linux `/proc/{pid}/task/*/children` 与 `/proc/{pid}/statm` 统计整棵进程树 RSS 与子进程数。
    - `CpuInferencePool` 新增 `ExecuteTransientCommandAsync` 纳管 `ffmpeg`, `ffprobe`, `tesseract` 与临时脚本进程, 默认注入 `OMP_THREAD_LIMIT=1` 和 `ORT_DISABLE_MEMORY_ARENA=1`, 支持 `nice -n 10` 降权, 达到硬上限 90% 时驱逐空闲会话, 仍超限时抛出 `InferenceResourceLimitException` 供上层保留断点暂停。
    - `harbor-photos` 升级至 `0.8.1`, 声明 `maxMemoryMb: 1536`, `cpuQuotaPercent: 200`, `maxTasks: 96`, `lowPriorityCpuWeight: 25`, 并将后台解码/OCR 接入共享池。
 
 ## 影响与验证
 
-仅变更 `Harbor.HostBridge`, `Harbor.AppSdk`, `Harbor.Inference`, `Harbor.Kernel` 及 `harbor-photos`, 不影响其他应用的锁文件。通过 `TidalBenchmarks` 七组压力基准, `TidalSchedulingTests`, `IsolationCgroupAndCleanroomTests` 和相册进程池测试验证。可按组件独立回退, 无需破坏用户数据。
+仅变更 `MistyBerry.HostBridge`, `MistyBerry.AppSdk`, `MistyBerry.Inference`, `MistyBerry.Kernel` 及 `harbor-photos`, 不影响其他应用的锁文件。通过 `TidalBenchmarks` 七组压力基准, `TidalSchedulingTests`, `IsolationCgroupAndCleanroomTests` 和相册进程池测试验证。可按组件独立回退, 无需破坏用户数据。

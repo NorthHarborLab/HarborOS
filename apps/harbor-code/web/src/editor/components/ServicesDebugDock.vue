@@ -85,7 +85,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import { AppPageTransition, useAppFeedback } from "@harbor/desktop-sdk";
+import { AppPageTransition, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { DapSessionClient } from "../helpers/dapClient";
 import type {
   DapApi,

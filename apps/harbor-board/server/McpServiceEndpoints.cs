@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 注册面向内核静态 MCP 网关转发的 /mcp-service/* 受控查询与幂等写操作路由

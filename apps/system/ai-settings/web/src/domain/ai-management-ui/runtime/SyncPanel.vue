@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { ArrowRightLeft, CircleCheck, FileText } from "lucide-vue-next";
 import { t } from "./labels";
 import { names, withdrawals, targets, type Snapshot, type Plan } from "./profile";

@@ -3,7 +3,7 @@ import {
   type DesktopAppBackendResponse,
   type DesktopAppBackendWireRequest,
   type DesktopMethod,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   DEFAULT_TASK_HEIGHT,
   DEFAULT_TASK_WIDTH,
@@ -405,7 +405,7 @@ export function createBoardPreviewBackend(options?: {
       width: DEFAULT_TASK_WIDTH,
       height: 196,
       color: "danger",
-      linkedPath: "/srv/workspace/MistyBerry/kernel/Harbor.Kernel/Packages/SdkMcpBoard.cs",
+      linkedPath: "/srv/workspace/MistyBerry/kernel/MistyBerry.Kernel/Packages/SdkMcpBoard.cs",
       linkedUrl: null,
       createdBy: "mcp:harbor-agent",
       updatedBy: "mcp:harbor-agent",

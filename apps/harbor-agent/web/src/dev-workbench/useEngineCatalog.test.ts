@@ -1,4 +1,4 @@
-import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import { effectScope, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { ComposerParameters } from "./definitions/types";
@@ -271,7 +271,7 @@ describe("跨引擎交接", () => {
   });
 });
 
-describe("Harbor.AI 统一缓存透传与跨引擎刷新", () => {
+describe("MistyBerry.AI 统一缓存透传与跨引擎刷新", () => {
   it("useHandoff 手动刷新向 discoverEngine 透传 refresh 标志", async () => {
     const handoffSession = {
       id: "11",

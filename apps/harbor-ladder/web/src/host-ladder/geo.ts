@@ -1,4 +1,4 @@
-import { desktopLocale, type LadderPolicy, type LadderRule } from "@harbor/desktop-sdk";
+import { desktopLocale, type LadderPolicy, type LadderRule } from "@mistyberry/desktop-sdk";
 
 export const common = [
   "GEOSITE,category-ads-all",

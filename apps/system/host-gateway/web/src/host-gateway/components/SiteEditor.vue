@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopGatewaySecretOption } from "@harbor/desktop-sdk";
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopGatewaySecretOption } from "@mistyberry/desktop-sdk";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
 import {
   getAcmeChallengeTypes,

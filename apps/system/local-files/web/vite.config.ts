@@ -8,7 +8,7 @@ const harborFilesSdkShimPlugin: Plugin = {
   name: "harbor-files-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
-    if (source !== "@harbor/desktop-sdk" || !importer) {
+    if (source !== "@mistyberry/desktop-sdk" || !importer) {
       return null;
     }
     const cleanImporter = importer.split("?")[0] ?? importer;
@@ -46,7 +46,7 @@ export default defineConfig({
           if (/\/vxe-pc-ui\/es\/(language|ui|dynamics|icon|loading|button|tooltip)\//.test(id))
             return "control-base";
           if (id.includes("/vxe-pc-ui/")) return "controls";
-          if (id.includes("/@harbor/desktop-sdk/")) return "desktop";
+          if (id.includes("/@mistyberry/desktop-sdk/")) return "desktop";
           if (id.includes("/node_modules/")) return "vendor";
         },
       },

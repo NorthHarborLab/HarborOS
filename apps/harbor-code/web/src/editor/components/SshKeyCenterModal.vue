@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { watch } from "vue";
-import { useAppFeedback } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { Check, Copy, KeyRound, Plus, RefreshCw, ShieldCheck } from "lucide-vue-next";
 import type { SshKeyGenerateDraft, SshKeyGenerateErrors } from "../helpers/sshKeys";
-import type { DesktopDevSshKeyItem } from "@harbor/desktop-sdk";
+import type { DesktopDevSshKeyItem } from "@mistyberry/desktop-sdk";
 import { formatShortTime } from "../helpers/gitReview";
 
 const feedback = useAppFeedback();

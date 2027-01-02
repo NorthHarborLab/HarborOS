@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopRedisSaveKeyInput } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopRedisSaveKeyInput } from "@mistyberry/desktop-sdk";
 import { ref, watch } from "vue";
 import type { REDIS_KEY_TYPES } from "../definitions/constants";
 

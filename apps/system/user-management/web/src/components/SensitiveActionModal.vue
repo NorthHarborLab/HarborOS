@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, watch } from "vue";
 import type { SensitivePersonAction, SensitivePersonInput } from "../definitions/types";
 import { t } from "../i18n";

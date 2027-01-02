@@ -3,8 +3,8 @@ import {
   useAppLoading,
   type ConfiguredTaskExecutorRecord,
   type ScheduledTaskExecutor,
-} from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { onBeforeUnmount, reactive, ref } from "vue";
 import { client } from "./api";
 import { emptyDraft } from "./definitions/fields";

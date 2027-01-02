@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 对单个登录用户计算可复核的配置差异, 仅管理已登记所有权的文件和服务项

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LadderState } from "@harbor/desktop-sdk";
+import type { LadderState } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 import { healthText as t, nodeSummary } from "../health";
 

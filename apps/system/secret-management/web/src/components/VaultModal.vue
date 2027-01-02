@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, useAppFeedback } from "@harbor/desktop-sdk";
+import { FormModal, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { desktop, secrets } from "../api";
 import { secretErrorView } from "../definitions/errors";

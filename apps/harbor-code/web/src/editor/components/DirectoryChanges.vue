@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopDevEditor } from "@harbor/desktop-sdk";
+import type { DesktopDevEditor } from "@mistyberry/desktop-sdk";
 import { FolderSearch, RefreshCw } from "lucide-vue-next";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { QUICK_OPEN_SCAN_LIMITS } from "../definitions/constants";

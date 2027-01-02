@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import { Inbox, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { NotificationMessage } from "../definitions/types";
 import { formatDate, plainText } from "../definitions/presentation";

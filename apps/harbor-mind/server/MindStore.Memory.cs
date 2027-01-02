@@ -1,7 +1,7 @@
 using System.Text;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 将可见记忆, 来源和一跳关系限定在同一账号的有效代次与版本内

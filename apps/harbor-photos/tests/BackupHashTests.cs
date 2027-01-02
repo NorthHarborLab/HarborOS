@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 模拟受控的媒体分片服务, 校验备份摘要仅覆盖同一授权下的完整原件

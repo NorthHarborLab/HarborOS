@@ -6,7 +6,7 @@ import {
   useDesktopFormatters,
   type AppFeedbackController,
   type createDesktopClient,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { groupMetrics, paths, reportedCost, type ProcedureMetric } from "../procedureMetrics";
 import type { MindTurnDto } from "../types";
 import { t, type MindMessageKey } from "../i18n";

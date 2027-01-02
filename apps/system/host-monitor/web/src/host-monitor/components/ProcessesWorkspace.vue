@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown, Shield, User, X } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
 import { processColumns } from "../definitions/columns";

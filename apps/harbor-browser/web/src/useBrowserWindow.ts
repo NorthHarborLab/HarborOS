@@ -1,5 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, type Ref } from "vue";
-import type { DesktopWindowFrameState, UseHarborDesktopReturn } from "@harbor/desktop-sdk";
+import type { DesktopWindowFrameState, UseHarborDesktopReturn } from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 import type { BrowserSectionId, DesktopWindowAction } from "./types";
 

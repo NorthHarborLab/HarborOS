@@ -1,4 +1,4 @@
-import type { createDesktopClient, DesktopDevSession } from "@harbor/desktop-sdk";
+import type { createDesktopClient, DesktopDevSession } from "@mistyberry/desktop-sdk";
 import type { InlineEdit } from "@harbor/dev-editor/helpers/inlineEdit";
 import { ref, shallowRef, onScopeDispose } from "vue";
 import {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopAuditRecord } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopAuditRecord } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed } from "vue";
 import { auditDetailEntries } from "../definitions/presentation";
 

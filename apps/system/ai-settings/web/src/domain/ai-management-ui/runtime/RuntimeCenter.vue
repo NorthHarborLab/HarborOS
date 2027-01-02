@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopAiProvider } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopAiProvider } from "@mistyberry/desktop-sdk";
 import { RefreshCw } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { t } from "./labels";

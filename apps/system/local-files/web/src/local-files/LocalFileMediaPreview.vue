@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EmptyState, useAppFeedback } from "@harbor/desktop-sdk";
+import { EmptyState, useAppFeedback } from "@mistyberry/desktop-sdk";
 import {
   FileAudio,
   FileVideo2,

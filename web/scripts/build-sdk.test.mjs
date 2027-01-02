@@ -85,7 +85,7 @@ test("SDK distribution contains only closed imports and declared public dependen
   assert.equal(typeof contracts.parseAppIntent, "function");
   assert.equal(sdk.startDesktopPreview, undefined);
   const manifest = JSON.parse(await readFile(resolve(sdkRoot, "package.json"), "utf8"));
-  assert.equal(manifest.name, "@harbor/desktop-sdk");
+  assert.equal(manifest.name, "@mistyberry/desktop-sdk");
   assert.ok(!JSON.stringify(manifest).includes("workspace:"));
 });
 
@@ -161,6 +161,7 @@ test("published packager builds only its current standalone module", async () =>
       JSON.stringify({
         name: "@fixture/isolated",
         version: "1.2.3",
+        packageManager: "pnpm@10.26.0",
         scripts: { build: "node build.mjs" },
       }),
     );

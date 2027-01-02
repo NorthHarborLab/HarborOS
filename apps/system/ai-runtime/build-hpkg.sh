@@ -13,8 +13,8 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   stage="$HARBOR_STAGE_PARENT/$(basename "$root")"
   mkdir "$stage"
 fi
-dotnet restore "$root/server/Harbor.AiRuntime.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.AiRuntime.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.AiRuntime.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.AiRuntime.csproj" -c Release -r linux-x64 --no-restore
 
 if [[ "$stage" == "$root/stage" ]]; then
   rm -rf -- "$stage"

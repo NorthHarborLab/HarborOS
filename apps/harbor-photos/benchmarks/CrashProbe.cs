@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 在临时私库中执行真实进程中断和写入故障演练
@@ -41,7 +41,7 @@ internal static class CrashProbe
         var items = JsonNode.Parse("""[{"path":"测试.jpg","modified":1,"size":1}]""")!.AsArray();
         using var db = new SqliteDatabase(file, 100);
         var store = new PhotoStore(db);
-        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
         if (phase == "upgrading")
         {
             // 用 0.7.6 的表结构写入授权, 避免由新版本的核对逻辑提前访问新增字段

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from "vue";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { batchText, type BatchOptions } from "../batch";
 import type { TrafficCounter } from "../definitions/types";
 import { locationText, type NodeLocation } from "../locations";

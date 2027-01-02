@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { desktopLocale, setDesktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
+import { desktopLocale, setDesktopLocale, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { POSIX_USERNAME_PATTERN } from "./definitions/constants";
 import { formatUidGid, isRootAccount } from "./definitions/format";

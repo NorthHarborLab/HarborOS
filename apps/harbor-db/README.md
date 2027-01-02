@@ -1,6 +1,6 @@
 # MistyBerry DB 2.1.2
 
-MistyBerry 独立数据库管理与开发工作台软件包（版本 `2.1.2`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@harbor/desktop-sdk 1.2.3`）访问自身后端，后端通过 `Harbor.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
+MistyBerry 独立数据库管理与开发工作台软件包（版本 `2.1.2`），包含 Vue 3、Monaco Editor、`vxe-table` 虚拟网格和 `.NET 11` Linux x64 Native AOT 服务端。应用通过桌面 SDK（`@mistyberry/desktop-sdk 1.2.3`）访问自身后端，后端通过 `MistyBerry.AppSdk 0.3.0` 受控调用内核密钥库、单文件授权、通知与脱敏审计能力。
 
 ## 核心能力（2.1.2）
 
@@ -15,10 +15,10 @@ MistyBerry 独立数据库管理与开发工作台软件包（版本 `2.1.2`）�
 
 ## 构建与验证
 
-在 MistyBerry 仓库根目录执行以下命令。构建需要 `.NET 11 SDK`、Native AOT 编译链接工具链、`Node.js 24 LTS`、`pnpm` 以及本地导出的 `Harbor.AppSdk 0.3.0`；桌面 SDK `@harbor/desktop-sdk 1.2.3` 已锁定在 `apps/harbor-db/web/vendor/`。
+在 MistyBerry 仓库根目录执行以下命令。构建需要 `.NET 11 SDK`、Native AOT 编译链接工具链、`Node.js 24 LTS`、`pnpm` 以及本地导出的 `MistyBerry.AppSdk 0.3.0`；桌面 SDK `@mistyberry/desktop-sdk 1.2.3` 已锁定在 `apps/harbor-db/web/vendor/`。
 
 ```sh
-sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager check apps/harbor-db
+sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager check apps/harbor-db
 bash scripts/verify/csharp-xml-comments.sh --roots apps/harbor-db
 bash scripts/verify/csharp-style.sh --roots apps/harbor-db
 bash scripts/verify/aot-boundary.sh --roots apps/harbor-db

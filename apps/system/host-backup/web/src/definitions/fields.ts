@@ -4,7 +4,7 @@ import {
   type DesktopCreateHostBackupInput,
   type DesktopHostBackupPlan,
   type DesktopSaveHostBackupPlanInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../backupMessages";
 import type { BackupDraft, BackupPlanDraft } from "./types";
 

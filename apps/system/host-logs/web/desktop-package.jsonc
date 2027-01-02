@@ -1,7 +1,7 @@
 {
   "id": "host-logs",
-  "packageName": "@harbor/host-logs",
-  "version": "1.2.4",
+  "packageName": "@mistyberry/host-logs",
+  "version": "1.2.5",
   "name": "系统日志",
   "menuId": "host.logs",
   "icon": "harbor:host-logs",

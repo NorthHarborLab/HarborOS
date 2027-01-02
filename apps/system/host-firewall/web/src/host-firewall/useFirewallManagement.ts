@@ -8,7 +8,7 @@ import {
   type DesktopOpenParams,
   type DesktopPrefillFirewallPortIntent,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import {
   clearCachedRollbackToken,

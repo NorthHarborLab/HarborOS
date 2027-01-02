@@ -1,4 +1,4 @@
-import type { DesktopAiMessagePart } from "@harbor/desktop-sdk";
+import type { DesktopAiMessagePart } from "@mistyberry/desktop-sdk";
 import type { AiTestRunResult } from "./streamResult";
 import {
   AI_TEST_DEFINITIONS,

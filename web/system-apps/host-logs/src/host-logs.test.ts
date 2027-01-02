@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopHostLogItem, DesktopHostToolchain } from "@harbor/desktop-sdk";
+import type { DesktopHostLogItem, DesktopHostToolchain } from "@mistyberry/desktop-sdk";
 import { defaultFilters } from "./host-logs/definitions/constants";
 import { buildQuery, intentFilters, logText, priorityTone, timestamp } from "./host-logs/journal";
 import { registrySummary, toolGroups } from "./host-logs/tools";

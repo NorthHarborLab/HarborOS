@@ -10,7 +10,7 @@ import {
   type LadderPolicy,
   type LadderProbe,
   type LadderState,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { CalendarClock, Pause, Play, Plus, RefreshCw, Search } from "lucide-vue-next";
 import SubscriptionReport from "./components/SubscriptionReport.vue";

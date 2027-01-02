@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import ExtensionPanel from "./extensions/ExtensionPanel.vue";
 import "./code-studio.css";
-import { AppLoadingOverlay, AppPageTransition } from "@harbor/desktop-sdk";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+import { AppLoadingOverlay, AppPageTransition } from "@mistyberry/desktop-sdk";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import BranchCreateModal from "./components/BranchCreateModal.vue";
 import type {
   DesktopDevGitBranchOperationResult,
   DesktopDevGitSyncResult,
   DesktopDevGitFileStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   normalizeHostPath,
   validateBranchCreateDraft,

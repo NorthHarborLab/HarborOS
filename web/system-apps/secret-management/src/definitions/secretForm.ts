@@ -1,5 +1,5 @@
 import { parseSecretData } from "./secretData";
-import type { DesktopJsonValue } from "@harbor/desktop-sdk";
+import type { DesktopJsonValue } from "@mistyberry/desktop-sdk";
 import type { SecretData } from "./types";
 
 export type SecretValueType = "string" | "number" | "boolean" | "null" | "object" | "array";

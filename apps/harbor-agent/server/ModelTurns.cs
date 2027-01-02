@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 分离当前消息直连和有界编程上下文, 保持模型凭据在系统网关内
@@ -109,7 +109,7 @@ internal sealed partial class Agent
     private static void ValidateTurn(JsonObject session, JsonObject turn)
     {
         var engine = session.Need("engine");
-        if (turn.Str("engine", engine) != engine || engine != "custom" && !Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(engine))
+        if (turn.Str("engine", engine) != engine || engine != "custom" && !MistyBerry.AiRuntime.LocalProfile.IsWorkspaceEngine(engine))
         {
             throw new ArgumentException();
         }

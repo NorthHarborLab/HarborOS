@@ -1,4 +1,4 @@
-import type { DesktopAiModel, DesktopAiProvider } from "@harbor/desktop-sdk";
+import type { DesktopAiModel, DesktopAiProvider } from "@mistyberry/desktop-sdk";
 
 export type SettingsSection = "models" | "providers";
 export type SettingsRow = DesktopAiModel | DesktopAiProvider;

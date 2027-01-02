@@ -6,7 +6,7 @@ import {
   encodeAppIntent,
   setDesktopLocale,
   useAppFeedback,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { t } from "./host-monitor/i18n";
 import { filterNetworks } from "./host-monitor/networks";
@@ -228,7 +228,7 @@ function createSampleSnapshot(index: number): HostMonitorSnapshot {
       {
         pid: 1024,
         ppid: 1,
-        name: "Harbor.Kernel",
+        name: "MistyBerry.Kernel",
         state: "running",
         username: "hope",
         uid: 1000,
@@ -243,7 +243,7 @@ function createSampleSnapshot(index: number): HostMonitorSnapshot {
         startTimeUtc: "2026-12-19T00:00:00Z",
         cpuTimeSeconds: 382.45,
         unitName: "harbor-workbench.service",
-        commandLine: "/opt/harbor/Harbor.Kernel",
+        commandLine: "/opt/harbor/MistyBerry.Kernel",
         isProtected: true,
       },
     ],
@@ -441,9 +441,9 @@ describe("MistyBerry Resources", () => {
     expect(
       processDisplayName({
         name: "dotnet",
-        commandLine: "/usr/bin/dotnet /opt/Harbor.Kernel.dll --urls value",
+        commandLine: "/usr/bin/dotnet /opt/MistyBerry.Kernel.dll --urls value",
       }),
-    ).toBe("Harbor.Kernel");
+    ).toBe("MistyBerry.Kernel");
     expect(
       processDisplayName({ name: "python3", commandLine: "python3 -m http.server 8000" }),
     ).toBe("http.server");
@@ -901,7 +901,7 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     expect(normalizeProcessDirectory("/opt/harbor/runtime/")).toBe("/opt/harbor/runtime");
     expect(normalizeProcessDirectory("/")).toBe("/");
     expect(normalizeProcessDirectory("")).toBeNull();
-    expect(extractExecutableParentDirectory("/opt/harbor/Harbor.Kernel")).toBe("/opt/harbor");
+    expect(extractExecutableParentDirectory("/opt/harbor/MistyBerry.Kernel")).toBe("/opt/harbor");
     expect(extractExecutableParentDirectory("/usr/sbin/nginx (deleted)")).toBe("/usr/sbin");
     expect(extractExecutableParentDirectory("/init")).toBe("/");
     expect(extractExecutableParentDirectory("/")).toBeNull();
@@ -1057,7 +1057,7 @@ describe("host-monitor Windows 11 Fluent UI design system & zero hardcoded color
       readFileSync(resolve(moduleRoot, "desktop-package.jsonc"), "utf8"),
     ) as Record<string, unknown>;
     expect(manifest.id).toBe("host-monitor");
-    expect(manifest.packageName).toBe("@harbor/host-monitor");
+    expect(manifest.packageName).toBe("@mistyberry/host-monitor");
     expect(manifest.menuId).toBe("host.monitor");
     expect(manifest.name).toBe("MistyBerry Resources");
     expect(manifest.icon).toBe("harbor:host-monitor");

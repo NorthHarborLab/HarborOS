@@ -1,5 +1,5 @@
 import { t } from "../locale";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { columnFieldKey } from "../helpers/exportAndGrid";
 import type {
   DesktopDbColumnInfo,

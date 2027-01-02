@@ -18,7 +18,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Harbor.Examples;
+namespace MistyBerry.Examples;
 
 /// <summary>
 /// 按有界批次读取待写记录
@@ -75,7 +75,7 @@ public sealed class Batch
 using System;
 using Xunit;
 
-namespace Harbor.Examples;
+namespace MistyBerry.Examples;
 
 /// <summary>
 /// 验证批次首项读取规则

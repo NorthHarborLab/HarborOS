@@ -1,4 +1,4 @@
-import { formatDesktopDateTime, resolveDesktopTimeZone } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime, resolveDesktopTimeZone } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { desktopLocale } from "../i18n";
 
 export function formatChinaTime(value: unknown): string {

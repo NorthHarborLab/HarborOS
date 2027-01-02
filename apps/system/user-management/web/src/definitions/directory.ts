@@ -1,4 +1,4 @@
-import type { DesktopResourceSort } from "@harbor/desktop-sdk";
+import type { DesktopResourceSort } from "@mistyberry/desktop-sdk";
 import type { PersonRow } from "./types";
 
 export function selectedUserId(rows: PersonRow[], previous?: string) {

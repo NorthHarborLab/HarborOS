@@ -7,7 +7,7 @@ import {
   SquareSwitch,
   useDesktopFormatters,
   type DesktopEnumDictionaries,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Pencil, Plus, Trash2, Upload } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { t } from "../i18n";

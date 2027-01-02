@@ -18,7 +18,7 @@ import {
   type AppNavItem,
   type DesktopWindowToolbarItem,
   type DesktopWindowDrag,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { createBrowserApi } from "./api";
 import { buildViewportStreamMessage } from "./viewportProtocol";

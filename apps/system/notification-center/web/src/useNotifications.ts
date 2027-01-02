@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { useAppFeedback, useAppLoading } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { useAppFeedback, useAppLoading } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { connectNotifications, type NotificationClient } from "./api";
 import { parseView, type NotificationMessage } from "./definitions/types";
 import { t } from "./i18n";

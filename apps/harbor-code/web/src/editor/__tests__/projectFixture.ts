@@ -1,7 +1,7 @@
 import { expect, vi } from "vitest";
 import { loadProject, type ProjectReader, type ProjectBuffer } from "../helpers/projectSources";
 import type { ProjectFileLimits } from "../helpers/projectFiles";
-import type { DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import type { DesktopDevEditorTreeEntry } from "@mistyberry/desktop-sdk";
 
 export const rootPath = "/demo";
 export function buffer(relativePath: string, content: string): ProjectBuffer {

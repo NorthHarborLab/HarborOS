@@ -6,13 +6,13 @@ import {
   type DesktopDevTask,
   type DesktopDevSession,
   type DesktopNotification,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { useProjectTeam } from "./useProjectTeam";
 import { findTaskNotification, openTaskNotification } from "./helpers/taskNotifications";
 import { formatErrorMessage } from "./helpers/validationAndState";
 import { knowledgeSize } from "./helpers/knowledge";
 import { attachmentSize } from "./helpers/attachments";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import { tFeedback } from "./agentFeedback";
 import DevMaintenanceModal from "./components/DevMaintenanceModal.vue";
 import {
@@ -71,7 +71,7 @@ import { confirmGitAction, provideGitMenu } from "@harbor/dev-editor/helpers/git
 import type {
   DesktopDevGitBranchOperationResult,
   DesktopDevGitSyncResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import GitLogDock from "@harbor/dev-editor/git-log";
 import GitPatch from "@harbor/dev-editor/git-patch";
 import type { GitPatchFile } from "@harbor/dev-editor/helpers/gitLog";

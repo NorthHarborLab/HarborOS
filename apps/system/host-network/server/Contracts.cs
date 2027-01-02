@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 兼容字符串或整数形式的路由标记与防火墙标记反序列化转换器

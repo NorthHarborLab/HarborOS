@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Docker.Server;
+namespace MistyBerry.Docker.Server;
 
 /// <summary>
 /// 串行管理私有编排目录和 SQLite 项目索引
@@ -149,7 +149,7 @@ internal sealed class StackStore
         {
             if (running.Contains(name))
             {
-                throw new Harbor.AppSdk.HarborSdkException(409, "job_busy", name);
+                throw new MistyBerry.AppSdk.HarborSdkException(409, "job_busy", name);
             }
             using (var db = Open())
             {

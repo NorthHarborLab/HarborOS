@@ -7,7 +7,7 @@ import {
   useDesktopFormatters,
   type AppFeedbackController,
   type createDesktopClient,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { vFormLabels } from "../formLabels";
 import { c } from "../companionI18n";
 import { t } from "../i18n";

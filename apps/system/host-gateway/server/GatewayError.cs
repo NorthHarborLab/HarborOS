@@ -1,4 +1,4 @@
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 表示面向桌面的稳定错误码和双语消息

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopHostFirewallRule } from "@harbor/desktop-sdk";
+import type { DesktopHostFirewallRule } from "@mistyberry/desktop-sdk";
 import { operationMessage } from "../../operationMessages";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Ban, CircleCheck, ShieldCheck } from "lucide-vue-next";
 import { nextTick, watch } from "vue";
 import { hostFirewallColumns } from "../definitions/columns";

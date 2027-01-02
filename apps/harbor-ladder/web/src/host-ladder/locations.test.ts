@@ -1,4 +1,4 @@
-import { setDesktopLocale } from "@harbor/desktop-sdk/ui/locale";
+import { setDesktopLocale } from "@mistyberry/desktop-sdk/ui/locale";
 import { effectScope, nextTick, shallowRef } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
 import { describeLocation, useNodeLocations, type NodeLocations } from "./locations";

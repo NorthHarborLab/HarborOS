@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Xunit;
 
-namespace Harbor.Code.Server.Tests;
+namespace MistyBerry.Code.Server.Tests;
 
 /// <summary>
 /// 校验独立后端按权重选择支持的语言并保留缺省中文提示

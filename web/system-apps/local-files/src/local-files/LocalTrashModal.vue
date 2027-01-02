@@ -3,10 +3,10 @@ import type {
   DesktopLocalTrashItem,
   DesktopLocalTrashPolicy,
   DesktopStorageAdmin,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { File, Folder, RefreshCw, Undo2 } from "lucide-vue-next";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { errorMessage } from "./format";

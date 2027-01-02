@@ -1,4 +1,4 @@
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 串行处理单个同屏连接, 仅在浏览器忙碌时合并连续悬停或同位置同方向的滚动

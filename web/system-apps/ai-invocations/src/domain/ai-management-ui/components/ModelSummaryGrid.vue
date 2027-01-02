@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { DesktopAiModelUsageSummary } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAiModelUsageSummary } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref, watch } from "vue";
 import type { connectAi } from "../api";
 import { modelCostLines } from "../definitions/costPresentation";

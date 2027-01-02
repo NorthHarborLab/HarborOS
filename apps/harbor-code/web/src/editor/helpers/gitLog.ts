@@ -1,4 +1,4 @@
-import type { DesktopDevGitCommitItem as Commit } from "@harbor/desktop-sdk";
+import type { DesktopDevGitCommitItem as Commit } from "@mistyberry/desktop-sdk";
 
 export interface GitPatchFile {
   path: string;

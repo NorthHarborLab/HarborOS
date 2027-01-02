@@ -1,4 +1,4 @@
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 仅调整新任务的并发上限, 不写账号偏好也不替代内核许可

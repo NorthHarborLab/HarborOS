@@ -1,5 +1,5 @@
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
-import type { DesktopHostToolchain, DesktopHostRegistry } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, clipboardMessage } from "@mistyberry/desktop-sdk";
+import type { DesktopHostToolchain, DesktopHostRegistry } from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 
 function categoryLabel(rawCategory: string): string {

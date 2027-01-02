@@ -1,4 +1,4 @@
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 隔离单次请求的用户身份, 路径边界和传输参数

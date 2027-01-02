@@ -1,4 +1,4 @@
-import type { DesktopAiEmbeddingPart, DesktopAiEmbeddingRequest } from "@harbor/desktop-sdk";
+import type { DesktopAiEmbeddingPart, DesktopAiEmbeddingRequest } from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import type { PlaygroundEmbeddingProtocol } from "./modelCatalog";
 import { testDefinition, type AiTestConfiguration, type AiTestDefinition } from "./testTypes";

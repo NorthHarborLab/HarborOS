@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from "vue";
-import type { DesktopDevEngineCatalog, DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import type {
   ComposerParameters,
   DesktopDevEngineKind,

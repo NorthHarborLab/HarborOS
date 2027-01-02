@@ -3,8 +3,8 @@ import type {
   DesktopHostSmartDecodedAttribute,
   DesktopHostSmartDictionaryItem,
   DesktopHostSmartSnapshotDetail,
-} from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import type { Device, Raid, Volume } from "./types";
 type Col<T extends object> = NonNullable<VxeTableGridOptions<T>["columns"]>[number];
 function column<T extends object>() {

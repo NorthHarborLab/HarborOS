@@ -42,7 +42,7 @@ if (!existsSync(resolve(distDir, "index.html"))) {
 
 const packager = resolve(
   repoRoot,
-  "sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager",
+  "sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager",
 );
 const privKey = resolve(repoRoot, ".runtime/data/system/local-publisher-private.pem");
 const pubKey = resolve(repoRoot, ".runtime/data/system/local-publisher-public.pem");

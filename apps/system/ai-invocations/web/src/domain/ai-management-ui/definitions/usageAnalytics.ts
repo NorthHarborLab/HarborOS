@@ -3,7 +3,7 @@ import type {
   DesktopAiDailyUsage,
   DesktopAiInvocation,
   DesktopAiUsageSummary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { usageFieldReadable } from "./costPresentation";
 

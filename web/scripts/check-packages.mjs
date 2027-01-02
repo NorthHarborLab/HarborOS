@@ -2,7 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { checkDesktopSdk, sdkIntegrity } from "./desktop-sdk-lock.mjs";
 import { checkModule } from "./check-module-boundaries.mjs";
-const source = readFileSync("kernel/Harbor.Kernel/Core/SystemPackageWhitelist.cs", "utf8");
+const source = readFileSync("kernel/MistyBerry.Kernel/Core/SystemPackageWhitelist.cs", "utf8");
 const body = source.match(/ProtectedIds\s*=\s*new\([^)]*\)\s*\{([^}]*)\}/)?.[1];
 if (!body) throw Error("无法读取系统包白名单");
 const expected = new Set(Array.from(body.matchAll(/"([^"]+)"/g), (m) => m[1]));
@@ -11,7 +11,7 @@ const errors = [];
 const version = JSON.parse(readFileSync("web/packages/module-sdk/package.json", "utf8")).version;
 const lock = JSON.parse(readFileSync("web/desktop-sdk.lock.json", "utf8"));
 const consumers = new Set(Object.keys(lock.applications));
-const archive = "harbor-desktop-sdk-" + version + ".tgz";
+const archive = "mistyberry-desktop-sdk-" + version + ".tgz";
 const sdk = readFileSync(".artifacts/sdk/npm/" + archive);
 
 if (sdkIntegrity(sdk) !== lock.archives[version])
@@ -26,7 +26,7 @@ function checkApplication(root, id) {
   const directory = resolve(root, "web");
   const pkg = JSON.parse(readFileSync(resolve(directory, "package.json"), "utf8"));
   const dependency =
-    pkg.dependencies?.["@harbor/desktop-sdk"] ?? pkg.devDependencies?.["@harbor/desktop-sdk"];
+    pkg.dependencies?.["@mistyberry/desktop-sdk"] ?? pkg.devDependencies?.["@mistyberry/desktop-sdk"];
   consumers.delete(id);
   const error = checkDesktopSdk(lock, id, directory, dependency);
   if (error) errors.push(id + " " + error);

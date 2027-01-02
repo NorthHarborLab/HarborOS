@@ -7,7 +7,7 @@ import {
   type DesktopIntentWindowClient,
   type DesktopLocalFileEntry,
   type DesktopLocalFileList,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildOpenEntryInEditorIntent,
@@ -357,9 +357,9 @@ describe("local-files inbound reveal-path intent parsing & fallback navigation",
 
   it("falls back to parent directory and highlights target item when reading target as directory throws non-directory error", async () => {
     const targetFile = makeEntry({
-      path: "/opt/harbor/Harbor.Kernel",
+      path: "/opt/harbor/MistyBerry.Kernel",
       parentPath: "/opt/harbor",
-      name: "Harbor.Kernel",
+      name: "MistyBerry.Kernel",
       extension: "",
     });
     const readDirectory = vi
@@ -368,15 +368,15 @@ describe("local-files inbound reveal-path intent parsing & fallback navigation",
       .mockResolvedValueOnce(makeDirectoryList("/opt/harbor", [targetFile]));
 
     const result = await resolveRevealPathNavigation({
-      rawPath: "/opt/harbor/Harbor.Kernel",
+      rawPath: "/opt/harbor/MistyBerry.Kernel",
       homePath: "/home/hope",
       readDirectory,
     });
 
     expect(result?.fellBackToParent).toBe(true);
     expect(result?.revealedDirectoryPath).toBe("/opt/harbor");
-    expect(result?.highlightedPath).toBe("/opt/harbor/Harbor.Kernel");
-    expect(readDirectory).toHaveBeenNthCalledWith(1, "/opt/harbor/Harbor.Kernel", {
+    expect(result?.highlightedPath).toBe("/opt/harbor/MistyBerry.Kernel");
+    expect(readDirectory).toHaveBeenNthCalledWith(1, "/opt/harbor/MistyBerry.Kernel", {
       ensureHidden: false,
     });
     expect(readDirectory).toHaveBeenNthCalledWith(2, "/opt/harbor", {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { DesktopNotificationChannelEditableField } from "@harbor/desktop-sdk";
+import type { DesktopNotificationChannelEditableField } from "@mistyberry/desktop-sdk";
 import { channelDraft, channelUpdate, testTarget } from "./channelSettings";
 import { vaultRecordReference } from "./senderSecretReference";
 const row = {

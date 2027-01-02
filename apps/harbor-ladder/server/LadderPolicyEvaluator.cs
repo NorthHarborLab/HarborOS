@@ -2,7 +2,7 @@ using System.IO.Enumeration;
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 在宿主服务内试算草稿, 不访问网络和系统进程

@@ -1,6 +1,6 @@
-import type { DesktopDevForgeItem } from "@harbor/desktop-sdk";
-import type { DesktopDevTask } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopDevForgeItem } from "@mistyberry/desktop-sdk";
+import type { DesktopDevTask } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import type { DesktopDevProject } from "./types";
 
 type Columns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;

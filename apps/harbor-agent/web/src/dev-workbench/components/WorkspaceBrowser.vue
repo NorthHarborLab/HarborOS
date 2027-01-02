@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { MonitorPlay, History, Square, ArrowLeft, Trash2, Globe } from "lucide-vue-next";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { agentClient, preview, verifyPage } from "../../agentBackendClient";
 import { tAgent as t } from "../agentLocale";
 import { agentFeedback } from "../agentFeedback";

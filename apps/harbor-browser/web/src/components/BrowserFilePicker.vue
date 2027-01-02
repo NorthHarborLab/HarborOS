@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon, FormModal, useAppFeedback, type createDesktopClient } from "@harbor/desktop-sdk";
+import { AppIcon, FormModal, useAppFeedback, type createDesktopClient } from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, ref } from "vue";
 import { t } from "../i18n";
 

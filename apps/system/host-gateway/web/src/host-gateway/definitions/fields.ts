@@ -6,7 +6,7 @@ import {
   type DesktopIssueAcmeCertInput,
   type DesktopOpenParams,
   type DesktopOpenProxyPortIntent,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import type { Site, SiteDraft } from "./types";
 

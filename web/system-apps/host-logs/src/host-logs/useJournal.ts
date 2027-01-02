@@ -2,7 +2,7 @@ import type {
   DesktopHostLogs,
   DesktopHostLogQueryResult,
   DesktopHostLogSources,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
 import { errorMessage } from "./api";
 import { pollInterval } from "./definitions/constants";

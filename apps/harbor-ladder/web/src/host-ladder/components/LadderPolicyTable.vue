@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown } from "lucide-vue-next";
 import type { Entry } from "./DataGrid.vue";
 import { layers } from "../policy";

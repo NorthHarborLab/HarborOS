@@ -164,7 +164,7 @@ describe("Code Vision — LSP & Fallback Symbol Extraction", () => {
 
   it("extracts hierarchical DocumentSymbol[] inside namespaces and skips trivial 1-line properties", () => {
     const sourceLines = [
-      "namespace Harbor.Demo;",
+      "namespace MistyBerry.Demo;",
       "public interface IOrderService",
       "{",
       "    Task SubmitAsync(string id);",
@@ -186,7 +186,7 @@ describe("Code Vision — LSP & Fallback Symbol Extraction", () => {
 
     const rawLspSymbols = [
       {
-        name: "Harbor.Demo",
+        name: "MistyBerry.Demo",
         kind: 3, // Namespace
         range: { start: { line: 0, character: 0 }, end: { line: 17, character: 1 } },
         selectionRange: { start: { line: 0, character: 10 }, end: { line: 0, character: 21 } },
@@ -346,7 +346,7 @@ describe("Code Vision — LSP & Fallback Symbol Extraction", () => {
 
   it("extracts fallback symbols accurately for C#, TypeScript/Vue, and Python without LSP", () => {
     const csharpCode = [
-      "namespace Harbor.Core;",
+      "namespace MistyBerry.Core;",
       "// class FakeCommentClass { }",
       "public interface IRepository<T>",
       "{",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostLogItem } from "@harbor/desktop-sdk";
+import type { DesktopHostLogItem } from "@mistyberry/desktop-sdk";
 import { ChevronRight } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { priorityTone, timestamp } from "../journal";

@@ -15,7 +15,7 @@ import {
   type DesktopHostPackageJobStartInput,
   type DesktopHostPackageOverview,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   AlertTriangle,
   ArrowUpCircle,

@@ -4,10 +4,10 @@ import {
   copyTextToClipboard,
   type DesktopHostGateway,
   type DesktopHostGatewayConfigPreview,
-} from "@harbor/desktop-sdk";
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
-import AppLoadingState from "@harbor/desktop-sdk/ui/AppLoadingState.vue";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
+} from "@mistyberry/desktop-sdk";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
+import AppLoadingState from "@mistyberry/desktop-sdk/ui/AppLoadingState.vue";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
 import { computed, ref, watch } from "vue";
 import { gatewayError } from "../api";
 import { engineKeys, engineLabel } from "../definitions/constants";

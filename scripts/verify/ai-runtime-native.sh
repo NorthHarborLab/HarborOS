@@ -2,8 +2,8 @@
 # 在独立网络和临时文件系统内, 通过真实管理 API 升级及回退 AI 服务
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-kernel=kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish
-packager=sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
+kernel=kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
 stage="${HARBOR_AI_RUNTIME_STAGE:-apps/system/ai-runtime/stage}"
 mode="${1:-seed}"
 [[ "$mode" = seed || "$mode" = manual ]]

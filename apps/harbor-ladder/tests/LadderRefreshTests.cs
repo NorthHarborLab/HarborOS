@@ -1,9 +1,9 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using Microsoft.AspNetCore.Http;
 using System.Globalization;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 在隔离私库中验证定时巡检的委托边界, 到期计算及与草稿编辑的并发行为

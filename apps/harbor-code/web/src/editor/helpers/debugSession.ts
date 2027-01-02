@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { debugLanguage } from "./debugLanguages";
 import type { DebugSources } from "./debugSources";
 import { printable, quote, type Launch } from "./runProfiles";

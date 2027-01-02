@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopLocalArchiveConflictPolicy, DesktopLocalFileEntry } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopLocalArchiveConflictPolicy, DesktopLocalFileEntry } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
 import { EXTRACT_CONFLICT_OPTIONS, suggestExtractTargetDirectory } from "./bulkOperations";
 import {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopDbResultSet } from "@harbor/desktop-sdk";
+import type { DesktopDbResultSet } from "@mistyberry/desktop-sdk";
 import { AlertTriangle, Copy, FileCode2, Loader2, Play, RefreshCw, Save } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SqlMonacoEditor from "../../components/SqlMonacoEditor.vue";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopEnumDictionaries } from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import type { DesktopEnumDictionaries } from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import {
   KeyRound,
   LaptopMinimalCheck,

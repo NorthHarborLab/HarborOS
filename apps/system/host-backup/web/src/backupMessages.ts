@@ -1,4 +1,4 @@
-import { createTranslator, desktopLocale, setDesktopLocale } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale, setDesktopLocale } from "@mistyberry/desktop-sdk";
 
 export const backupLocale = desktopLocale;
 

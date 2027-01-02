@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Harbor.CSharpGuard;
+namespace MistyBerry.CSharpGuard;
 
 /// <summary>
 /// 提供 MistyBerry 原生 Roslyn 静态门禁检查器, 覆盖 XML 注释完整性, 显式花括号风格与 Native AOT 架构边界
@@ -18,7 +18,7 @@ internal static class Program
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// 匹配禁止在 Harbor.Sqlite 之外直接实例化的底层数据库类型
+    /// 匹配禁止在 MistyBerry.Sqlite 之外直接实例化的底层数据库类型
     /// </summary>
     private static readonly Regex RawSqliteTypePattern = new(
         @"(?:^|\.)(SqliteConnection|SqliteCommand)$",
@@ -565,7 +565,7 @@ internal static class Program
         {
             var rel = Path.GetRelativePath(repositoryRoot, file).Replace('\\', '/');
             checkedFiles++;
-            var isSqliteFoundation = rel.StartsWith("kernel/Harbor.Sqlite/", StringComparison.Ordinal);
+            var isSqliteFoundation = rel.StartsWith("kernel/MistyBerry.Sqlite/", StringComparison.Ordinal);
             var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
             var root = tree.GetRoot();
             var lines = tree.GetText().Lines;
@@ -609,7 +609,7 @@ internal static class Program
                     if (RawSqliteTypePattern.IsMatch(obj.Type.ToString()))
                     {
                         var line = lines.GetLineFromPosition(node.SpanStart).LineNumber + 1;
-                        violations.Add($"{rel}:{line}: Direct SqliteConnection/SqliteCommand instantiation is restricted to kernel/Harbor.Sqlite; use SqliteDatabase write gate");
+                        violations.Add($"{rel}:{line}: Direct SqliteConnection/SqliteCommand instantiation is restricted to kernel/MistyBerry.Sqlite; use SqliteDatabase write gate");
                     }
                 }
             }

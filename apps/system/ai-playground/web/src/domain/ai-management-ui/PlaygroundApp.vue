@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppPageTransition, AppSidebarLayout, type AppNavItem } from "@harbor/desktop-sdk";
+import { AppPageTransition, AppSidebarLayout, type AppNavItem } from "@mistyberry/desktop-sdk";
 import { History, RefreshCw, SlidersHorizontal } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import ChatWorkspace from "./components/ChatWorkspace.vue";

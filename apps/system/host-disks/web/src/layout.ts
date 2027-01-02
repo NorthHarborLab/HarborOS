@@ -1,4 +1,4 @@
-import type { DesktopHostDiskTopology } from "@harbor/desktop-sdk";
+import type { DesktopHostDiskTopology } from "@mistyberry/desktop-sdk";
 import type { Device, Kind, Volume } from "./definitions/types";
 import { flatten, validMount } from "./rules";
 

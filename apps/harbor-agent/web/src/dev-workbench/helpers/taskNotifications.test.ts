@@ -1,4 +1,4 @@
-import type { DesktopNotification, DesktopDevTask } from "@harbor/desktop-sdk";
+import type { DesktopNotification, DesktopDevTask } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { findTaskNotification, openTaskNotification } from "./taskNotifications";
 const message: DesktopNotification = {

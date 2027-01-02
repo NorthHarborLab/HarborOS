@@ -3,7 +3,7 @@
 ## 技术栈与边界
 
 - 新增前端使用 Vue 3、TypeScript，优先使用 Composition API 和 `<script setup lang="ts">`。Shell 必须使用 Pinia 与 Vue Router。跨视图共享状态由 Pinia 管理，多视图导航使用 Vue Router。单视图组件优先维护局部状态，无需注册未使用的插件。参考 [Vue 状态管理](https://vuejs.org/guide/scaling-up/state-management.html)与[路由指南](https://vuejs.org/guide/scaling-up/routing.html)。
-- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@harbor/desktop-sdk`（当前基线 **`1.6.2`**，通过应用 `web/vendor/harbor-desktop-sdk-1.6.2.tgz` 与 `pnpm-lock.yaml` 锁定，既有归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
+- Shell 在 `web/apps/shell`，内部别名以 [工作区配置](../web/tsconfig.json) 为准。独立应用仅从锁定的 `@mistyberry/desktop-sdk`（当前基线 **`2.0.0`**，通过应用 `web/vendor/mistyberry-desktop-sdk-2.0.0.tgz` 与 `pnpm-lock.yaml` 锁定，既有归档保持字节不可变）公开出口消费共享能力与 UI，禁止导入 `@desktop/*` 或跨目录读取宿主源码。确认当前制品确实导出所需符号。
 - **客户端门面与生命周期封装**：
   - 独立应用优先调用 `useHarborDesktop(options?)`，一站式完成客户端创建、`bindModuleTheme()` 主题变量同步、`client.ready()` 握手、`window-opened` 意图监听、响应式 `context` / `mode` / `isWidget` / `locale` / `timeZone` / `isReady` / `error` 暴露以及组件卸载时的自动清理；配套提供 `useWindowIntent` 与 `useDesktopStorage`。
   - 需直接创建底层客户端实例时，第三方与通用独立应用应优先使用精简公开门面 `createAppClient(options?)`（仅暴露通用应用接口，隐藏 20+ 系统私有管理接口）；23 项带界面的受保护系统包可继续使用完整 `createDesktopClient()`。
@@ -20,11 +20,11 @@
 
 ## 标准布局、页面过渡、加载态与宿主级反馈
 
-- **标准应用布局与原子控件**：推荐优先复用 `@harbor/desktop-sdk`（根入口、`@harbor/desktop-sdk/ui/layout` 或 `@harbor/desktop-sdk/ui/*.vue`）提供的 `AppSidebarLayout`（默认展开 `204px` / 收缩仅图标 `52px`，内置窄窗自动收缩、无障碍 Tooltip 与键盘方向键导航）、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` 与 `AppContextBar`，**严禁在窗口内部重复渲染 `WindowFrame` 标题栏的应用名 `<h1>`**。特殊专业工作台（如多栏 IDE、伪终端或节点画布）可配合 `useAppLayout` 按同一套 CSS Token 自行搭建。方形开关、复合搜索框、空状态与业务表单弹窗优先复用 `SquareSwitch`、`SearchBox`、`EmptyState`、`FormModal`、`EnumTag`、`CopyButton` 与 `AppIcon`，详见 [UI 设计规范](ui-design-system.md)。
-- **统一宿主级反馈与确认（严禁页内手写提示条/提示弹窗）**：**禁止**在应用页面内手写成功/错误提示横幅（Banner / Alert Strip，如 `.banner`、`.alert` 或任务完成后驻留顶部的 `[×]` 提示条）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`。所有操作结果提示、错误反馈与确认弹窗必须统一使用 `@harbor/desktop-sdk` 的 **`useAppFeedback(client?)`**（提供 `tip.*`、`message.*` 及自动解析 `HarborBackendError` 的 `notifyError(err, fallbackMessage)`）或 `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。活跃下载/传输队列仅在传输进行中显示进度条与暂停控制，终态一律触发宿主 Toast 并自动收起已完成项。
+- **标准应用布局与原子控件**：推荐优先复用 `@mistyberry/desktop-sdk`（根入口、`@mistyberry/desktop-sdk/ui/layout` 或 `@mistyberry/desktop-sdk/ui/*.vue`）提供的 `AppSidebarLayout`（默认展开 `204px` / 收缩仅图标 `52px`，内置窄窗自动收缩、无障碍 Tooltip 与键盘方向键导航）、`AppTopTabsLayout`、`AppSplitPaneLayout`、`AppSinglePageLayout` 与 `AppContextBar`，**严禁在窗口内部重复渲染 `WindowFrame` 标题栏的应用名 `<h1>`**。特殊专业工作台（如多栏 IDE、伪终端或节点画布）可配合 `useAppLayout` 按同一套 CSS Token 自行搭建。方形开关、复合搜索框、空状态与业务表单弹窗优先复用 `SquareSwitch`、`SearchBox`、`EmptyState`、`FormModal`、`EnumTag`、`CopyButton` 与 `AppIcon`，详见 [UI 设计规范](ui-design-system.md)。
+- **统一宿主级反馈与确认（严禁页内手写提示条/提示弹窗）**：**禁止**在应用页面内手写成功/错误提示横幅（Banner / Alert Strip，如 `.banner`、`.alert` 或任务完成后驻留顶部的 `[×]` 提示条）、页内自建 `FeedbackToast` 或调用 `window.alert` / `confirm`。所有操作结果提示、错误反馈与确认弹窗必须统一使用 `@mistyberry/desktop-sdk` 的 **`useAppFeedback(client?)`**（提供 `tip.*`、`message.*` 及自动解析 `HarborBackendError` 的 `notifyError(err, fallbackMessage)`）或 `client.tip.*` / `client.message.*` 交由桌面宿主层弹出。活跃下载/传输队列仅在传输进行中显示进度条与暂停控制，终态一律触发宿主 Toast 并自动收起已完成项。
 - **统一页面切换与防闪烁加载**：窗口内视图/Tab 切换统一使用 `AppPageTransition`（基于内置零依赖合成层动效引擎 `@desktop/ui/motionEngine`，总时长 `<= 220ms`，自动适配 `prefers-reduced-motion: reduce`，详见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)）；异步加载状态统一通过 `useAppLoading({ delayMs: 100 })` 引用计数控制器驱动 `AppLoadingOverlay`（整窗/容器级）或 `AppLoadingState`（区块级），避免短请求闪屏或并发子请求提前撤掉加载态。
 - **强类型 `client.appBackend` 与错误处理**：调用本应用后端优先使用 `client.appBackend` 的 `getJson<T>`、`postJson<T>`、`putJson<T>`、`deleteJson<T>`、`requestBytes`（支持 `Uint8Array` / `ArrayBuffer` 请求体、`timeoutMs` 与 `AbortSignal`）以及支持 `GET` / `POST` 的 `streamSse` 流式生成器（基于 `createStreamTicket` 与 `fetch` 逐帧解析）。非 2xx 响应统一捕获 `HarborBackendError`（或交由 `feedback.notifyError(err, fallback)` 处理），业务逻辑仅按稳定的 `error.code` 分支判断。
-- **脱离内核的本地预览调试**：开发态入口可接入 `@harbor/desktop-sdk/devtools` 的 `startDesktopPreview()`，利用可折叠浮动调试工具条一键热切换 Light/Dark、6 组预设强调色（默认 `#0067C0`）、`zh-CN` / `en-US` 及 `window` / `widget` 预览模式，并直接预览宿主级浮动的 `feedback.tip` / `feedback.message`、剪贴板、对话框、通知与 `appBackend.request` 模拟回退。
+- **脱离内核的本地预览调试**：开发态入口可接入 `@mistyberry/desktop-sdk/devtools` 的 `startDesktopPreview()`，利用可折叠浮动调试工具条一键热切换 Light/Dark、6 组预设强调色（默认 `#0067C0`）、`zh-CN` / `en-US` 及 `window` / `widget` 预览模式，并直接预览宿主级浮动的 `feedback.tip` / `feedback.message`、剪贴板、对话框、通知与 `appBackend.request` 模拟回退。
 
 ## 实时数据刷新与统一 SSE 推送约束
 
@@ -50,7 +50,7 @@
 | 时间与数字 | 优先使用 `useDesktopFormatters()`（或绑定当前 `locale` 的 `Intl.NumberFormat` 及绑定当前 `timeZoneId` 的 `Intl.DateTimeFormat`）。跨时区、夏令时与切换后已经打开的窗口必须验证。禁止把浏览器默认时区当作桌面偏好 |
 | 隐私与交互 | `PresenceSampler` 不记录具体键值。双主题、标准布局、键盘顺序、焦点恢复、缩放、动效与对比度遵循 [UI 设计规范](ui-design-system.md) |
 
-`@harbor/desktop-sdk` 提供 `copyTextToClipboard`，调用方必须处理返回的失败状态。其他缺失能力先通过 [SDK 版本流程](sdk.md)补全公开契约（详见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。禁止假定 Shell 的全局兼容补丁自动覆盖独立应用。
+`@mistyberry/desktop-sdk` 提供 `copyTextToClipboard`，调用方必须处理返回的失败状态。其他缺失能力先通过 [SDK 版本流程](sdk.md)补全公开契约（详见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。禁止假定 Shell 的全局兼容补丁自动覆盖独立应用。
 
 ## 表格首屏加载
 

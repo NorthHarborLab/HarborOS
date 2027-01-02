@@ -1,5 +1,5 @@
-import type { DesktopAiModel } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopAiModel } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { t } from "../i18n";
 
 type Columns<Row extends object> = NonNullable<VxeTableGridOptions<Row>["columns"]>;

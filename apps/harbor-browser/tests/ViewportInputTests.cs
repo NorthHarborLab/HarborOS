@@ -1,8 +1,8 @@
 using System.Net.WebSockets;
-using Harbor.Browser.Server;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 模拟浏览器和观看者响应缓慢时的输入合并及画面发送顺序

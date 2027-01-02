@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import type { TerminalTarget } from "./workspaceTerminal";
 
 export type RunStorage = Pick<

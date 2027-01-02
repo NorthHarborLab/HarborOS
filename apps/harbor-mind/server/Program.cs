@@ -1,10 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 启动 MistyBerry Mind 主脑一期 Native AOT 常驻后端, 挂载私有 mind.db 迁移, 多模态对话网关与 Soma 后台神经巡检服务
@@ -53,7 +53,7 @@ internal static class Program
             var db = app.Services.GetRequiredService<SqliteDatabase>();
             await db.ApplyMigrationsAsync(SqliteEmbeddedMigrations.LoadFromAssembly(
                 typeof(MindStore).Assembly,
-                "Harbor.Mind.Server.Migrations.")).ConfigureAwait(false);
+                "MistyBerry.Mind.Server.Migrations.")).ConfigureAwait(false);
 
             app.UseHarborGateway(new HarborGatewayOptions
             {

@@ -1,6 +1,6 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 注册 MistyBerry DB 2.0 多引擎目录内省, 表/视图/例程/用户可视化设计器, 会话监控与结构同步 Minimal API 路由

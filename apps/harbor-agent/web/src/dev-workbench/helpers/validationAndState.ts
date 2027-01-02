@@ -3,7 +3,7 @@ import type {
   DesktopCreateDevProjectInput,
   DesktopCreateDevWorkspaceInput,
   DesktopUpdateDevProjectInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   DesktopDevPendingApproval,
   DesktopDevSession,

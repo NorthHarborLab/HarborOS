@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 
 export type DnsKey = { host: string; type: "A" | "AAAA" };
 export type DnsAnswer = { addresses: string[]; ttl: number; cached: boolean };

@@ -1,4 +1,4 @@
-import type { DesktopDevTeam } from "@harbor/desktop-sdk";
+import type { DesktopDevTeam } from "@mistyberry/desktop-sdk";
 import { effectScope } from "vue";
 import { it, expect, vi } from "vitest";
 import { useProjectTeam } from "./useProjectTeam";

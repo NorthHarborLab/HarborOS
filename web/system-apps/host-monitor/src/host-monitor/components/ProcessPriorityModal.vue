@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { Shield } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { NICE_PRIORITY_PRESETS } from "../definitions/constants";

@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 将双人讨论存入相册私库, 权限与文件可见性每次在途复核

@@ -6,7 +6,7 @@ const desktopSdkShim: Plugin = {
   name: "host-terminal-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
-    if (source !== "@harbor/desktop-sdk" || !importer) return null;
+    if (source !== "@mistyberry/desktop-sdk" || !importer) return null;
     const file = importer.split("?")[0]?.replaceAll("\\", "/");
     if (file?.endsWith("/desktopSdkShim.ts") || file?.endsWith("/terminalBackendClient.ts")) {
       return null;
@@ -37,7 +37,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("/@xterm/")) return "xterm";
-          if (id.includes("/@harbor/desktop-sdk/")) return "desktop";
+          if (id.includes("/@mistyberry/desktop-sdk/")) return "desktop";
           if (id.includes("/vxe-table/")) return "table";
           if (id.includes("/vxe-pc-ui/")) return "controls";
           if (id.includes("/node_modules/")) return "vendor";

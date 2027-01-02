@@ -1,5 +1,5 @@
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
-import type { LadderDnsPolicy, LadderPolicy } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
+import type { LadderDnsPolicy, LadderPolicy } from "@mistyberry/desktop-sdk";
 
 export type Engine = { id: string; installed: boolean; active: boolean };
 export type EnginePolicy = LadderPolicy & { engine?: string };

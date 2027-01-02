@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { Clock3, History, Trash2 } from "lucide-vue-next";
 import type { ConversationHistorySummary } from "../definitions/conversationHistory";
 import { testDefinition } from "../definitions/testTypes";

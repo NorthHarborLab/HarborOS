@@ -44,4 +44,4 @@ SDK 1.0.211 的 `notificationsAdmin` 提供渠道、编辑权限、密钥引用�
 
 [MistyBerry Agent 当前清单](../../apps/harbor-agent/manifest.json)使用模块收件箱。notificationId 是收件箱消息标识，reference.entityId 是会话事件标识。点击后由工作台核验目标，具备 notification.inbox/read 才能读取消息，定位成功且具备 notification.inbox/mark-read 才提交已读。完成消息不弹窗。
 
-模块实现见 [Harbor.Notification](../../apps/system/notification-center/web/README.md)，整体验证方式见[验证指南](../../docs/testing.md)。
+模块实现见 [MistyBerry.Notification](../../apps/system/notification-center/web/README.md)，整体验证方式见[验证指南](../../docs/testing.md)。

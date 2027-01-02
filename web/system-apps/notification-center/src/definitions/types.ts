@@ -1,4 +1,4 @@
-import type { DesktopNotification } from "@harbor/desktop-sdk";
+import type { DesktopNotification } from "@mistyberry/desktop-sdk";
 export type NotificationMessage = DesktopNotification;
 export interface NotificationView {
   unreadOnly: boolean;

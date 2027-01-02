@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAppFeedback, type DesktopTerminalTicket } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopTerminalTicket } from "@mistyberry/desktop-sdk";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { Fingerprint, RotateCw, ShieldAlert, Unplug, X } from "lucide-vue-next";

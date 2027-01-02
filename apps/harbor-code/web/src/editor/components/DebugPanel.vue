@@ -17,7 +17,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, onUnmounted, ref, watch } from "vue";
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import {
   DapSessionClient,
   type DapAdapterItem,

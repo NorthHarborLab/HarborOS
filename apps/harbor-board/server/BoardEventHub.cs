@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 协调内核关机钩子与宿主停机信号, 确保后台提醒循环与活动 SSE 流即时退出

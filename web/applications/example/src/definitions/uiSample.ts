@@ -1,5 +1,5 @@
-import type { DesktopResourceQuerySchema } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopResourceQuerySchema } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 export interface SampleRow {
   id: number;
   name: string;

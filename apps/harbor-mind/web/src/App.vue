@@ -12,7 +12,7 @@ import {
   useAppLoading,
   useHarborDesktop,
   type AppNavItem,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   Activity,
   ListChecks,

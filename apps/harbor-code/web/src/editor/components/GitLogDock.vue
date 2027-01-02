@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { copyTextToClipboard, clipboardMessage } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import type {
   DesktopDevWorkbench,
   DesktopDevGitBranchItem as Branch,
   DesktopDevGitCommitItem as Commit,
   DesktopDevGitCommitDetail as Detail,
   DesktopDevGitCompareResult as CompareResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, watch, onBeforeUnmount } from "vue";
 import {
   GitBranch,

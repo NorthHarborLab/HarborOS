@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostBackup, DesktopHostBackupFsListing } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopHostBackup, DesktopHostBackupFsListing } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { ArrowUp, File, Folder } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import { errorMessage } from "../api";

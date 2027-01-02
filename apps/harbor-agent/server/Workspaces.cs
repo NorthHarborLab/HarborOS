@@ -1,4 +1,4 @@
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 在系统共享工作区之上维护项目设置和工作树关系
@@ -132,7 +132,7 @@ internal sealed partial class Agent
     private async Task<JsonObject> SaveProject(JsonObject input, string? id)
     {
         if (input.Need("name").Trim().Length > 120 || input.Str("defaultEngine", "codex") != "custom" &&
-            !Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(input.Str("defaultEngine", "codex")) ||
+            !MistyBerry.AiRuntime.LocalProfile.IsWorkspaceEngine(input.Str("defaultEngine", "codex")) ||
             input.Str("defaultEngine") == "custom" && input.Str("defaultApiMode") is not ("direct" or "assistant") ||
             input.Str("defaultMode", "plan") is not ("plan" or "accept-edits" or "default" or "auto" or "sandbox"))
         {
@@ -227,9 +227,9 @@ internal sealed partial class Agent
     /// <returns>总览或模型目录</returns>
     public async Task<JsonObject> Engines(string workspaceId, string engine, bool refresh = false)
     {
-        var platforms = Harbor.AiRuntime.LocalProfile.Engines().OfType<JsonObject>()
+        var platforms = MistyBerry.AiRuntime.LocalProfile.Engines().OfType<JsonObject>()
             .ToDictionary(item => item.Need("id"), StringComparer.Ordinal);
-        if (Harbor.AiRuntime.LocalProfile.IsWorkspaceEngine(engine))
+        if (MistyBerry.AiRuntime.LocalProfile.IsWorkspaceEngine(engine))
         {
             var rootPath = string.IsNullOrWhiteSpace(workspaceId) ? null : (await Resolve(workspaceId)).RootPath;
             var discovered = await sdk.DiscoverAiCliEngineAsync(new(engine, rootPath, refresh), ct);

@@ -1,4 +1,4 @@
-import type { DesktopDevGitCommitItem } from "@harbor/desktop-sdk";
+import type { DesktopDevGitCommitItem } from "@mistyberry/desktop-sdk";
 export interface CommitRefBadge {
   raw: string;
   label: string;

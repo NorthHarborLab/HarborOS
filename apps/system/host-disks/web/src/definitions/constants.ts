@@ -1,4 +1,4 @@
-import type { DesktopHostDisks, DesktopHostSmartAssessment } from "@harbor/desktop-sdk";
+import type { DesktopHostDisks, DesktopHostSmartAssessment } from "@mistyberry/desktop-sdk";
 import type { Kind } from "./types";
 import type { Label } from "../text";
 export const safety = {

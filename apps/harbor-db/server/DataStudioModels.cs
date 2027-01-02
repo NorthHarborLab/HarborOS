@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示目标库连通性测试结果

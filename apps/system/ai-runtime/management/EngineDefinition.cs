@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 在原生会话, 管理命令和应用预览之间共享可用协议与目标目录

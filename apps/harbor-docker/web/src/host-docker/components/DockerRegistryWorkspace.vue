@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Download, Search, Terminal, X } from "lucide-vue-next";
 import { onMounted, ref, watch } from "vue";
 import type { HostDockerModuleApi } from "../api";

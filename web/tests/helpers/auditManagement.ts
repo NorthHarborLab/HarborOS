@@ -32,7 +32,7 @@ export interface AuditExportRequest {
 
 export const auditApp = (): AppManifest => ({
   id: "system-audit",
-  packageName: "@harbor/system-audit",
+  packageName: "@mistyberry/system-audit",
   menuId: "audit.system",
   name: "系统审计",
   description: "检索人员与系统操作审计事件、查看统计图表、管理导出任务及审计配置",

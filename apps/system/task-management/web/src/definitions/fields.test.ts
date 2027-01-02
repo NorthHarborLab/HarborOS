@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { ScheduledTaskRecord } from "@harbor/desktop-sdk";
+import type { ScheduledTaskRecord } from "@mistyberry/desktop-sdk";
 import { emptyDraft, permittedDraft, validDraft } from "./fields";
 import { ownerAppLabel, schedule, sourceLabel } from "./format";
 import { inputFields } from "./permissions";

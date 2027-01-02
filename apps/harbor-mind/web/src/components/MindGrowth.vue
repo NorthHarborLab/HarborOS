@@ -5,7 +5,7 @@ import {
   type AppFeedbackController,
   type createDesktopClient,
   useDesktopFormatters,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { MindOverviewResponse } from "../types";
 import { excerpts, grayscale, standings, type Entry, type Report } from "../growth";
 import { g, label } from "../growthLabels";

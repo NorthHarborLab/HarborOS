@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 将有界字节变更应用到目录委托和单文件写授权共同指向的版本

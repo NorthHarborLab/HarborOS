@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import DatePicker from "@harbor/desktop-sdk/ui/DatePicker.vue";
-import { formatDesktopDate } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import DatePicker from "@mistyberry/desktop-sdk/ui/DatePicker.vue";
+import { formatDesktopDate } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed } from "vue";
 import { LOGIN_SHELL_OPTIONS, POSIX_USERNAME_PATTERN } from "../definitions/constants";
 import { formatUidGid, isRootAccount, loginTime } from "../definitions/format";

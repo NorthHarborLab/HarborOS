@@ -3,7 +3,7 @@ import type {
   DesktopHostDiskOperationRecord,
   DesktopHostDiskPreviewResult,
   DesktopHostLuksKeySlot,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   bytes,
   validMount,

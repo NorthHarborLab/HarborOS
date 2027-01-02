@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 表示数据库中持久化的工作空间内部行记录
@@ -134,7 +134,7 @@ internal sealed record StoredTaskRow(
     int SortOrder);
 
 /// <summary>
-/// 通过 Harbor.Sqlite 写门控管理按账号严格隔离的工作空间, 状态绑定泳道及基础元数据
+/// 通过 MistyBerry.Sqlite 写门控管理按账号严格隔离的工作空间, 状态绑定泳道及基础元数据
 /// </summary>
 internal sealed partial class BoardStore
 {

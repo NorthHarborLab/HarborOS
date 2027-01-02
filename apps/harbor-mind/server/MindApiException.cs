@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 表示携带 HTTP 状态码, 稳定错误码与中英双语本地化说明的主脑业务异常

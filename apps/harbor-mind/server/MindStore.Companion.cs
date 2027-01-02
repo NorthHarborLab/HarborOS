@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 使历史关联, 隔离重演和事前预测共用记忆撤权与回滚水位

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DateRange, DateRangePreset } from "@harbor/desktop-sdk/ui/calendarPicker";
-import DateRangePicker from "@harbor/desktop-sdk/ui/DateRangePicker.vue";
+import type { DateRange, DateRangePreset } from "@mistyberry/desktop-sdk/ui/calendarPicker";
+import DateRangePicker from "@mistyberry/desktop-sdk/ui/DateRangePicker.vue";
 import { RotateCcw } from "lucide-vue-next";
 import { computed } from "vue";
 import { presetDateRange, type DatePreset } from "../definitions/dateRange";

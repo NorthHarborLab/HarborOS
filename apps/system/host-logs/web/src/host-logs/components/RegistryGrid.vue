@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostRegistry } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopHostRegistry } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, nextTick, onMounted, watch } from "vue";
 import { createRegistryColumns } from "../definitions/columns";
 

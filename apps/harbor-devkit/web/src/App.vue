@@ -14,7 +14,7 @@ import {
   useHarborDesktop,
   type AppNavItem,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   canSaveSnippet,
   filterSnippets,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopSecretProtectionMode, DesktopSecretScope } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopSecretProtectionMode, DesktopSecretScope } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { LockKeyhole, Usb } from "lucide-vue-next";
 import { onMounted, watch } from "vue";
 import { secrets } from "../api";

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.DevKit.Server;
+namespace MistyBerry.DevKit.Server;
 
 /// <summary>
 /// 表示当前调用账号与应用进程运行状态快照

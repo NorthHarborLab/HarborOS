@@ -4,7 +4,7 @@ import {
   EmptyState,
   useAppLoading,
   useHarborDesktop,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import DiskWorkspace from "./components/DiskWorkspace.vue";
 import { message } from "./rules";

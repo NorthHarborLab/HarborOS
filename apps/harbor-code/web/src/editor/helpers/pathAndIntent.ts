@@ -2,7 +2,7 @@ import {
   parseAppIntent,
   type DesktopOpenParams,
   type DesktopOpenWorkspaceIntent,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export interface NormalizedWorkspaceTarget {
   rootPath: string;

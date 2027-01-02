@@ -1,4 +1,4 @@
-import { desktopFrameworkStorage } from "@harbor/desktop-sdk";
+import { desktopFrameworkStorage } from "@mistyberry/desktop-sdk";
 import type { DesktopClient, LabAction, LabField } from "../definitions/types";
 import { optionalInteger, parseBatch, parseJson, revision } from "../definitions/values";
 import { checkStorage } from "./storageChecks";

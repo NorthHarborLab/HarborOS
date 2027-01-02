@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import type { DesktopRedisSaveKeyInput } from "@harbor/desktop-sdk";
+import type { DesktopRedisSaveKeyInput } from "@mistyberry/desktop-sdk";
 import { Braces, Plus, RefreshCw, Save, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type { DesktopRedisEntry, DesktopRedisKeyValue } from "../definitions/types";

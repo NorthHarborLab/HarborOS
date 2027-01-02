@@ -61,7 +61,7 @@ export function aiApp(kind: ActiveAiManagementKind): AppManifest {
   const x = metadata[kind];
   return {
     id: x.id,
-    packageName: `@harbor/${x.id}`,
+    packageName: `@mistyberry/${x.id}`,
     menuId: x.resource,
     name: x.name,
     description: "AI 管理",

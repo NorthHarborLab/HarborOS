@@ -2,7 +2,7 @@ using System.Net.WebSockets;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace Harbor.Code.Server;
+namespace MistyBerry.Code.Server;
 
 /// <summary>
 /// 提供调试适配器探测, 调试预构建与协议转发

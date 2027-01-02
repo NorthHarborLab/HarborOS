@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { ChevronDown, ChevronRight, Pencil, Plus } from "lucide-vue-next";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import type { DapVariable } from "../helpers/dapClient";

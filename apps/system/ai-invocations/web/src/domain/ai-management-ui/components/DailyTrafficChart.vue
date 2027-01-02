@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EmptyState, type DesktopAiDailyUsage } from "@harbor/desktop-sdk";
+import { EmptyState, type DesktopAiDailyUsage } from "@mistyberry/desktop-sdk";
 import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
 import { computed } from "vue";
 import { dailyTrafficTrendData, formatGroupedDecimal } from "../definitions/usageAnalytics";

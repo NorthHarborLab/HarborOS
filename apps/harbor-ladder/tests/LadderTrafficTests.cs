@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 在隔离目录中核对采集器向后兼容性, 速率边界和提供给桌面的最小信息

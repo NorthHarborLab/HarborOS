@@ -11,7 +11,7 @@ import {
   type DesktopOpenSqliteFileIntent,
   type DesktopOpenWorkspaceIntent,
   type DesktopRevealPathIntent,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { isTextPreviewable, resolveFileVisual, type FileEntryKind } from "./fileIcons";
 import { expandHomeAlias } from "./homeScope";
 import { isPureMediaVisual } from "./mediaPreview";

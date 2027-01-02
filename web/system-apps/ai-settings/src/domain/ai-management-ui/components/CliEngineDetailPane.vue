@@ -8,9 +8,9 @@ import type {
   DesktopAiCliExtensionItem,
   DesktopAiCliExtensionKind,
   DesktopAiClient,
-} from "@harbor/desktop-sdk";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type { connectAi } from "../api";
 import {
   AlertTriangle,

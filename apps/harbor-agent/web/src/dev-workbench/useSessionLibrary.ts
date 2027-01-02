@@ -4,7 +4,7 @@ import type {
   DesktopDevSessionEdit,
   DesktopDevSessionMatch,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import {
   formatErrorMessage,

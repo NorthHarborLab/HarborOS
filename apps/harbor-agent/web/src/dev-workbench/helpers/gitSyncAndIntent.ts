@@ -1,5 +1,5 @@
 import { normalizeHostPath, shouldAutoSetUpstream } from "@harbor/dev-editor/helpers/gitReview";
-import { parseAppIntent } from "@harbor/desktop-sdk";
+import { parseAppIntent } from "@mistyberry/desktop-sdk";
 import type {
   DesktopDevGitFetchInput,
   DesktopDevGitPullInput,

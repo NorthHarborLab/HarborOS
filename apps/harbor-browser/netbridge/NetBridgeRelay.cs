@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
-namespace Harbor.Browser.NetBridge;
+namespace MistyBerry.Browser.NetBridge;
 
 /// <summary>
 /// 描述沙箱网络微桥接器的监听端口, 出站代理套接字与可选 CDP 管道转发参数

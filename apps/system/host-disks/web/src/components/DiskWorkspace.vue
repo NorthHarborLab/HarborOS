@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppSidebarLayout, type AppNavItem } from "@harbor/desktop-sdk";
+import { AppSidebarLayout, type AppNavItem } from "@mistyberry/desktop-sdk";
 import { provide, ref, computed } from "vue";
 import { Shield, RefreshCw, CalendarClock, PackageX, Circle } from "lucide-vue-next";
 import { createWorkspace, workspaceKey } from "../api";

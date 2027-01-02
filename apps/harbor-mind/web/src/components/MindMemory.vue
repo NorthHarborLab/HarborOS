@@ -10,7 +10,7 @@ import {
   useDesktopFormatters,
   type AppFeedbackController,
   type createDesktopClient,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   LockKeyhole,
   LockKeyholeOpen,

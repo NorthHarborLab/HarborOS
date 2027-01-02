@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 仅通过经验证的公网 IPv4 地址请求 HTTPS 订阅, 禁止自动跟随重定向或转发本机凭据

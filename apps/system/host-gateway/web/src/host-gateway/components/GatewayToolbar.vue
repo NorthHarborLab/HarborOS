@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
 import { computed } from "vue";
 import {
   engineApplyLabel,

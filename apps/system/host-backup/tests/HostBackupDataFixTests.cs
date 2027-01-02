@@ -1,12 +1,12 @@
 using System.IO.Compression;
 using System.Text.Json;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
-namespace Harbor.Backup.Server.Tests;
+namespace MistyBerry.Backup.Server.Tests;
 
 /// <summary>
 /// 验证 HBK2 流式加密归档, 摘要校验与隔离恢复演练

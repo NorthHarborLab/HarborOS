@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 仅允许返回临时空白标签的媒体能力和软件包版本, 禁止转发容器日志

@@ -2,7 +2,7 @@ import type {
   DesktopHostFirewallPolicy,
   DesktopHostFirewallProtocol,
   DesktopHostFirewallTarget,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   PrimaryChainName,
   ScenarioPresetMeta,

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevWorkbench, DesktopDevGitSyncResult } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevWorkbench, DesktopDevGitSyncResult } from "@mistyberry/desktop-sdk";
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { syncPlan, type SyncRequest } from "../helpers/gitMenu";
 

@@ -1,10 +1,10 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Browser.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 验证容器适配器与受控桌面串流, 可连接专属的本机测试屏幕

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
-import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import type { DesktopRedisSaveKeyInput } from "@harbor/desktop-sdk";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
+import { formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import type { DesktopRedisSaveKeyInput } from "@mistyberry/desktop-sdk";
 import { FolderTree, KeyRound, List, Plus, RefreshCw, Search, Server, X } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import type { DbStudioApi } from "../api";

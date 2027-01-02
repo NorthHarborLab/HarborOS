@@ -1,4 +1,4 @@
-import type { DesktopAiMediaTest } from "@harbor/desktop-sdk";
+import type { DesktopAiMediaTest } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import {
   createStoredConversation,

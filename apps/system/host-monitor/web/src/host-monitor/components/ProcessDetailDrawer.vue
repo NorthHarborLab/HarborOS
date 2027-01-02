@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppLoadingState, clipboardMessage, copyTextToClipboard } from "@harbor/desktop-sdk";
+import { AppLoadingState, clipboardMessage, copyTextToClipboard } from "@mistyberry/desktop-sdk";
 import { Check, Copy, FolderOpen, Network, RefreshCw, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type { HostProcessDetail, HostProcessItem } from "../definitions/types";

@@ -7,7 +7,7 @@
 | 项目                | 当前源码声明                                                            |
 | ------------------- | ----------------------------------------------------------------------- |
 | 应用 ID             | `desktop-example`                                                       |
-| 工程包名 / 清单包名 | `@harbor/desktop-example` / `@harbor/desktop-example`                   |
+| 工程包名 / 清单包名 | `@mistyberry/desktop-example` / `@mistyberry/desktop-example`                   |
 | 源码版本            | `1.1.34`                                                                |
 | 菜单绑定            | `laboratory`                                                            |
 | 启动权限            | 无（空数组）                                                            |

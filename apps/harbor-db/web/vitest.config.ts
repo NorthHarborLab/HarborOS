@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
-    server: { deps: { inline: ["@harbor/desktop-sdk"] } },
+    server: { deps: { inline: ["@mistyberry/desktop-sdk"] } },
   },
 });

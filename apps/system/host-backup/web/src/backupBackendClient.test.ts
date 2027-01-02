@@ -1,4 +1,4 @@
-import type * as DesktopSdkModule from "@harbor/desktop-sdk";
+import type * as DesktopSdkModule from "@mistyberry/desktop-sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBackupClient } from "./backupBackendClient";
 import { setBackupLocale } from "./backupMessages";
@@ -8,7 +8,7 @@ const { request, createStreamTicket } = vi.hoisted(() => ({
   createStreamTicket: vi.fn(),
 }));
 
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => {
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof DesktopSdkModule>();
   return {
     ...actual,

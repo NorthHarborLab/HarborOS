@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Harbor.Browser.NetBridge;
+namespace MistyBerry.Browser.NetBridge;
 
 /// <summary>
 /// 仅在个人桌面的微桥接进程中使用系统 Xlib, 目标平台为 Linux x64

@@ -2,8 +2,8 @@
 import type {
   DesktopNotificationLevelPolicy as Policy,
   DesktopNotificationTargetAccountOption as Account,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { gridPage, type PaneProps } from "../api";
 import { policyColumns } from "../definitions/columns";

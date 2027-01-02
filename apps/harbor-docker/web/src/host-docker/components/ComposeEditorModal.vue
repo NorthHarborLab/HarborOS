@@ -4,8 +4,8 @@ import { feedback } from "../desktop";
 import type {
   DesktopHostDockerSaveStackInput,
   DesktopHostDockerStackDetail,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { FileCode2, RefreshCw } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { DEFAULT_COMPOSE_TEMPLATE } from "../definitions/constants";

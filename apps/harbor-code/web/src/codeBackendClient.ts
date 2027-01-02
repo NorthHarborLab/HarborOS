@@ -1,4 +1,4 @@
-import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
+import { createDesktopClient, type DesktopOpenParams } from "@mistyberry/desktop-sdk";
 import type {
   CodeRunApi,
   CodeRunSession,

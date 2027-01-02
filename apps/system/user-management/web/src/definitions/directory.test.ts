@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resourceQuery, remoteSortConfig } from "@harbor/desktop-sdk/ui/query/resourceQuery";
-import type { DesktopResourceQuerySchema } from "@harbor/desktop-sdk";
+import { resourceQuery, remoteSortConfig } from "@mistyberry/desktop-sdk/ui/query/resourceQuery";
+import type { DesktopResourceQuerySchema } from "@mistyberry/desktop-sdk";
 import { directoryIndex, directorySort, selectedUserId } from "./directory";
 import {
   fieldText,

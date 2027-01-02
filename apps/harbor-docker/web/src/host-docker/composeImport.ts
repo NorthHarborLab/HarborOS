@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { isMap, parseDocument } from "yaml";
-import type { DesktopHostDockerSaveStackInput } from "@harbor/desktop-sdk";
+import type { DesktopHostDockerSaveStackInput } from "@mistyberry/desktop-sdk";
 
 export const composeLimits = { compose: 524288, env: 131072 } as const;
 

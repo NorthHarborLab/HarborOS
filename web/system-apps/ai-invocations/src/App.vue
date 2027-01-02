@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopContext } from "@harbor/desktop-sdk";
+import type { DesktopContext } from "@mistyberry/desktop-sdk";
 import { defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from "vue";
 import { connectAi } from "./domain/ai-management-ui/api";
 import AiUsageWidget from "./domain/ai-management-ui/components/AiUsageWidget.vue";

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 描述分流代理全局网络与接管设置

@@ -7,8 +7,8 @@ import {
   type DesktopHostBackupItem,
   type DesktopHostBackupPlan,
   type DesktopHostBackupTriggerKind,
-} from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 
 export function getBackupColumns(): NonNullable<
   VxeTableGridOptions<DesktopHostBackupItem>["columns"]

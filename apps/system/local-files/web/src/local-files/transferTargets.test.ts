@@ -1,4 +1,4 @@
-import type { DesktopLocalFileEntry, DesktopLocalFileProperties } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileEntry, DesktopLocalFileProperties } from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mergeTargets, observeTransfer, planTargets, transferTarget } from "./transferTargets";
 

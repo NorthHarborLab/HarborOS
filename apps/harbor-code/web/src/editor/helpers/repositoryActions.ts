@@ -1,4 +1,4 @@
-import type { DesktopDevWorkbench, DesktopDevGitStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevWorkbench, DesktopDevGitStatus } from "@mistyberry/desktop-sdk";
 import { validateCommitInput, type categorizeGitFiles } from "./gitReview";
 
 export async function stageSelection(

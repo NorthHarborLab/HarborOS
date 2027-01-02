@@ -4,7 +4,7 @@ import type {
   DesktopHostAcmeProvider,
   DesktopHostGatewayEngine,
   DesktopHostLoadBalancingPolicy,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 
 export const engineKeys: readonly DesktopHostGatewayEngine[] = ["builtin", "caddy", "nginx"];

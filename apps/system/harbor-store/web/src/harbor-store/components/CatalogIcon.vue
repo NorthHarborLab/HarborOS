@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon } from "@harbor/desktop-sdk";
+import { AppIcon } from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import type { StoreCatalogPackageDto } from "../api";
 import { catalogIconUrl } from "../packageIcons";

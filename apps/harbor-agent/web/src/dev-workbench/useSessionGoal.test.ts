@@ -1,6 +1,6 @@
 import { effectScope, ref } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DesktopDevGoal, DesktopDevSession } from "@harbor/desktop-sdk";
+import type { DesktopDevGoal, DesktopDevSession } from "@mistyberry/desktop-sdk";
 import { useSessionGoal } from "./useSessionGoal";
 
 import { turnSignalFixture } from "./helpers/turnSignalFixture";

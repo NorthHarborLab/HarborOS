@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chatEngineName } from "../definitions/constants";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevSession } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevSession } from "@mistyberry/desktop-sdk";
 import SelectionDiff from "@harbor/dev-editor/preview";
 import { computed, ref, nextTick, onScopeDispose, watch } from "vue";
 import { agentFeedback } from "../agentFeedback";

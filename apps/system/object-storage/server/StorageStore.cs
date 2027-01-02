@@ -1,8 +1,8 @@
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.Storage.Server;
+namespace MistyBerry.Storage.Server;
 
 /// <summary>
 /// 按请求打开私有数据库, 在短事务内处理配置和授权

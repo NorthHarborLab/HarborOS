@@ -1,4 +1,4 @@
-import type { DesktopLocalFileEntry, DesktopStorageAdmin } from "@harbor/desktop-sdk";
+import type { DesktopLocalFileEntry, DesktopStorageAdmin } from "@mistyberry/desktop-sdk";
 import { reactive } from "vue";
 import { splitPosixParentAndBase } from "./intents";
 

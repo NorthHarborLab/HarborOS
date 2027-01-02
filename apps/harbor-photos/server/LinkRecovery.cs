@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 核对内核的实际外链列表和本机未完成的撤销, 不保存链接地址和访问凭据

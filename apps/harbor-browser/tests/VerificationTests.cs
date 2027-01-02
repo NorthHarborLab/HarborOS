@@ -1,7 +1,7 @@
-using Harbor.Browser.Server;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 固定工作区页面验证的输入范围, 不依赖前端校验

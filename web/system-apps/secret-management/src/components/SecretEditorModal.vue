@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import DatePicker from "@harbor/desktop-sdk/ui/DatePicker.vue";
-import { parseDatetimeLocalToUtcIso } from "@harbor/desktop-sdk";
+import DatePicker from "@mistyberry/desktop-sdk/ui/DatePicker.vue";
+import { parseDatetimeLocalToUtcIso } from "@mistyberry/desktop-sdk";
 import { kinds } from "../definitions/columns";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { formFromData, serializeSecretForm, type SecretValueNode } from "../definitions/secretForm";
 import { parseSecretData } from "../definitions/secretData";

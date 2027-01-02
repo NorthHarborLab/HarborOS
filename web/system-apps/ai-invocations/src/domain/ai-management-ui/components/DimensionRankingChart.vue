@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiUsageSummary } from "@harbor/desktop-sdk";
+import type { DesktopAiUsageSummary } from "@mistyberry/desktop-sdk";
 import type { BarSeriesOption } from "echarts/charts";
 import { computed, ref, watch } from "vue";
 import { usageFieldReadable } from "../definitions/costPresentation";

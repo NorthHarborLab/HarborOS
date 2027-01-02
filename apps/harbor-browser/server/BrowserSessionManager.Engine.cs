@@ -1,6 +1,6 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 对同一账号的配置与普通会话启动执行同一套授权规则

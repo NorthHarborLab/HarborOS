@@ -1,4 +1,4 @@
-import type { DesktopSudoStatus } from "@harbor/desktop-sdk";
+import type { DesktopSudoStatus } from "@mistyberry/desktop-sdk";
 
 export function computeSudoRemainingSeconds(
   status: Pick<DesktopSudoStatus, "elevated" | "elevatedUntil" | "remainingSeconds"> | undefined,

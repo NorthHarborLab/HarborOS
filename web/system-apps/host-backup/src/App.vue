@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { createDesktopClient } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { errorMessage, resource } from "./api";
 import BackupWorkspace from "./components/BackupWorkspace.vue";

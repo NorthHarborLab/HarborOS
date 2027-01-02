@@ -3,13 +3,13 @@ import type {
   DesktopDevEngineKind,
   DesktopDevGitCommitMessageInput,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
-export const engineLabels: Record<DesktopDevEngineKind, string> = {
+export const engineLabels = {
   codex: "Codex",
   agy: "Antigravity",
   custom: "自定义 AI",
-};
+} satisfies Partial<Record<DesktopDevEngineKind, string>>;
 
 export async function discoverCommitCatalog(
   api: Pick<DesktopDevWorkbench, "discoverEngine">,

@@ -5,12 +5,12 @@ import {
   type DesktopImportTlsCertInput,
   type DesktopOpenParams,
   type DesktopOpenProxyPortIntent,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import {
   FileCode2,
   Globe,

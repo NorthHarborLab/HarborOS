@@ -12,7 +12,7 @@ for phase in upgrading before queued running committed rebuilding switched full;
     --size 4194304 --tmpfs /fault --setenv HARBOR_CRASH_DIR /fault --setenv HOME /tmp \
     --setenv PATH /dotnet:/usr/bin --chdir /tmp bash -euc '
       result=0
-      dll=/probe/Harbor.Photos.Server.Tests.dll
+      dll=/probe/MistyBerry.Photos.Server.Tests.dll
       dotnet "$dll" "$1" > /tmp/log || result=$?
       if [[ $1 == full ]]; then
         test "$result" = 0

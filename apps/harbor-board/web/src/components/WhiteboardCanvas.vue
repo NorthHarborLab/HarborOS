@@ -5,7 +5,7 @@ import {
   EnumTag,
   useDesktopFormatters,
   type DesktopEnumDictionaries,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   computed,
   nextTick,

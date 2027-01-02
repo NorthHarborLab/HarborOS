@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { LOG_ACTION, LOG_RESOURCE, MANAGE_ACTION } from "./definitions/permissions";
 import type { InstallTarget } from "./definitions/types";
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { isEntityId } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { isEntityId } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { errorMessage } from "../api";
 

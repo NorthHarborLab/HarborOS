@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示切分后的单条 SQL 语句及其读写分类

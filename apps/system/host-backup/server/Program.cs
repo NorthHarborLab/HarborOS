@@ -1,11 +1,11 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-[assembly: InternalsVisibleTo("Harbor.Backup.Server.Tests")]
+[assembly: InternalsVisibleTo("MistyBerry.Backup.Server.Tests")]
 
-namespace Harbor.Backup.Server;
+namespace MistyBerry.Backup.Server;
 
 /// <summary>
 /// 恢复演练请求参数

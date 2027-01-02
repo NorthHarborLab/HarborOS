@@ -1,4 +1,4 @@
-import type { DesktopDevEngineCatalog, DesktopDevExtensionCatalog } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevExtensionCatalog } from "@mistyberry/desktop-sdk";
 import type { ComposerToken, Suggestion } from "./composerSources";
 
 function searchKey(value: string) {

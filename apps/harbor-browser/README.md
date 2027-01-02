@@ -144,7 +144,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 ## 核心架构
 
 1. **双层原生沙箱**：通过宿主机 `host.sandbox.isolated` 瞬态 `systemd` 隔离单元建立独立无特权身份、`PrivateNetwork=yes` 空网络命名空间、只读/黑洞文件系统与 `cgroup v2` 硬限，同时完整保留 Chromium / Chrome 内置的 UserNS + Seccomp-BPF + Site Isolation 原生渲染器沙箱。
-2. **`harbor-browser-netbridge` + 零 TOCTOU 出站代理守卫**：沙箱内微桥接进程将 `127.0.0.1:18080` 流量经 `/sandbox/egress-proxy.sock` 转发至宿主机侧 `Harbor.Browser.Server`，在连接时刻单次解析 DNS 并阻断回环、云元数据、链路本地与未获 Sudo 授权的内网/Tailscale 网段，可选串联 `harbor-ladder` 洁净出口代理。
+2. **`harbor-browser-netbridge` + 零 TOCTOU 出站代理守卫**：沙箱内微桥接进程将 `127.0.0.1:18080` 流量经 `/sandbox/egress-proxy.sock` 转发至宿主机侧 `MistyBerry.Browser.Server`，在连接时刻单次解析 DNS 并阻断回环、云元数据、链路本地与未获 Sudo 授权的内网/Tailscale 网段，可选串联 `harbor-ladder` 洁净出口代理。
 3. **零污染真实界面控制与隐私幕布（Privacy Curtain）**：在 `Xvfb` 虚拟屏幕上以真实有头模式运行浏览器并挂载企业托管策略，系统沙箱和协作容器通过 `--remote-debugging-pipe` 管道桥接 CDP（不开放 TCP 调试端口，不注入主世界脚本）。人工接管期间对主脑观察与交互请求强制返回 `423 privacy_curtain_active`。
 4. **防提示词注入与防点击劫持**：提取无障碍树（AXTree）时剔除 `0x0`、屏外与隐藏节点并包裹随机 `nonce` 的 `<untrusted_web_data>`；交互前校验节点摘要与顶层命中坐标，敏感路径与提交动作强制经系统治理审批。
 
@@ -239,7 +239,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 ### 本地检查
 
 ```bash
-dotnet test apps/harbor-browser/tests/Harbor.Browser.Tests.csproj -c Release
+dotnet test apps/harbor-browser/tests/MistyBerry.Browser.Tests.csproj -c Release
 (cd apps/harbor-browser/media && go test ./... && go vet ./...)
 (cd apps/harbor-browser/web && pnpm typecheck && pnpm lint && pnpm test)
 (cd apps/harbor-browser && ./build-hpkg.sh)

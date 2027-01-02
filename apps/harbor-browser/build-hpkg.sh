@@ -13,11 +13,11 @@ if [[ -n "${HARBOR_STAGE_PARENT:-}" ]]; then
   mkdir "$stage"
 fi
 
-dotnet restore "$root/netbridge/Harbor.Browser.NetBridge.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/netbridge/Harbor.Browser.NetBridge.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/netbridge/MistyBerry.Browser.NetBridge.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/netbridge/MistyBerry.Browser.NetBridge.csproj" -c Release -r linux-x64 --no-restore
 
-dotnet restore "$root/server/Harbor.Browser.Server.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.Browser.Server.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.Browser.Server.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.Browser.Server.csproj" -c Release -r linux-x64 --no-restore
 
 # 独立构建前端快照, 避免覆盖开发中的依赖目录与预览产物
 web_build="$(mktemp -d "$root/server/obj/web-build.XXXXXXXX")"

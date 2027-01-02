@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CopyButton, FormModal } from "@harbor/desktop-sdk";
+import { CopyButton, FormModal } from "@mistyberry/desktop-sdk";
 import { Download } from "lucide-vue-next";
 import { computed } from "vue";
 import { triggerTextFileDownload } from "../api";

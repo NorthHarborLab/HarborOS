@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using MySqlConnector;
 
-namespace Harbor.DataStudio.Drivers;
+namespace MistyBerry.DataStudio.Drivers;
 
 /// <summary>
 /// 提供 MySQL 与 MariaDB 网络数据库的数据工作台驱动实现, 只读连接统一运行于 START TRANSACTION READ ONLY 回滚事务内

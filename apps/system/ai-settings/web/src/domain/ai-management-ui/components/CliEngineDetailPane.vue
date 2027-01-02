@@ -10,11 +10,11 @@ import type {
   DesktopAiCliExtensionItem,
   DesktopAiCliExtensionKind,
   DesktopAiClient,
-} from "@harbor/desktop-sdk";
-import AppLoadingState from "@harbor/desktop-sdk/ui/AppLoadingState.vue";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import AppLoadingState from "@mistyberry/desktop-sdk/ui/AppLoadingState.vue";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import {
   Cpu,
   FolderCode,

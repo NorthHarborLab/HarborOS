@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 注册面向个人白板前端与桌面小组件的账号隔离 REST, 二进制图片与 SSE 实时事件路由

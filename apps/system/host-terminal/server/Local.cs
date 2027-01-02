@@ -1,6 +1,6 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 限定在本机用户家目录或独立账号工作区的文件访问

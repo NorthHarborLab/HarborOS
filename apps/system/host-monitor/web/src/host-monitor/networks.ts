@@ -1,4 +1,4 @@
-import type { MonitorSummary } from "@harbor/desktop-sdk";
+import type { MonitorSummary } from "@mistyberry/desktop-sdk";
 import type { HostDesktopClient } from "./definitions/types";
 import { computed, onBeforeUnmount, ref } from "vue";
 

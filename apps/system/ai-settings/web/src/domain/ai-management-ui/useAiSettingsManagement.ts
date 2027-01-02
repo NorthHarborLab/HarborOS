@@ -9,7 +9,7 @@ import {
   type DesktopAiProvider,
   type DesktopAiSettings,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref } from "vue";
 import { connectAi, isConflictError } from "./api";
 import { editableFieldsAfterAccess, settingsAfterRefresh } from "./definitions/permissions";

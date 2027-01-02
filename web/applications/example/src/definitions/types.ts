@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 
 export type DesktopClient = ReturnType<typeof createDesktopClient>;
 export type JsonValue =

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { createDesktopClient } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { ListFilter, Radio } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { errorMessage } from "./api";

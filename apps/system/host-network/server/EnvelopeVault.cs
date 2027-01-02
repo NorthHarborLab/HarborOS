@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 基于内核 SecretVault 托管根密钥为 WireGuard 私钥与预共享密钥提供 AES-256-GCM 信封加密保护

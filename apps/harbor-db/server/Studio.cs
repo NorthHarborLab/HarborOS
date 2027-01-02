@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 协调连接档案, 授权凭据和写操作审计

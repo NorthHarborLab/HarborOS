@@ -7,8 +7,8 @@ cd "$(dirname "$0")/.."
 bridge="$PWD/netbridge/bin/Release/net11.0/linux-x64/publish/harbor-browser-netbridge"
 test -x "$bridge"
 test -x "$selkies"
-dotnet restore tests/Harbor.Browser.Tests.csproj --locked-mode
-dotnet build tests/Harbor.Browser.Tests.csproj -c Release --no-restore
+dotnet restore tests/MistyBerry.Browser.Tests.csproj --locked-mode
+dotnet build tests/MistyBerry.Browser.Tests.csproj -c Release --no-restore
 export HARBOR_TEST_SELKIES_DIR HARBOR_TEST_PERSONAL
 for HARBOR_TEST_PERSONAL in 0 1; do
 HARBOR_TEST_SELKIES_DIR="$(mktemp -d /tmp/hb-desktop.XXXXXXXX)"
@@ -59,13 +59,13 @@ args=(--ozone-platform=x11 \
 if [[ "$HARBOR_TEST_PERSONAL" == 0 ]]; then
   /opt/google/chrome/chrome "${args[@]}" --remote-debugging-pipe about:blank 3<"$dir/in" 4>"$dir/out" >"$dir/chrome.log" 2>&1 &
   chrome=$!
-  HOME="$original" dotnet test tests/Harbor.Browser.Tests.csproj -c Release --no-build
+  HOME="$original" dotnet test tests/MistyBerry.Browser.Tests.csproj -c Release --no-build
 else
   /opt/google/chrome/chrome "${args[@]}" about:blank >"$dir/chrome.log" 2>&1 &
   chrome=$!
   [[ ! -e "$dir/cdp.sock" && ! -e "$dir/in" ]]
   if grep -azq -- '--remote-debugging' "/proc/$chrome/cmdline"; then exit 1; fi
-  HOME="$original" dotnet test tests/Harbor.Browser.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~SelkiesTests.DesktopFrame' &
+  HOME="$original" dotnet test tests/MistyBerry.Browser.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~SelkiesTests.DesktopFrame' &
   testpid=$!
   # Mirror the entry point lifetime. Closing Chrome ends the window connection.
   wait -n -p finished "$chrome" "$testpid" "$relay"

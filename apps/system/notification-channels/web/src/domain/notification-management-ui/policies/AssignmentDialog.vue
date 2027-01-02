@@ -4,8 +4,8 @@ import type {
   DesktopNotificationLevelPolicy,
   DesktopNotificationsAdmin,
   DesktopNotificationTargetAccountOption,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
 import { notifyAdminError } from "../api";
 import { t } from "../i18n";

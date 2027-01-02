@@ -1,7 +1,7 @@
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerStackSummary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export function matchesStack(stack: DesktopHostDockerStackSummary, keyword: string) {
   return (

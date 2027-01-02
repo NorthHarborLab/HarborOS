@@ -5,16 +5,16 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
-using Harbor.Board.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Board.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Harbor.Board.Tests;
+namespace MistyBerry.Board.Tests;
 
 /// <summary>
 /// 为测试 HTTP 客户端提供零反射 JsonObject 源生成序列化上下文

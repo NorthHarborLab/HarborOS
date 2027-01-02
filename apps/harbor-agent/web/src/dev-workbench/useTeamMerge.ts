@@ -4,7 +4,7 @@ import type {
   DesktopDevTeam,
   DesktopDevWorkbench,
   DesktopDevWorkspace,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { formatErrorMessage } from "./helpers/validationAndState";
 
 export interface MergeOptions {

@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
-using static Harbor.Mind.Server.MindWorkshopEndpoints;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
+using static MistyBerry.Mind.Server.MindWorkshopEndpoints;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 在记忆写队列中按现行授权做一致性选择, 隔离备份中不包含身份和委托材料

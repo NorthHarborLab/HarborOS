@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
 
-namespace Harbor.Code.Server;
+namespace MistyBerry.Code.Server;
 
 /// <summary>
 /// 在文本 WebSocket 和标准流之间按字节转发协议消息

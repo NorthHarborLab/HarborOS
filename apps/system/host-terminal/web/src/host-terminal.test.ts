@@ -8,7 +8,7 @@ import {
   type DesktopRemoteHostItem,
   type DesktopRemoteHostProbeResult,
   type DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { operationMessage } from "./operationMessages";
 import {

@@ -1,7 +1,7 @@
 import type {
   DesktopNotificationLevelPolicy as Policy,
   DesktopNotificationTargetAccountOption as Account,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export function matchesAccount(account: Account, keyword: string) {
   const query = keyword.trim().toLowerCase();
   return [account.username, account.displayName, account.accountId].some((value) =>

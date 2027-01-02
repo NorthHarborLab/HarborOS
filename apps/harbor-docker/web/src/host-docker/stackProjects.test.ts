@@ -1,4 +1,4 @@
-import type { DesktopHostDockerStackSummary } from "@harbor/desktop-sdk";
+import type { DesktopHostDockerStackSummary } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createHostDockerModuleApi, type DesktopClientInstance } from "./api";
 import { previewCompose, readComposeFile } from "./composeImport";

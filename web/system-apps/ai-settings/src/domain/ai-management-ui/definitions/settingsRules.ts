@@ -6,9 +6,9 @@ import type {
   DesktopAiTokenInputTier,
   DesktopAiTokenPricingPeriod,
   DesktopAiTokenPricingTimeOfUse,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { plainDto } from "./plainDto";
-import { isValidIanaTimeZone, parseAiSpeechSettings } from "@harbor/desktop-sdk";
+import { isValidIanaTimeZone, parseAiSpeechSettings } from "@mistyberry/desktop-sdk";
 import type { SettingsRow, SettingsSection } from "./types";
 
 export const capabilityOptions = [

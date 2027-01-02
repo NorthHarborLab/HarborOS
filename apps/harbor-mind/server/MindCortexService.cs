@@ -5,9 +5,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 承载主脑脑壳与脑核解耦编排: 采集系统脉搏, 实施内外双语隔离, 调度 API/CLI 洁净室/离线规则并按声学礼仪拆分精炼语音与屏幕富卡片

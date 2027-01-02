@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { LadderEvaluation, LadderProbe, LadderState } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import type { LadderEvaluation, LadderProbe, LadderState } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 import type { Application } from "../definitions/types";
 import { computed, ref, shallowRef, watch } from "vue";
 import { ArrowRight, Route, AppWindow, Check } from "lucide-vue-next";

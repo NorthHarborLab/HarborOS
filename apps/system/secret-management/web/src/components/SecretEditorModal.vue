@@ -4,7 +4,7 @@ import {
   FormModal,
   parseDatetimeLocalToUtcIso,
   useAppFeedback,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { desktop } from "../api";
 import { secretKindOptions, type SecretKindKey } from "../definitions/columns";

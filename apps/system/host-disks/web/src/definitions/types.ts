@@ -6,7 +6,7 @@ import type {
   DesktopHostBlockNode,
   DesktopHostLuksVolume,
   DesktopHostDiskSubmitInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type Client = ReturnType<typeof createDesktopClient>;
 export type Kind = DesktopHostDiskOperationKind;
 export type Device = DesktopHostBlockNode;

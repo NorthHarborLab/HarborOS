@@ -13,7 +13,7 @@ import type {
   DesktopSudoStatus,
   DesktopAppBackendRequest,
   DesktopHostDocker,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { executeWithSudoAutoElevation } from "./helpers";
 
 export type DesktopClientInstance = ReturnType<typeof createDesktopClient>;

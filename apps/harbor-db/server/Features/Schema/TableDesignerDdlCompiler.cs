@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供跨 PostgreSQL, MySQL 与 SQLite 三引擎的可视化表设计器 DDL 编译器, SQLite 事务表重建迁移器, 字段物理重排与表运维工具

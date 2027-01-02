@@ -4,7 +4,7 @@ import {
   type DesktopOpenParams,
   type DesktopHostLogItem,
   type DesktopHostLogQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { defaultFilters } from "./definitions/constants";
 import type { LogFilters } from "./definitions/types";
 

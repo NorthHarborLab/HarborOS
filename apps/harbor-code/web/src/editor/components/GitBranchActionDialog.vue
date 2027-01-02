@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import TextInput from "@mistyberry/desktop-sdk/ui/TextInput.vue";
 import type {
   DesktopDevGitBranchOperationResult,
   DesktopDevGitMergeMode,
   DesktopDevGitRebaseAction,
   DesktopDevGitCherryPickAction,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import type { BranchActionRequest } from "../helpers/gitMenu";
 

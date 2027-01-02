@@ -44,7 +44,7 @@ import type {
   DesktopGenerateDevSshKeyInput,
   DesktopOpenParams,
   DesktopSaveDevGitRemoteInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type {
   DesktopAppIntent,

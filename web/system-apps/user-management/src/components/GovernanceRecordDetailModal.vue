@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import { detailFields, type GovernanceRecord } from "../definitions/governance";
 const props = defineProps<{ title: string; record: GovernanceRecord; fields: readonly string[] }>();
 defineEmits<{ close: [] }>();

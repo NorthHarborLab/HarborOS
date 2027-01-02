@@ -3,7 +3,7 @@ import type {
   DesktopDevSourceTarget,
   DesktopDevWorkbench,
   DesktopDevEngineCatalog,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export type SourceApi = Pick<DesktopDevWorkbench, "sourceCandidates" | "previewSource">;
 export type DraftSource = { reference: DesktopDevSourceReference; size: number };
 export type Suggestion = {

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { copyTextToClipboard, clipboardMessage } from "@harbor/desktop-sdk";
+import { copyTextToClipboard, clipboardMessage } from "@mistyberry/desktop-sdk";
 import { nextTick, ref, shallowRef, watch, onBeforeUnmount } from "vue";
 import type {
   DesktopDevGitBranchOperationResult,
   DesktopDevGitCommitItem,
   DesktopDevWorkbench,
   DesktopDevGitSyncResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   ArrowDown,
   ArrowUp,

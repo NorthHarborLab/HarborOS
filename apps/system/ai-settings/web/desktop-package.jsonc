@@ -1,6 +1,6 @@
 {
   "id": "ai-settings",
-  "packageName": "@harbor/ai-settings",
+  "packageName": "@mistyberry/ai-settings",
   "menuId": "ai.settings",
   "name": "AI 配置",
   "description": "接入 AI 供应商与本机 CLI 引擎，统一管理模型、能力、计费规则及 CLI 扩展",

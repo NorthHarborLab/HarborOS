@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HostMonitorSnapshotQuery } from "../definitions/types";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown, Shield, User, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 

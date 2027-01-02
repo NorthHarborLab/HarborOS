@@ -1,4 +1,4 @@
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 提供零反射的 .gitignore 风格目录索引忽略规则解析与匹配器

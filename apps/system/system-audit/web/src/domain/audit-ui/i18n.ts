@@ -1,4 +1,4 @@
-import { createTranslator, desktopLocale } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale } from "@mistyberry/desktop-sdk";
 
 export { desktopLocale };
 

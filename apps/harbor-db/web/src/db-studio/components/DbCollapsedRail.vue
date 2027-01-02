@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
 import { computed, onBeforeUnmount } from "vue";
 import { ENGINE_META, ENV_COLOR_OPTIONS } from "../definitions/constants";
 import type {

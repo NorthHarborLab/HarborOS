@@ -1,4 +1,4 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import type {
   DesktopHostServiceControlAction,
   DesktopHostServiceItem,
@@ -6,7 +6,7 @@ import type {
   DesktopHostServiceSortOrder,
   DesktopHostServiceSummary,
   DesktopSudoStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type SemanticTone = "success" | "danger" | "warning" | "info" | "neutral";
 

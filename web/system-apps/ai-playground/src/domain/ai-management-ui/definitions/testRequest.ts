@@ -1,4 +1,4 @@
-import type { DesktopAiRequest } from "@harbor/desktop-sdk";
+import type { DesktopAiRequest } from "@mistyberry/desktop-sdk";
 import {
   MAX_MESSAGE_TEXT_LENGTH,
   MAX_REQUEST_MESSAGES,

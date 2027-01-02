@@ -6,10 +6,10 @@ import {
   EmptyState,
   desktopFrameworkDataLinks,
   type DesktopResourceSort,
-} from "@harbor/desktop-sdk";
-import { ActiveFilterBar, activeFilterItems } from "@harbor/desktop-sdk/ui/grid";
-import { resourceFilterItems, type ResourceFilterDraft } from "@harbor/desktop-sdk/ui/query";
-import DynamicFilterDialog from "@harbor/desktop-sdk/ui/query/DynamicFilterDialog.vue";
+} from "@mistyberry/desktop-sdk";
+import { ActiveFilterBar, activeFilterItems } from "@mistyberry/desktop-sdk/ui/grid";
+import { resourceFilterItems, type ResourceFilterDraft } from "@mistyberry/desktop-sdk/ui/query";
+import DynamicFilterDialog from "@mistyberry/desktop-sdk/ui/query/DynamicFilterDialog.vue";
 import { Plus, RefreshCw, Search, ServerCog, SlidersHorizontal } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref } from "vue";
 import SensitiveActionModal from "./components/SensitiveActionModal.vue";

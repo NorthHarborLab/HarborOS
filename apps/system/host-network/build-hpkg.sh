@@ -22,8 +22,8 @@ if ! command -v pnpm >/dev/null 2>&1; then
   fi
 fi
 
-dotnet restore "$root/server/Harbor.Network.Server.csproj" --locked-mode -r linux-x64
-dotnet publish "$root/server/Harbor.Network.Server.csproj" -c Release -r linux-x64 --no-restore
+dotnet restore "$root/server/MistyBerry.Network.Server.csproj" --locked-mode -r linux-x64
+dotnet publish "$root/server/MistyBerry.Network.Server.csproj" -c Release -r linux-x64 --no-restore
 (
   cd "$root/web"
   CI=true "${pnpm_cmd[@]}" install --frozen-lockfile --prefer-offline --ignore-scripts

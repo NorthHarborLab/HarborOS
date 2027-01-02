@@ -1,5 +1,5 @@
-import type { ConfiguredTaskExecutorRecord, ScheduledTaskExecutor } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import type { ConfiguredTaskExecutorRecord, ScheduledTaskExecutor } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { onBeforeUnmount, reactive, ref } from "vue";
 import { client, errorMessage } from "./api";
 import { emptyDraft } from "./definitions/fields";

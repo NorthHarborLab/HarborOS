@@ -2,7 +2,7 @@ import type {
   DesktopDevShare,
   DesktopDevShareRequest,
   DesktopDevQuoteReference,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { createRequestId } from "./turnSubmission";
 
 export function validShareAccount(value: string) {

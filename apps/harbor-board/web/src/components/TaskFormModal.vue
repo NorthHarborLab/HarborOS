@@ -7,7 +7,7 @@ import {
   formatBytes,
   useDesktopFormatters,
   type DesktopEnumDictionaries,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
   MAX_IMAGES_PER_TASK,

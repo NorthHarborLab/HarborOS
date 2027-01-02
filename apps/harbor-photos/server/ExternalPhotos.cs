@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 为已核销的访客委托提供无元数据预览及隔离的单向收件区

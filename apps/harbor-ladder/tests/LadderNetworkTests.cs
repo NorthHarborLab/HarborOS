@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 验证内核标识和解析策略的发布边界

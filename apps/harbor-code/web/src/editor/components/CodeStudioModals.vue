@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import DirectoryPicker from "./DirectoryPicker.vue";
-import type { DesktopDevEditor } from "@harbor/desktop-sdk";
+import type { DesktopDevEditor } from "@mistyberry/desktop-sdk";
 import type { WorkspaceOption } from "../definitions/types";
-import TextInput from "@harbor/desktop-sdk/ui/TextInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import TextInput from "@mistyberry/desktop-sdk/ui/TextInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed } from "vue";
 import type { EntryModalDraft } from "../definitions/types";
 

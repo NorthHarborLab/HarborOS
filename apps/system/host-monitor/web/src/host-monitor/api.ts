@@ -1,4 +1,4 @@
-import { openAppIntent } from "@harbor/desktop-sdk";
+import { openAppIntent } from "@mistyberry/desktop-sdk";
 import { HOST_MONITOR_ACTIONS, HOST_MONITOR_RESOURCE } from "./definitions/permissions";
 import type {
   HostDesktopClient,

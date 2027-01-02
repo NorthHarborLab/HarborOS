@@ -1,4 +1,4 @@
-import type { DesktopHostDockerImageItem } from "@harbor/desktop-sdk";
+import type { DesktopHostDockerImageItem } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import { localImage, registryReferences } from "./registry";
 

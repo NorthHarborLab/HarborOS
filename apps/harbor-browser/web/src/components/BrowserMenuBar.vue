@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon } from "@harbor/desktop-sdk";
+import { AppIcon } from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { t } from "../i18n";
 import type { BrowserSession } from "../types";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, useAppFeedback } from "@harbor/desktop-sdk";
+import { FormModal, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { desktop } from "../api";
 import { t } from "../i18n";

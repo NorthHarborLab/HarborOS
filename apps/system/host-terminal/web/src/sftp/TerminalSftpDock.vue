@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppLoadingState, EmptyState, useAppFeedback } from "@harbor/desktop-sdk";
+import { AppLoadingState, EmptyState, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { operationMessage } from "../operationMessages";
 import {
   AlertTriangle,

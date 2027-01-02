@@ -8,7 +8,7 @@ import {
   type LadderConnection,
   type LadderEvaluation,
   type LadderRefreshSchedule,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from "vue";
 import type { Client, Page, RouteRate } from "./definitions/types";
 import { useRateHistory, type RateFeed } from "./rateHistory";

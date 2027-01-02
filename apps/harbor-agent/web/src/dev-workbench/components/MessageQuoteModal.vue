@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useHandoff, type HandoffSource, type Handoff } from "../useHandoff";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopDevEngineKind,
   DesktopDevQuotePreview,
   DesktopDevSession,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, watch } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatEngineLabel } from "../definitions/constants";

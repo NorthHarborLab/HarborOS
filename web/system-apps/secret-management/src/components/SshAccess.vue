@@ -4,10 +4,10 @@ import type {
   DesktopSshGrant,
   DesktopSecretListItem,
   DesktopSshCertificate,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime, formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime, formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ShieldCheck } from "lucide-vue-next";
 import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { secrets, readDirectory } from "../api";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createResourceScope, type ResourceScope } from "@harbor/desktop-sdk";
+import { createResourceScope, type ResourceScope } from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { DesktopClient, LabAction, RecordResult } from "../definitions/types";
 import ActionPanel from "./ActionPanel.vue";

@@ -1,4 +1,4 @@
-namespace Harbor.Browser.NetBridge;
+namespace MistyBerry.Browser.NetBridge;
 
 /// <summary>
 /// 沙箱内零依赖 Native AOT 回环至 Unix 域套接字微桥接程序入口

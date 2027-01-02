@@ -1,4 +1,4 @@
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { createRequestId } from "./turnSubmission";
 
 export type TurnStream = Pick<

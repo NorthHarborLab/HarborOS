@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Harbor.Files.Server.Tests;
+namespace MistyBerry.Files.Server.Tests;
 
 /// <summary>
 /// 使用临时目录核对工具查询的隐私边界, 版本和一次性定位

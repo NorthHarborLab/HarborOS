@@ -6,7 +6,7 @@ import {
   bindModuleTheme,
   useAppLoading,
   type AppNavItem,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   ShieldCheck,
   Images,

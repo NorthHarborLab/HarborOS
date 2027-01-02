@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal } from "@harbor/desktop-sdk";
+import { FormModal } from "@mistyberry/desktop-sdk";
 import { ref, watch } from "vue";
 import { t } from "../backupMessages";
 

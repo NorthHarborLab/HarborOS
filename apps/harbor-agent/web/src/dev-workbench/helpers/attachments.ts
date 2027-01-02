@@ -10,7 +10,7 @@ import type {
   DesktopDevAttachmentPreview,
   DesktopDevEngineKind,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type DocumentDecision = Parameters<DesktopDevWorkbench["approveDocument"]>[2];
 

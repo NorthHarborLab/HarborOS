@@ -1,5 +1,5 @@
-import type { DesktopHostRegistry } from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopHostRegistry } from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { t } from "../i18n";
 
 export function createRegistryColumns(): VxeTableGridOptions<DesktopHostRegistry>["columns"] {

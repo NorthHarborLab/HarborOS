@@ -1,4 +1,4 @@
-import type { DesktopAppIntentEnvelope, DesktopOpenParams } from "@harbor/desktop-sdk";
+import type { DesktopAppIntentEnvelope, DesktopOpenParams } from "@mistyberry/desktop-sdk";
 import type { BrowserMessageKey } from "./i18n";
 import type {
   BrowserLaunchIntent,

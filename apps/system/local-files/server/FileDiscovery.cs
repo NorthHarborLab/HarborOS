@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 对已授权目录执行只读文件匹配, 真实位置只能由文件管理当前账号一次性兑换

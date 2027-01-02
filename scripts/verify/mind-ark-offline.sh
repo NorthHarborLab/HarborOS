@@ -2,7 +2,7 @@
 # 仅处理 MindWorkshopTests 产出的合成清单，验证新环境不能访问原主机文件。
 set -euo pipefail
 : "${HARBOR_MIND_FIXTURES:?Provide the fresh synthetic HTTP test fixture directory}"
-ark="$(realpath "${1:-sdk/Harbor.Ark/bin/Release/net11.0/linux-x64/publish}")"
+ark="$(realpath "${1:-sdk/MistyBerry.Ark/bin/Release/net11.0/linux-x64/publish}")"
 fixtures="$(realpath "$HARBOR_MIND_FIXTURES")"
 umask 077
 work="$(mktemp -d)"

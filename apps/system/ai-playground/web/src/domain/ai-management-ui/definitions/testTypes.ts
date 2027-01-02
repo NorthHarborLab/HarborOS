@@ -3,7 +3,7 @@ import type {
   DesktopAiMediaTest,
   DesktopAiMessagePart,
   DesktopAiOption,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { AiTestRunResult } from "./streamResult";
 
 export type AiTestKind =

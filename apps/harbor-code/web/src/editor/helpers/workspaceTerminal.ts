@@ -2,7 +2,7 @@ import type {
   DesktopDevContainer,
   DesktopDevWorkbench,
   DesktopTerminalClientFrame,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export interface TerminalTarget {
   container?: DesktopDevContainer;

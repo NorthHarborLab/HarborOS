@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Harbor.Terminal.Server;
+namespace MistyBerry.Terminal.Server;
 
 /// <summary>
 /// 受控的 OpenSSH 批处理客户端

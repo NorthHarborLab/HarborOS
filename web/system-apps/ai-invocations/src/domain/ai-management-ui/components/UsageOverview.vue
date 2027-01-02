@@ -4,7 +4,7 @@ import type {
   DesktopAiCliQuotasResponse,
   DesktopAiUsageOverview,
   DesktopAiUsageSummary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Activity, Coins, Cpu, Layers, ShieldCheck, Sparkles } from "lucide-vue-next";
 import { computed, type Component } from "vue";
 import type { connectAi } from "../api";

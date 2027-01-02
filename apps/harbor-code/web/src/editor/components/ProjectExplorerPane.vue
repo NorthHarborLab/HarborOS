@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, ref, shallowRef, watch, watchEffect } from "vue";
-import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import type { DesktopDevEditorTreeEntry, FlattenedTreeRow } from "../definitions/types";
 import { languageToolsKey } from "../extensions/languagePacks";
 import type { LanguageTools } from "../extensions/languagePacks";

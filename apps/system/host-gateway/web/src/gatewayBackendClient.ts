@@ -2,7 +2,7 @@ import {
   createDesktopClient,
   type DesktopHostGateway,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 type Client = ReturnType<typeof createDesktopClient>;
 

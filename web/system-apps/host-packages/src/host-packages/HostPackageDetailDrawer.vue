@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopHostPackageDetail } from "@harbor/desktop-sdk";
+import type { DesktopHostPackageDetail } from "@mistyberry/desktop-sdk";
 import { PackageCheck, RefreshCw, ShieldAlert, X } from "lucide-vue-next";
 import { onBeforeUnmount, onMounted } from "vue";
 import type { PackageText } from "./catalog";

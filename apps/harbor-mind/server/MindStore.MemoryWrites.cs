@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 在单次写事务内裁决冲突, 保存证据, 并拒绝已失效的异步写入

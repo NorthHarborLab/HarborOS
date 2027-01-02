@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 统一校验桌面站点与兼容路由中的代理参数

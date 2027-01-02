@@ -1,4 +1,4 @@
-import type { DesktopDevExtensionCatalog, DesktopDevEngineCatalog } from "@harbor/desktop-sdk";
+import type { DesktopDevExtensionCatalog, DesktopDevEngineCatalog } from "@mistyberry/desktop-sdk";
 import { insertMention, mentions } from "./mentions";
 import { describe, it, expect } from "vitest";
 import { ref } from "vue";

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { Cable, ShieldCheck, TriangleAlert } from "lucide-vue-next";
-import type { LadderState, LadderPolicy } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import type { LadderState, LadderPolicy } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { callJson } from "../api";
 import { changes, draftPeers, t, type Peer, type VirtualInterface } from "../interfaces";
 import type { Client, Choice } from "../definitions/types";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import SquareSwitch from "@harbor/desktop-sdk/ui/SquareSwitch.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import SquareSwitch from "@mistyberry/desktop-sdk/ui/SquareSwitch.vue";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { computed, reactive, ref } from "vue";
 import { t } from "./labels";

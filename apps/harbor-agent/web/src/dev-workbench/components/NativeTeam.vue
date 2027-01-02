@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { UsersRound } from "lucide-vue-next";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type { CoalescedSessionBlock } from "../definitions/types";
 import { nativeTeam } from "../helpers/nativeTeam";
 const props = defineProps<{ blocks: CoalescedSessionBlock[]; engine: string }>();

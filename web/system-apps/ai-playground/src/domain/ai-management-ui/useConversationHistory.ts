@@ -1,4 +1,4 @@
-import type { StorageBatchOperation, StorageService, StorageStatus } from "@harbor/desktop-sdk";
+import type { StorageBatchOperation, StorageService, StorageStatus } from "@mistyberry/desktop-sdk";
 import { createClientId } from "./clientId";
 import { ref } from "vue";
 import { errorMessage } from "./api";

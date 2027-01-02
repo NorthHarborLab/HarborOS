@@ -1,4 +1,4 @@
-import type { DesktopDevEditor } from "@harbor/desktop-sdk";
+import type { DesktopDevEditor } from "@mistyberry/desktop-sdk";
 import type { InjectionKey, ShallowRef } from "vue";
 
 export type LanguageTools = Partial<Pick<DesktopDevEditor, "listLspServers" | "listDapAdapters">>;

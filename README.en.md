@@ -86,7 +86,7 @@ Install individual apps from Software Center. Each manifest lists the required p
 
 | App | Highlights |
 | --- | --- |
-| **[MistyBerry Mind](apps/harbor-mind/README.md)** | [Version 0.1.13](apps/harbor-mind/README.md#0113-选择浏览器) adds a browser picker. [Version 0.1.12](apps/harbor-mind/README.md#0112-浏览器指令) adds chat commands for opening, scrolling and taking over browser sessions. Includes a personal library, seven-day trends, feedback and reversible reminder pauses. It supports independent model reviews, template apps, decision history, restore drills and [offline handoff](sdk/Harbor.Ark/README.md). It supports per-project memory review, corrections and deletion. Users can enable validated read-only workflows. Every use requires fresh authorization. It supports text and voice chat in light and dark themes. An optional [local routing policy](docs/sdk.md#候选路由) can reorder existing read-only cards. The sidebar shows MCP activity for Photos and Board. The conversation follows streamed replies over a fixed waveform background. Supports API, isolated CLI and offline modes. |
+| **[MistyBerry Mind](apps/harbor-mind/README.md)** | [Version 0.1.13](apps/harbor-mind/README.md#0113-选择浏览器) adds a browser picker. [Version 0.1.12](apps/harbor-mind/README.md#0112-浏览器指令) adds chat commands for opening, scrolling and taking over browser sessions. Includes a personal library, seven-day trends, feedback and reversible reminder pauses. It supports independent model reviews, template apps, decision history, restore drills and [offline handoff](sdk/MistyBerry.Ark/README.md). It supports per-project memory review, corrections and deletion. Users can enable validated read-only workflows. Every use requires fresh authorization. It supports text and voice chat in light and dark themes. An optional [local routing policy](docs/sdk.md#候选路由) can reorder existing read-only cards. The sidebar shows MCP activity for Photos and Board. The conversation follows streamed replies over a fixed waveform background. Supports API, isolated CLI and offline modes. |
 | **MistyBerry Code** | Full-stack code studio: Monaco multi-tab editor, shared workspace write locks, full-text search & Git |
 | **MistyBerry Agent** | AI coding workbench with system AI routing, CLI agents, diff review, Git, terminals, and [development page checks](apps/harbor-agent/README.md#验证开发页面) in MistyBerry Browser. See [upgrade order and permissions](docs/deployment.md#agent-开发页面验证升级) |
 | **MistyBerry Board** | Personal whiteboard & task canvas: multi-workspace infinite board, status-bound swimlanes with drag-to-status sync, image attachments, start/due/reminder scheduling, dependency edges, desktop widget & controlled MCP service |
@@ -149,7 +149,7 @@ flowchart TB
 
 ### 1. Build and verify
 
-Use a dedicated development environment. The script replaces build outputs, clears local Harbor.AppSdk caches and runs application builds. Follow the [verification matrix](docs/testing.md) for the actual system packages, independent application tests and offline verification.
+Use a dedicated development environment. The script replaces build outputs, clears local MistyBerry.AppSdk caches and runs application builds. Follow the [verification matrix](docs/testing.md) for the actual system packages, independent application tests and offline verification.
 
 ```bash
 git clone https://github.com/NorthHarborLab/MistyBerry.git
@@ -184,8 +184,8 @@ sudo bash deploy/kiosk-optional/install-debian-kiosk.sh wayland
 
 | Directory | Description |
 | --- | --- |
-| `kernel/` | T0 Native AOT core (`Harbor.Kernel`, `Harbor.HostAgent`, `Harbor.HostBridge`, `Harbor.Sqlite`, `Harbor.Crypto`) |
-| `sdk/` | `Harbor.AppSdk` for full-stack `.hpkg` apps and `Harbor.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
+| `kernel/` | T0 Native AOT core (`MistyBerry.Kernel`, `MistyBerry.HostAgent`, `MistyBerry.HostBridge`, `MistyBerry.Sqlite`, `MistyBerry.Crypto`) |
+| `sdk/` | `MistyBerry.AppSdk` for full-stack `.hpkg` apps and `MistyBerry.Packager` (ECDSA P-256 / SHA-256 signing CLI) |
 | `web/` | Vue 3 Desktop Shell (`apps/shell`), shared UI/contracts/SDK/storage packages (`packages/*`) & Playwright tests |
 | `apps/system/` | 24 built-in system `.hpkg` packages and build scripts |
 | `apps/harbor-*/` | Source, manifests, dependency lockfiles, and build scripts for ten standalone apps |

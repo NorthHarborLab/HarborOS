@@ -1,4 +1,4 @@
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { t } from "../i18n";
 import type { PersonRow } from "./types";
 

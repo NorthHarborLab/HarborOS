@@ -3,7 +3,7 @@ import type {
   DesktopHostFirewallProtocol,
   DesktopHostFirewallRule,
   DesktopHostFirewallTarget,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type PrimaryChainName = "INPUT" | "DOCKER-USER" | "FORWARD" | "OUTPUT";
 

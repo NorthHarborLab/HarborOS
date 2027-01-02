@@ -3,7 +3,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
 
-namespace Harbor.DataStudio.Drivers;
+namespace MistyBerry.DataStudio.Drivers;
 
 /// <summary>
 /// 每次请求独占一个 RESP2 会话, 以字节长度编解码并限制响应资源

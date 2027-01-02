@@ -1,4 +1,4 @@
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
 import type { DesktopClient, LabAction, RecordResult } from "../definitions/types";
 import { parseOpenParams } from "../definitions/values";
 export function windowActions(client: DesktopClient, record: RecordResult): LabAction[] {

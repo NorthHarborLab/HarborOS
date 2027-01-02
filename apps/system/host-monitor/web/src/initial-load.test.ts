@@ -46,8 +46,8 @@ vi.mock("./host-monitor/components/ProcessTerminateModal.vue", () => ({ default:
 vi.mock("./host-monitor/components/ProcessPriorityModal.vue", () => ({ default: () => null }));
 vi.mock("./host-monitor/components/PerformanceWorkspace.vue", () => ({ default: () => null }));
 vi.mock("./host-monitor/components/MonitorTopToolbar.vue", () => ({ default: () => null }));
-vi.mock("@harbor/desktop-sdk", async () => ({
-  ...(await import("@harbor/desktop-sdk/ui/useAppLoading")),
+vi.mock("@mistyberry/desktop-sdk", async () => ({
+  ...(await import("@mistyberry/desktop-sdk/ui/useAppLoading")),
   createTranslator: () => String,
   desktopLocale: ref("en-US"),
   EmptyState: () => null,
@@ -68,7 +68,7 @@ interface GridOptions {
 }
 
 // The SDK grid only mounts the proxy. The application must request the first page.
-vi.mock("@harbor/desktop-sdk/ui/grid", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/grid", () => ({
   useVbenVxeGrid({ gridOptions }: GridOptions) {
     const rows = shallowRef<object[]>([]);
     async function load() {

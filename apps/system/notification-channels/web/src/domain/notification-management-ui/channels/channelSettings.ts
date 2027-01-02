@@ -3,7 +3,7 @@ import type {
   DesktopNotificationChannelUpdate,
   DesktopNotificationAdminAccess,
   DesktopNotificationChannelEditableField,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { senderSecretReferenceView } from "./senderSecretReference";
 

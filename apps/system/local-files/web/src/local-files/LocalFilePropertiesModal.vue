@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { desktopLocale } from "@harbor/desktop-sdk";
-import type { DesktopLocalFileProperties, DesktopLocalFileSize } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
+import type { DesktopLocalFileProperties, DesktopLocalFileSize } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { Calculator } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";
 import { resolveFileVisual } from "./fileIcons";

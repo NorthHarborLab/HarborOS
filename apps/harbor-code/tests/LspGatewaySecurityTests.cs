@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Harbor.Code.Server.Tests;
+namespace MistyBerry.Code.Server.Tests;
 
 /// <summary>
 /// 验证自动语言服务探测边界, 防止执行不受信任工作区目录内的伪造二进制

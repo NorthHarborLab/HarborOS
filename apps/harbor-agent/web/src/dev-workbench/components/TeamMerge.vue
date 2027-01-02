@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { formatDesktopTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { onMounted, watch } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { agentFeedback } from "../agentFeedback";
 import { useTeamMerge, type MergeOptions } from "../useTeamMerge";
 

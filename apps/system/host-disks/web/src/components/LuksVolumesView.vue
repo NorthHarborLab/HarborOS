@@ -5,7 +5,7 @@ import type {
   DesktopHostDiskTopology,
   DesktopHostLuksProfile as Profile,
   DesktopHostLuksProfileList,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, computed } from "vue";
 import { useWorkspace } from "../api";
 import { useDiskGrid } from "../grid";

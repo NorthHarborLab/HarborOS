@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Harbor.Board.Server;
+namespace MistyBerry.Board.Server;
 
 /// <summary>
 /// 兼容 JSON 布尔值与整数 0 或 1 的可空布尔零反射转换器, 适配静态 MCP 整数开关字段

@@ -11,7 +11,7 @@ printf 'CPU %s\n' "$(awk -F: '/model name/ {print $2;exit}' /proc/cpuinfo)"
 uname -smr
 /usr/bin/node --version
 dotnet --version
-dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore \
+dotnet test tests/MistyBerry.Kernel.Tests -c Release --no-restore \
   --filter 'FullyQualifiedName~CpuDecision' --logger 'console;verbosity=detailed' > "$temp/results" 2>&1 || {
   grep -E 'error |\[FAIL\]|^  Failed |^CpuDecision |Expected:|Actual:|Exception :|\.cs:line' "$temp/results" || true
   tail -n 7 "$temp/results"

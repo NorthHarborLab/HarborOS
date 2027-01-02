@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onMounted, onBeforeUnmount, watch } from "vue";
-import { createTranslator, desktopLocale, type LadderState } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { createTranslator, desktopLocale, type LadderState } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { Download, RefreshCw, Search, Database } from "lucide-vue-next";
 import type { Client, Choice } from "../definitions/types";
 import { shouldRestart } from "../network";

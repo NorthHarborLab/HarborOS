@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
-using static Harbor.Files.Server.HostLocalFileExecutor;
+using static MistyBerry.Files.Server.HostLocalFileExecutor;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 实现可恢复分片上传和账号绑定的流票据

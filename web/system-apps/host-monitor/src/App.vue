@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopContext } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { createDesktopClient, type DesktopContext } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { defineAsyncComponent, onBeforeUnmount, shallowRef, ref } from "vue";
 import ResourceWidget from "./host-monitor/components/ResourceWidget.vue";
 const HostMonitorApp = defineAsyncComponent(() => import("./host-monitor/HostMonitorApp.vue"));

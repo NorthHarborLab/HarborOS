@@ -4,7 +4,7 @@ import {
   EmptyState,
   type AppFeedbackController,
   type DesktopHostToolchainSnapshot,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { CircleCheck, Cpu, Layers, Monitor } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { LogsApi } from "../api";

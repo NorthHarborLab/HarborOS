@@ -1,4 +1,4 @@
-import type { DesktopAiMessage, DesktopAiMessagePart } from "@harbor/desktop-sdk";
+import type { DesktopAiMessage, DesktopAiMessagePart } from "@mistyberry/desktop-sdk";
 import type { AiTestConfiguration, AiTestDefinition, AiTestTurn } from "./testTypes";
 
 export const MAX_MESSAGE_TEXT_LENGTH = 1_000_000;

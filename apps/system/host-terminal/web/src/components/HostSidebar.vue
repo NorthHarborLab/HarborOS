@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon, type DesktopRemoteHostItem } from "@harbor/desktop-sdk";
+import { AppIcon, type DesktopRemoteHostItem } from "@mistyberry/desktop-sdk";
 import {
   ChevronDown,
   ChevronRight,

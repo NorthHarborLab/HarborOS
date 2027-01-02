@@ -1,11 +1,11 @@
-import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine } from "@mistyberry/desktop-sdk";
 import type {
   DesktopAiCliEngineCode,
   DesktopAiCliEngineSetting,
   DesktopAiModel,
   DesktopAiProvider,
   DesktopAiSettingsUpdate,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { plainDto } from "./plainDto";
 import type { SettingsRow, SettingsSection } from "./types";

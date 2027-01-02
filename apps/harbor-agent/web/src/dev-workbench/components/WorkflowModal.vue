@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chatEngineName } from "../definitions/constants";
-import type { DesktopDevSession } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevSession } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, onMounted, toRef, watch } from "vue";
 import { agentFeedback } from "../agentFeedback";
 import { useWorkflow, type WorkflowApi } from "../useWorkflow";

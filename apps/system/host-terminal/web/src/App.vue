@@ -10,9 +10,9 @@ import {
   type DesktopRemoteHostSecretOption,
   type DesktopSudoStatus,
   type DesktopTerminalTicket,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import {
   CircleCheck,
   CircleHelp,

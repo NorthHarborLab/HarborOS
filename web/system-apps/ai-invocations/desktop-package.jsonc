@@ -1,6 +1,6 @@
 {
   "id": "ai-invocations",
-  "packageName": "@harbor/ai-invocations",
+  "packageName": "@mistyberry/ai-invocations",
   "menuId": "ai.invocation",
   "name": "调用与用量",
   "description": "查询 AI 调用记录、今日与累计账单、本机 CLI 订阅用量指南及桌面监控小部件",

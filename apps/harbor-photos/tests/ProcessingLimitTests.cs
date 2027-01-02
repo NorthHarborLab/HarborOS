@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 using Xunit;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 验证按账号保存的并发上限, 旧库迁移与同账号多目录调度
@@ -23,7 +23,7 @@ public sealed class ProcessingLimitTests
             var path = Path.Combine(root.FullName, "photos.db");
             using (var db = new SqliteDatabase(path))
             {
-                var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations.");
+                var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations.");
                 var previous = migrations.Where(m => m.Version <= 16).ToArray();
                 await db.ApplyMigrationsAsync(previous);
                 await db.ExecuteWriteAsync("INSERT INTO preferences VALUES(1,1,64,8192)");

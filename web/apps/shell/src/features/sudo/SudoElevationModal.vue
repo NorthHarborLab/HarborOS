@@ -92,7 +92,7 @@ function handleCancel(): void {
         class="sudo-agent-warning"
         role="status"
       >
-        当前未连接 Harbor.HostAgent 特权守护进程，提权后跨用户或 root 级系统操作可能受限。
+        当前未连接 MistyBerry.HostAgent 特权守护进程，提权后跨用户或 root 级系统操作可能受限。
       </p>
 
       <label class="field">

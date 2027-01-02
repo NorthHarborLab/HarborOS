@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 描述管理员部署的每日更新服务和最近一次结果

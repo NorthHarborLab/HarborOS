@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 通过显式单文件授权在宿主与沙箱之间交换数据, 不向桌面泄露宿主路径

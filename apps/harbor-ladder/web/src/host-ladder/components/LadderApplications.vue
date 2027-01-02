@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
-import { useMotion } from "@harbor/desktop-sdk/ui/useMotion";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
+import { useMotion } from "@mistyberry/desktop-sdk/ui/useMotion";
 import { computed, onMounted, ref, watch } from "vue";
 import { FileText, Layers, Globe, X } from "lucide-vue-next";
 import { appColumns, appText } from "../definitions/columns";

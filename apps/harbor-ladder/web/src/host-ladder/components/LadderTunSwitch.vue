@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 
 defineProps<{ modelValue: boolean; disabled?: boolean; pending?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [enabled: boolean] }>();

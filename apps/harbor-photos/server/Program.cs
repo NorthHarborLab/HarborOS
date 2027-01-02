@@ -1,10 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 生成相册接口所需的无反射序列化元数据
@@ -35,8 +35,8 @@ internal static class Program
         var sources = new SourceClient(sdkClient);
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton(_ => PhotoModelWorkers.CreatePool());
-        builder.Services.AddSingleton(sp => new ClipModel(data, sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
-        builder.Services.AddSingleton(sp => new PhotoModelWorkers(shared: sp.GetRequiredService<Harbor.Inference.CpuInferencePool>()));
+        builder.Services.AddSingleton(sp => new ClipModel(data, sp.GetRequiredService<MistyBerry.Inference.CpuInferencePool>()));
+        builder.Services.AddSingleton(sp => new PhotoModelWorkers(shared: sp.GetRequiredService<MistyBerry.Inference.CpuInferencePool>()));
         builder.Services.AddSingleton(sdk);
         builder.Services.AddSingleton<IHarborKernelSdkClient>(sdkClient);
         builder.Services.AddSingleton(sources);

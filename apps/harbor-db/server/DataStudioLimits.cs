@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 定义数据工作台结果集行数, 单元格体积与语句超时的统一边界

@@ -6,7 +6,7 @@ import {
   useAppLoading,
   type AppNavItem,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from "vue";
 import type { connectAi } from "./api";
 import CliAndBillingStrip from "./components/CliAndBillingStrip.vue";

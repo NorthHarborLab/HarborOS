@@ -35,29 +35,6 @@
         "resolved": "3.1.5",
         "contentHash": "tKi7dSTwP4m5m9eXPM2Ime4Kn7xNf4x4zT9sdLO/G4hZVnQCRiMTWoSZqI/pYTVeI27oPPqHBKYI/DjJ9GsYgA=="
       },
-      "Harbor.AppSdk": {
-        "type": "Transitive",
-        "resolved": "0.3.0",
-        "contentHash": "4iYtB0SN5ie/HflWzSOn9LL/cSQBRP4X1kq9UlHX9/3okrXZ8DpKyFtWtdmw5iAYfkj6ax0+mHpcvYq8eb7SZw=="
-      },
-      "Harbor.Inference": {
-        "type": "Transitive",
-        "resolved": "0.2.0",
-        "contentHash": "fyye0DXnCXQkZPdfwHPELregzymzOPjz7h1cTVtEO9DmCspVlW7I7rEFXi74w/Weaaa24PdigAfuTD7mwtDWOg=="
-      },
-      "Harbor.Sqlite": {
-        "type": "Transitive",
-        "resolved": "0.3.0",
-        "contentHash": "NKhmHrjjnlU3ou+0TtGNqEgpd1WVK4VLyxZqNqigPfCpH4bLJ2RcPI9OPLFfRJDUJLrx62Zx1ipttBXHvYTphQ==",
-        "dependencies": {
-          "Microsoft.Data.Sqlite": "11.0.1"
-        }
-      },
-      "Harbor.Vector": {
-        "type": "Transitive",
-        "resolved": "0.2.0",
-        "contentHash": "cVKDR44vbSIu9OhmdCzsqzyk8EkqjLRtTwA5blQvn9QHdKsyrr8+s32znLpUsQo9dP9Qw4ZS9A6xRFC0ltaPkQ=="
-      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.12.0",
@@ -93,6 +70,29 @@
         "dependencies": {
           "Microsoft.TestPlatform.ObjectModel": "18.12.0"
         }
+      },
+      "MistyBerry.AppSdk": {
+        "type": "Transitive",
+        "resolved": "0.6.1",
+        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+      },
+      "MistyBerry.Inference": {
+        "type": "Transitive",
+        "resolved": "0.2.0",
+        "contentHash": "R4r0QK1I6cC76LyBDXJvuSPOl/jpmX16yA0GRKpWsvETWciKfb17aLk4aYD2XE/oHLQeMSjw163CFxQwIf2nKw=="
+      },
+      "MistyBerry.Sqlite": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "yierzvNclEcCGuFRt9R8gDywMo3nnHWPRa1JO+9EYcYPJ+c+u+QZQBK8NounGXJU460BmHp/hwD9Xgzisc8hig==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "11.0.1"
+        }
+      },
+      "MistyBerry.Vector": {
+        "type": "Transitive",
+        "resolved": "0.2.0",
+        "contentHash": "25osxRPVMIQet4OgeN931lGfBwjyM8zWFp7cbkxzoNjAdDjw4w2yNI8XQxsAhF805o+erfIcHeC9ap4c3ZLF+g=="
       },
       "SQLite": {
         "type": "Transitive",
@@ -172,10 +172,10 @@
       "harbor-photos-server": {
         "type": "Project",
         "dependencies": {
-          "Harbor.AppSdk": "[0.3.0, )",
-          "Harbor.Inference": "[0.2.0, )",
-          "Harbor.Sqlite": "[0.3.0, )",
-          "Harbor.Vector": "[0.2.0, )"
+          "MistyBerry.AppSdk": "[0.6.1, )",
+          "MistyBerry.Inference": "[0.2.0, )",
+          "MistyBerry.Sqlite": "[0.3.0, )",
+          "MistyBerry.Vector": "[0.2.0, )"
         }
       }
     },

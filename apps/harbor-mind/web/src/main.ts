@@ -1,4 +1,4 @@
-import "@harbor/desktop-sdk/theme.css";
+import "@mistyberry/desktop-sdk/theme.css";
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./mind.css";
@@ -6,7 +6,7 @@ import "./mind.css";
 async function bootstrap(): Promise<void> {
   if (import.meta.env.DEV && window.parent === window) {
     const [{ startDesktopPreview }, { createMindPreviewBackend }] = await Promise.all([
-      import("@harbor/desktop-sdk/devtools"),
+      import("@mistyberry/desktop-sdk/devtools"),
       import("./previewMock"),
     ]);
     const paramsUrl = new URLSearchParams(window.location.search);

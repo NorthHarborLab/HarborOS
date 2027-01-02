@@ -2,7 +2,7 @@ import type {
   DesktopBucketAccessLevel,
   DesktopStorageBucketDefaultAccess,
   DesktopStorageProvider,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;

@@ -1,4 +1,4 @@
-import type { DesktopJsonValue } from "@harbor/desktop-sdk";
+import type { DesktopJsonValue } from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { parseSecretData } from "./secretData";
 import type { SecretData } from "./types";

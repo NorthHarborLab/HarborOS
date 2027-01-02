@@ -2,13 +2,13 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using Npgsql;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供目录内省与结构设计器共用的跨库连接解析, 写门控审计, 标识符方言转义与安全脚本执行原语

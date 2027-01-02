@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../text";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopHostLuksProfile,
   DesktopHostLuksSecretOption,
@@ -8,7 +8,7 @@ import type {
   DesktopHostSmartDictionaryItem,
   DesktopSaveHostLuksProfileInput,
   DesktopSaveHostSmartDictionaryInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, onMounted } from "vue";
 import { useWorkspace } from "../api";
 import { message, validMount } from "../rules";
@@ -97,7 +97,7 @@ onMounted(async () => {
 const problem = computed(() => {
   if (props.mode === "profile") {
     if (!fields.value.includes(p.value.secretFieldKey))
-      return t("请选择 Harbor.Secrets 引用和可用字段");
+      return t("请选择 MistyBerry.Secrets 引用和可用字段");
     if (p.value.autoMountAfterUnlock && !validMount(p.value.mountPoint ?? ""))
       return t("挂载点必须为 /mnt/harbor/ 下的单个合法名称");
   }
@@ -250,7 +250,7 @@ async function save() {
           }}<input v-model="p.mapperName" name="mapper" required :pattern="mapperPattern"
         /></label>
         <label
-          >{{ t("Harbor.Secrets 引用")
+          >{{ t("MistyBerry.Secrets 引用")
           }}<select
             v-model="p.secretReference"
             name="secret"

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { DesktopDevGitStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitStatus } from "@mistyberry/desktop-sdk";
 import { syncPlan, confirmGitAction } from "../helpers/gitMenu";
 const repo: DesktopDevGitStatus = {
   isGitRepository: true,

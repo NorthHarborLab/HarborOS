@@ -1,4 +1,4 @@
-# MistyBerry Code（`@harbor/code-studio`）
+# MistyBerry Code（`@mistyberry/code-studio`）
 
 当前独立包以 [应用清单](../manifest.json) 为准，基于 **Monaco Editor 本地离线 Worker 内核** 提供多文件标签页代码编辑、工作区资源管理器、多核全文搜索与批量替换、单文件 Git HEAD 并排差异对比以及跨应用意图（Intent）协同工作区。
 

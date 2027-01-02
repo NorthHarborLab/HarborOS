@@ -7,7 +7,7 @@ const { request, createStreamTicket, opened } = vi.hoisted(() => ({
   opened: vi.fn(),
 }));
 
-vi.mock("@harbor/desktop-sdk", () => ({
+vi.mock("@mistyberry/desktop-sdk", () => ({
   createDesktopClient: () => ({
     appBackend: { request, createStreamTicket },
     ready: async () => ({ params: { intent: "open-local-cwd", filePath: "/home/test" } }),

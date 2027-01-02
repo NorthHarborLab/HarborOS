@@ -1,6 +1,6 @@
-using static Harbor.Files.Server.HostLocalFileExecutor;
+using static MistyBerry.Files.Server.HostLocalFileExecutor;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 合并连续文件事件并按路径增量刷新索引与发布事件总线通知

@@ -1,4 +1,4 @@
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 将大目录变更拆分为有限响应, 续页时以当前授权和可见性重新解析指纹

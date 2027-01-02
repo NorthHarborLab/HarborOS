@@ -1,5 +1,5 @@
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
-import { createTranslator } from "@harbor/desktop-sdk/ui/locale";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
+import { createTranslator } from "@mistyberry/desktop-sdk/ui/locale";
 import type { Application } from "./types";
 
 export const appText = createTranslator({

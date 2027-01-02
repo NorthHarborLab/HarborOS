@@ -4,7 +4,7 @@ import type {
   DesktopDevSession,
   DesktopDevGoal,
   DesktopDevGitFileStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { runOnlineTeam } from "./teamAutomation";
 import { effectScope, h, nextTick, type SetupContext, type VNode } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -22,7 +22,7 @@ import {
   type TeamApi,
 } from "./worktreeTeam";
 const interact = vi.hoisted(() => vi.fn<(context: SetupContext) => Promise<void>>());
-vi.mock("@harbor/desktop-sdk/ui/FormModal.vue", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/FormModal.vue", () => ({
   default: {
     inheritAttrs: false,
     async setup(_: unknown, context: SetupContext) {

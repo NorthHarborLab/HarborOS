@@ -1,4 +1,4 @@
-import { setDesktopLocale } from "@harbor/desktop-sdk";
+import { setDesktopLocale } from "@mistyberry/desktop-sdk";
 import { ref } from "vue";
 
 export const agentLocale = ref<string>(

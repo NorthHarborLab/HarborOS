@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 根据文件名, 扩展名与可选脚本首行解释器指令推断语法高亮语言标识与 MIME 类型

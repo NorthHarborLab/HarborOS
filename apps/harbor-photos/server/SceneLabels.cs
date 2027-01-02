@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Text.Json.Nodes;
-using Harbor.Vector;
+using MistyBerry.Vector;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 对本人已授权的图文向量进行有界多标签判定, 不触碰原件

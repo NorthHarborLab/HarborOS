@@ -5,10 +5,10 @@ import {
   useAppLoading,
   type DesktopDbTarget,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
-import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import AppLoadingOverlay from "@mistyberry/desktop-sdk/ui/AppLoadingOverlay.vue";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { createDbStudioApi } from "./api";
 import AdhocSqliteModal from "./components/AdhocSqliteModal.vue";

@@ -6,7 +6,7 @@ import {
   setDesktopTimeZone,
   type DesktopAppBackend,
   type DesktopAppBackendRequest,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { createSSRApp } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";

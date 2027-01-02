@@ -2,7 +2,7 @@ import {
   useAppFeedback,
   type StorageBatchOperation,
   type StorageService,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { expect, it, vi } from "vitest";
 import {
   createStoredConversation,

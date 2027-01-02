@@ -1,10 +1,10 @@
 using System.Text.Json.Nodes;
-using Harbor.Mind.Server;
-using Harbor.Sqlite;
+using MistyBerry.Mind.Server;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 验证成长面板的授权, 时钟, 隔离和真实投递副作用

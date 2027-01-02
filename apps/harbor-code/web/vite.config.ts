@@ -9,7 +9,7 @@ const harborCodeSdkShimPlugin: Plugin = {
   name: "harbor-code-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
-    if (source !== "@harbor/desktop-sdk" || !importer) {
+    if (source !== "@mistyberry/desktop-sdk" || !importer) {
       return null;
     }
     const cleanImporter = importer.split("?")[0] ?? importer;

@@ -15,7 +15,7 @@
 | 项目        | 当前源码声明                                                                  |
 | ----------- | ----------------------------------------------------------------------------- |
 | 应用 ID     | `notification-channels`                                                       |
-| 包名 / 版本 | `@harbor/notification-channels` / `1.0.48`                                    |
+| 包名 / 版本 | `@mistyberry/notification-channels` / `1.0.48`                                    |
 | 菜单绑定    | `notification.channel`                                                        |
 | 启动权限    | `notification.channel/read`                                                   |
 | 可选动作    | `notification.channel/edit`、`notification.channel/test`、`secret.vault/read` |

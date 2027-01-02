@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 
 export const t = createTranslator({
   resourceState: { "zh-CN": "配置授权与本机文件", "en-US": "Configuration grants and local files" },

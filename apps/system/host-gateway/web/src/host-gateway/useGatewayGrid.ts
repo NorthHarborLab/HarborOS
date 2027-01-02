@@ -1,5 +1,5 @@
-import { desktopLocale } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid, type VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid, type VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick, onMounted, watch } from "vue";
 import { resource } from "./definitions/permissions";
 

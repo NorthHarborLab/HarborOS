@@ -1,4 +1,4 @@
-import type { DesktopSudoStatus } from "@harbor/desktop-sdk";
+import type { DesktopSudoStatus } from "@mistyberry/desktop-sdk";
 import { ROLLBACK_TOKEN_STORAGE_KEY } from "./definitions/constants";
 
 export function computeSudoRemainingSeconds(

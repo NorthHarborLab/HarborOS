@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine, type DesktopAiCliEngineCode } from "@mistyberry/desktop-sdk";
 import { tFeedback } from "../agentFeedback";
 import { isCompositionKey } from "../helpers/keyboard";
 
 import WorkspaceEditModal from "./WorkspaceEditModal.vue";
 import WorkspaceTaskModal from "./WorkspaceTaskModal.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevMcpTool, DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevMcpTool, DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import MemberApprovalModal from "./MemberApprovalModal.vue";
 import { isMemberRequest, memberIdentity } from "../helpers/nativeTeam";
 import NativeTeam from "./NativeTeam.vue";
@@ -44,7 +44,7 @@ import {
 } from "../helpers/composerSources";
 import AgentTurnQueue from "./AgentTurnQueue.vue";
 import type { QueueEdit } from "../useTurnQueue";
-import type { DesktopDevTurnQueue, DesktopDevEngineCatalog } from "@harbor/desktop-sdk";
+import type { DesktopDevTurnQueue, DesktopDevEngineCatalog } from "@mistyberry/desktop-sdk";
 import {
   Globe,
   Workflow,

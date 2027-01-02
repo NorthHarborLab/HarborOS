@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 前台用户明确发起的单次探索或主动分享请求

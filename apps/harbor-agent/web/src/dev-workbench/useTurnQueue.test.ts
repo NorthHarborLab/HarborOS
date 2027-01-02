@@ -4,7 +4,7 @@ import type {
   DesktopDevQueueCommand,
   DesktopDevTurnQueue,
   DesktopDevSession,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { useTurnQueue } from "./useTurnQueue";
 
 const turn = {

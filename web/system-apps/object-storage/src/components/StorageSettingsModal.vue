@@ -6,10 +6,10 @@ import {
   type DesktopStorageAdmin,
   type DesktopStorageCacheStatus,
   type DesktopStorageMaintenancePolicyUpdate,
-} from "@harbor/desktop-sdk";
-import CronExpressionInput from "@harbor/desktop-sdk/ui/CronExpressionInput.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
+} from "@mistyberry/desktop-sdk";
+import CronExpressionInput from "@mistyberry/desktop-sdk/ui/CronExpressionInput.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import TimeZoneSelect from "@mistyberry/desktop-sdk/ui/TimeZoneSelect.vue";
 import { computed, reactive, ref, watch } from "vue";
 import { errorMessage } from "../format";
 

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
-import type { StorageService } from "@harbor/desktop-sdk";
+import type { StorageService } from "@mistyberry/desktop-sdk";
 import type { AppStoreOverviewDto, PackageSourceDto } from "./api";
 import { buildCatalog, indexStatus, parsePreferences, type CatalogPreferences } from "./catalog";
 import { t } from "./i18n";

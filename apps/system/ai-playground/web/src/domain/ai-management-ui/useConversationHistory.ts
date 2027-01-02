@@ -3,7 +3,7 @@ import type {
   StorageBatchOperation,
   StorageService,
   StorageStatus,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref } from "vue";
 import { errorMessage } from "./api";
 import { createClientId } from "./clientId";

@@ -1,4 +1,4 @@
-import { createTranslator, type LadderPolicy } from "@harbor/desktop-sdk";
+import { createTranslator, type LadderPolicy } from "@mistyberry/desktop-sdk";
 
 export interface VirtualInterface {
   name: string;

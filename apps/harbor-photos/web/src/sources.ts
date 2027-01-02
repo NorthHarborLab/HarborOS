@@ -1,4 +1,4 @@
-import type { DesktopAppBackend, DesktopDialogs } from "@harbor/desktop-sdk";
+import type { DesktopAppBackend, DesktopDialogs } from "@mistyberry/desktop-sdk";
 
 export interface Source {
   id: string;

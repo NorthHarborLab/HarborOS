@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { t } from "../../locale";
 import type { LocalWritePromptState } from "./useSchemaWriteConfirm";
 

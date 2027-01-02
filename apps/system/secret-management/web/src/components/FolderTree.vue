@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SearchBox } from "@harbor/desktop-sdk";
+import { SearchBox } from "@mistyberry/desktop-sdk";
 import {
   ChevronDown,
   ChevronRight,

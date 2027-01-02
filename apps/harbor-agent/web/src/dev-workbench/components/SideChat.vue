@@ -14,7 +14,7 @@ import AttachmentPicker from "./AttachmentPicker.vue";
 import { attachmentSize, eventAttachments, type AttachmentApi } from "../helpers/attachments";
 import { computed, ref, watch, nextTick } from "vue";
 import { RefreshCw, Send, Square, X } from "lucide-vue-next";
-import type { DesktopDevSession, DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import type { DesktopDevSession, DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import type { SideChatState } from "../useSideChat";
 import ComposerSuggestions from "./ComposerSuggestions.vue";
 import { sourceLabel, eventSources, type SourceApi } from "../helpers/composerSources";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopAiDailyCost } from "@harbor/desktop-sdk";
+import type { DesktopAiDailyCost } from "@mistyberry/desktop-sdk";
 import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
 import { computed, ref, watch } from "vue";
 import { costTrendData, trendCurrencies } from "../definitions/trend";

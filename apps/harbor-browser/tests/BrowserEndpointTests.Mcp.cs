@@ -1,10 +1,10 @@
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk.Testing;
-using Harbor.Browser.Server;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 使用内核转发契约验证主脑观察, 指纹复核, 人工接管和同屏输入

@@ -6,7 +6,7 @@ import {
   useAppFeedback,
   type DesktopAppBackend,
   type DesktopLocalFileEntry,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   ArrowLeft,
   ArrowRight,

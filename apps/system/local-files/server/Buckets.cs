@@ -1,6 +1,6 @@
-using static Harbor.Files.Server.HostLocalFileExecutor;
+using static MistyBerry.Files.Server.HostLocalFileExecutor;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 将应用私有桶目录映射为桌面对象存储接口

@@ -5,11 +5,11 @@ import type {
   DesktopRemoteHostSecretOption,
   DesktopSudoStatus,
   DesktopTerminalTicket,
-} from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import {
   CircleCheck,
   CircleHelp,

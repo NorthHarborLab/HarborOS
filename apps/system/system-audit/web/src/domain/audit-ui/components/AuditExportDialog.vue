@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, type DesktopAuditFieldName } from "@harbor/desktop-sdk";
+import { FormModal, type DesktopAuditFieldName } from "@mistyberry/desktop-sdk";
 import { ref, watch } from "vue";
 import { t } from "../i18n";
 

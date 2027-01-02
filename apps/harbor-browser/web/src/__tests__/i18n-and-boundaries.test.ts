@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { setDesktopLocale } from "@harbor/desktop-sdk";
+import { setDesktopLocale } from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BROWSER_MESSAGES,

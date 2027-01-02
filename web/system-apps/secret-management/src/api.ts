@@ -1,4 +1,4 @@
-import { createDesktopClient, type DesktopSecretScope } from "@harbor/desktop-sdk";
+import { createDesktopClient, type DesktopSecretScope } from "@mistyberry/desktop-sdk";
 export const desktop = createDesktopClient({ timeoutMs: 120000 });
 export const secrets = desktop.secretManagement;
 

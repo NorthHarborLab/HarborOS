@@ -1,5 +1,5 @@
 {
-  "name": "@harbor/ai-settings",
+  "name": "@mistyberry/ai-settings",
   "version": "1.4.1",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
+    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-2.0.0.tgz",
     "lucide-vue-next": "^0.577.0",
     "vue": "^3.5.34"
   },

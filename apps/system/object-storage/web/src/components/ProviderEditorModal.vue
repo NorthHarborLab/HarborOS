@@ -5,8 +5,8 @@ import type {
   DesktopStorageProviderCreate,
   DesktopStorageProviderKind,
   DesktopStorageProviderUpdate,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, reactive, ref, watch } from "vue";
 
 const props = defineProps<{
@@ -238,7 +238,7 @@ function submit() {
         </label>
 
         <label class="os-field">
-          <span>密钥中心记录路径（Harbor.Secrets）</span>
+          <span>密钥中心记录路径（MistyBerry.Secrets）</span>
           <select
             v-if="canReadSecrets && secretRecords.length"
             v-model="form.secretReference"

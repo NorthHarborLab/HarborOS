@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
-import type { DesktopNotification, DesktopNotificationPage } from "@harbor/desktop-sdk";
+import type { DesktopNotification, DesktopNotificationPage } from "@mistyberry/desktop-sdk";
 import type { TaskInboxApi } from "../helpers/taskNotifications";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { formatErrorMessage } from "../helpers/validationAndState";

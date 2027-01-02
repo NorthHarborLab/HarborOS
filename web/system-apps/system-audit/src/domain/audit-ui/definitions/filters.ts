@@ -1,4 +1,4 @@
-import { parseDatetimeLocalToUtcIso, type DesktopAuditFilters } from "@harbor/desktop-sdk";
+import { parseDatetimeLocalToUtcIso, type DesktopAuditFilters } from "@mistyberry/desktop-sdk";
 import type { AuditFilterDraft } from "./types";
 
 export function emptyAuditFilters(): AuditFilterDraft {

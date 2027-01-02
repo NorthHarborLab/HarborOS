@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T extends ChangedPath">
 import FileIcon from "../extensions/FileIcon.vue";
 import { useGitMenu, type MenuEvent, type GitAction } from "../helpers/gitMenu";
-import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import { Eye, FilePenLine, Copy, Plus, Minus, RotateCcw } from "lucide-vue-next";
 import { computed, nextTick, ref } from "vue";
 import {

@@ -67,7 +67,7 @@ const rawJson = (route: Route, body: object) =>
 
 export const configurationApp = (kind: DesktopConfigurationKind = "parameters"): AppManifest => ({
   id: "system-parameters",
-  packageName: "@harbor/system-parameters",
+  packageName: "@mistyberry/system-parameters",
   menuId: kind === "parameters" ? "config.parameter" : "config.parameter",
   name: "系统参数",
   description: "基础配置管理",

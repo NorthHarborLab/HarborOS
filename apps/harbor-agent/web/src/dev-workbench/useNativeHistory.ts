@@ -5,7 +5,7 @@ import type {
   DesktopDevHistoryPreview,
   DesktopDevSession,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import { formatErrorMessage, isConflictError } from "./helpers/validationAndState";
 import { createRequestId } from "./helpers/turnSubmission";

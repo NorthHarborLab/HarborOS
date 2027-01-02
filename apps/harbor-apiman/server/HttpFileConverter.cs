@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Harbor.ApiMan.Server;
+namespace MistyBerry.ApiMan.Server;
 
 /// <summary>
 /// 表示从 .http 脚本文件解析出的单个请求定义草稿

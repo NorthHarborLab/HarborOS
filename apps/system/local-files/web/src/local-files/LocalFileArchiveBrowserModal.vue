@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { EmptyState, desktopLocale, useAppFeedback } from "@harbor/desktop-sdk";
+import { EmptyState, desktopLocale, useAppFeedback } from "@mistyberry/desktop-sdk";
 import type {
   DesktopLocalArchiveEntries,
   DesktopLocalArchiveEntry,
   DesktopLocalFileEntry,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { File, FileArchive, Folder, FolderOutput, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { operationMessage } from "../operationMessages";

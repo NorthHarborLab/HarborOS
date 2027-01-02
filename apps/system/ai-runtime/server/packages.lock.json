@@ -2,12 +2,6 @@
   "version": 1,
   "dependencies": {
     "net11.0": {
-      "Harbor.AppSdk": {
-        "type": "Direct",
-        "requested": "[0.6.1, )",
-        "resolved": "0.6.1",
-        "contentHash": "hUllPWTZjNRXK0e7MYWv1xjqfSoHpqz7R1xqtm4ep4H6WXV+YK5HayZ8H25enuUgdACvfXOoFsjT2Igkb99BbQ=="
-      },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",
         "requested": "[11.0.0, )",
@@ -20,12 +14,18 @@
         "resolved": "11.0.0",
         "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
       },
+      "MistyBerry.AppSdk": {
+        "type": "Direct",
+        "requested": "[0.6.1, )",
+        "resolved": "0.6.1",
+        "contentHash": "spFzcQPNdsaBMH7A1IswvNrt32yxIBxmP9xMPfu3npDzC0hDBS7iFXbpMWE/UsgoigMySAdqtQ4rORMQAlMsQw=="
+      },
       "Tomlyn": {
         "type": "Transitive",
         "resolved": "2.11.6",
         "contentHash": "WWnd+AHvYU/aK5TbzeQHU6BW8NrdKI7woVUIVBFZoD2Ril+2lpDBCzj8K98Xo8FcAhYKiFfJBaCanA1lzTb0cA=="
       },
-      "harbor.airuntime.management": {
+      "mistyberry.airuntime.management": {
         "type": "Project",
         "dependencies": {
           "Tomlyn": "[2.11.6, )"

@@ -4,7 +4,7 @@ import type {
   DesktopBucketSummary,
   DesktopLocalFileEntry,
   DesktopLocalFileMediaKind,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 const BUCKET_PREFIX = "bucket://";
 

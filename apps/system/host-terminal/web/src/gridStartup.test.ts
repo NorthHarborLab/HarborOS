@@ -33,7 +33,7 @@ vi.mock("./api", () => ({
     destroy() {},
   },
 }));
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   AppLoadingOverlay: () => null,
   EmptyState: () => null,
@@ -52,7 +52,7 @@ vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
     reset() {},
   }),
 }));
-vi.mock("@harbor/desktop-sdk/ui/theme", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/theme", () => ({
   bindModuleTheme: () => ({ initialize() {}, stop() {} }),
 }));
 vi.mock("./components/HostSidebar.vue", () => ({
@@ -70,7 +70,7 @@ vi.mock("./components/TofuFingerprintModal.vue", () => ({ default: () => null })
 vi.mock("./sftp/TerminalSftpDock.vue", () => ({ default: () => null }));
 
 // SDK 1.2 仅在挂载后提供表格实例，代理查询必须由应用显式触发。
-vi.mock("@harbor/desktop-sdk/ui/grid", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/grid", () => ({
   useVbenVxeGrid({
     gridOptions,
   }: {

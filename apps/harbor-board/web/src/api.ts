@@ -1,4 +1,4 @@
-import type { DesktopAppBackend, DesktopSseMessage } from "@harbor/desktop-sdk";
+import type { DesktopAppBackend, DesktopSseMessage } from "@mistyberry/desktop-sdk";
 import type {
   BoardEdge,
   BoardSection,

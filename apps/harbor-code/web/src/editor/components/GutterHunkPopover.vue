@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { copyTextToClipboard } from "@harbor/desktop-sdk/ui/clipboard";
+import { copyTextToClipboard } from "@mistyberry/desktop-sdk/ui/clipboard";
 import { Check, ChevronDown, ChevronUp, Copy, RotateCcw, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {

@@ -1,8 +1,8 @@
 import type {
   DesktopNotificationChannel as Channel,
   DesktopNotificationLevelPolicy as Policy,
-} from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 type Columns<T extends object> = NonNullable<VxeTableGridOptions<T>["columns"]>;
 const actions = {
   title: "操作",

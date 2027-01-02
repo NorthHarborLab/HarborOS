@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isDesktopCliEngine } from "@harbor/desktop-sdk";
+import { isDesktopCliEngine } from "@mistyberry/desktop-sdk";
 import { names } from "./runtime/profile";
 import type {
   AppNavItem,
@@ -8,14 +8,14 @@ import type {
   DesktopAiModel,
   DesktopAiProvider,
   DesktopOpenParams,
-} from "@harbor/desktop-sdk";
-import AppLoadingState from "@harbor/desktop-sdk/ui/AppLoadingState.vue";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { AppSidebarLayout, AppSplitPaneLayout } from "@harbor/desktop-sdk/ui/layout";
-import SearchBox from "@harbor/desktop-sdk/ui/SearchBox.vue";
+} from "@mistyberry/desktop-sdk";
+import AppLoadingState from "@mistyberry/desktop-sdk/ui/AppLoadingState.vue";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { AppSidebarLayout, AppSplitPaneLayout } from "@mistyberry/desktop-sdk/ui/layout";
+import SearchBox from "@mistyberry/desktop-sdk/ui/SearchBox.vue";
 import {
   AudioLines,
   Clock3,

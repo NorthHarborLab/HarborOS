@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import type { MonitorSummary, MonitorFrame } from "@harbor/desktop-sdk";
+import type { MonitorSummary, MonitorFrame } from "@mistyberry/desktop-sdk";
 import { Network, Cpu, MemoryStick, HardDrive } from "lucide-vue-next";
 import { filterNetworks, useVirtualNetworks } from "../networks";
 import {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 const t = createTranslator({ trend: { "zh-CN": "下载速率趋势", "en-US": "Download trend" } });
 const props = defineProps<{ down: number[] }>();
 const id = useId();

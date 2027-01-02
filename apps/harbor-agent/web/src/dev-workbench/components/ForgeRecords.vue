@@ -3,8 +3,8 @@ import type {
   DesktopDevForgeItem,
   DesktopDevForgeKind,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { forgeColumns } from "../definitions/columns";

@@ -4,8 +4,8 @@ import type {
   DesktopHostDockerNetworkItem,
   DesktopHostDockerPruneTarget,
   DesktopHostDockerVolumeItem,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { HardDrive, Network, Search, Trash2, X } from "lucide-vue-next";
 import { nextTick, onMounted, ref } from "vue";
 import type { HostDockerModuleApi } from "../api";

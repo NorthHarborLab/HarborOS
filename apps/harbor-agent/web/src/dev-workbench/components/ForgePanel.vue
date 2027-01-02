@@ -3,7 +3,7 @@ import type {
   DesktopDevForgeKind,
   DesktopDevForgeRepository,
   DesktopDevWorkbench,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 import { computed, ref, onMounted } from "vue";
 import ForgeWrite from "./ForgeWrite.vue";

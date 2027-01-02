@@ -2,7 +2,7 @@
 
 ## 决策
 
-主脑、探索舱与离线工具分开运行。主脑在前台处理本轮问题和用户逐条确认的资料。可选的 [MistyBerry Browser](../../apps/harbor-browser/README.md) 在已有浏览器隔离边界内承载 Scout，复用出站控制、临时会话和人工接管。独立的 [MistyBerry Ark](../../sdk/Harbor.Ark/README.md) 在持有人控制的主机处理分片与恢复。主脑应用不接触发布密钥、分片或浏览器登录态。此版本不含节点发现和跨机自动交换。
+主脑、探索舱与离线工具分开运行。主脑在前台处理本轮问题和用户逐条确认的资料。可选的 [MistyBerry Browser](../../apps/harbor-browser/README.md) 在已有浏览器隔离边界内承载 Scout，复用出站控制、临时会话和人工接管。独立的 [MistyBerry Ark](../../sdk/MistyBerry.Ark/README.md) 在持有人控制的主机处理分片与恢复。主脑应用不接触发布密钥、分片或浏览器登录态。此版本不含节点发现和跨机自动交换。
 
 ## 授权及边界
 

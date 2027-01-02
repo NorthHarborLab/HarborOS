@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Data.Sqlite;
 
-namespace Harbor.ApiMan.Server;
+namespace MistyBerry.ApiMan.Server;
 
 /// <summary>
 /// 管理私有数据库和串行写入事务

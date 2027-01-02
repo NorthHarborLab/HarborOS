@@ -3,8 +3,8 @@ import type {
   DesktopNotificationsAdmin,
   DesktopNotificationLevelPolicy,
   DesktopNotificationTargetAccountOption,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
 import { errorMessage } from "../api";
 import { policyDraft, matchesAccount } from "./targets";

@@ -16,7 +16,7 @@ Shell 管理会话、多窗口、桌面交互与受控跨源应用桥接。新�
 | [packages/contracts](packages/contracts)             | 跨窗口消息协议、能力声明与强类型业务 DTO                                                                           |
 | [packages/core](packages/core)                       | 目录与跨源白名单校验、核心运行时辅助                                                                               |
 | [packages/sdk](packages/sdk)                         | 宿主与模块客户端通信实现                                                                                           |
-| [packages/module-sdk](packages/module-sdk/README.md) | 独立 `@harbor/desktop-sdk` 制品发布入口                                                                            |
+| [packages/module-sdk](packages/module-sdk/README.md) | 独立 `@mistyberry/desktop-sdk` 制品发布入口                                                                            |
 | [packages/ui](packages/ui)                           | 共享 `useVbenVxeGrid`、`FormModal`、窗口控制与主题样式                                                             |
 | [packages/storage](packages/storage)                 | OPFS SQLite 与受控内存本地持久化适配                                                                               |
 | [applications](applications) 与 [system-apps](system-apps) | 前端示例与旧目录，不能作为正式系统包清单 |
@@ -57,7 +57,7 @@ Shell 核对实例、会话与能力边界，管理员令牌不得传入 iframe�
 - 桌面空白区域仅在拖动图标时显示网格。从开始菜单进入「个性化」调整外观、主题色、**显示时区**（默认 `Asia/Shanghai`，支持 `system`、`UTC` 与全部 IANA 时区，实时广播 `timezone-changed` 事件至桌面与全部应用/小组件）、壁纸和锁屏密码（PBKDF2-SHA-256 校验值加密保存至服务器并支持修改）。使用临时内存存储时桌面会提示关闭后数据不保留。
 - 双击窗口标题栏可切换最大化和还原。按住已最大化或磁吸窗口的标题栏拖动超过 6px，会按指针相对位置还原并继续移动。拖动与缩放期间暂停 iframe 的指针命中，松手后保存位置。
 - 标题栏的窗口布局按钮可选择左右半屏和四象限共六种磁吸分屏布局。拖至屏幕四角的 24px 区域可预览相应象限。小于应用最小尺寸的布局会禁用。
-- 启用了应用级设置的应用可通过 [`@harbor/desktop-sdk`](packages/module-sdk/README.md#窗口标题栏通用设置) 的 `useWindowSettings` 或 `client.window.setSettings` 在窗口标题栏统一展示设置齿轮按钮（位于“窗口布局”之前），未启用的应用不会显示设置图标。`Ctrl+K` 命令面板也会在当前窗口启用设置时提供“打开当前应用设置”。
+- 启用了应用级设置的应用可通过 [`@mistyberry/desktop-sdk`](packages/module-sdk/README.md#窗口标题栏通用设置) 的 `useWindowSettings` 或 `client.window.setSettings` 在窗口标题栏统一展示设置齿轮按钮（位于“窗口布局”之前），未启用的应用不会显示设置图标。`Ctrl+K` 命令面板也会在当前窗口启用设置时提供“打开当前应用设置”。
 - 点击任务栏上的应用按钮可切换窗口。在开始菜单中点击“新建浏览器标签页”可打开另一个桌面。新标签页沿用当前登录会话，从空桌面开始。每个标签页独立记录窗口、最小化状态和分屏位置，刷新后按当前账号权限恢复。直接在浏览器地址栏新开页面仍需登录。
 - 打开开始菜单即可输入应用名或分类进行搜索。按全局快捷键 `Ctrl+K`（macOS 为 `Cmd+K`）搜索当前标签页的窗口、已授权应用和命令。使用方向键选择，回车执行。开发者快捷指令包括 `>port 3000`、`>edit /path`、`>term /path`、`>db /path.db`、`>http http://localhost:3000` 和 `>logs nginx`，仅在目标应用可用且已授权时执行。
 

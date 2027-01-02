@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopOpenParams } from "@harbor/desktop-sdk";
+import type { DesktopOpenParams } from "@mistyberry/desktop-sdk";
 import { BarChart3, Gauge, ListOrdered } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from "vue";
 import type { connectAi } from "./api";

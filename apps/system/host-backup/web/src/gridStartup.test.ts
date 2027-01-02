@@ -14,7 +14,7 @@ const listPlans = vi.fn(async () => [{ id: "plan" }]);
 const listTargets = vi.fn(async () => ({ blockDevices: [], ossBuckets: [], sftpHosts: [] }));
 const can = vi.fn(async (_resource: string, action: string) => action === "read");
 
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createDesktopClient: () => ({
     permissions: { can, subscribe() {} },
@@ -55,7 +55,7 @@ vi.mock("./components/PackageDetailModal.vue", () => ({ default: () => null }));
 vi.mock("./components/PackageSecretModal.vue", () => ({ default: () => null }));
 
 // SDK 1.2 仅在挂载后提供表格实例，代理查询必须由应用显式触发。
-vi.mock("@harbor/desktop-sdk/ui/grid", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/grid", () => ({
   useVbenVxeGrid({
     gridOptions,
   }: {

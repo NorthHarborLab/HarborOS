@@ -1,4 +1,4 @@
-import type { DesktopAiCliQuotasResponse, DesktopAiUsageOverview } from "@harbor/desktop-sdk";
+import type { DesktopAiCliQuotasResponse, DesktopAiUsageOverview } from "@mistyberry/desktop-sdk";
 import { reactive } from "vue";
 import { describe, expect, it } from "vitest";
 import { createUsageLiveSync } from "./usageLiveSync";

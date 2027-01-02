@@ -1,7 +1,7 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using Xunit;
 
-namespace Harbor.Files.Server.Tests;
+namespace MistyBerry.Files.Server.Tests;
 
 /// <summary>
 /// 验证忽略规则短路, 隐私盲区隔离与内容摘要去重及重命名继承行为

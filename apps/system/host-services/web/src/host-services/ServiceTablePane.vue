@@ -6,8 +6,8 @@ import type {
   DesktopHostServiceList,
   DesktopHostServiceStateFilter,
   DesktopHostServices,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { ChevronDown, Star } from "lucide-vue-next";
 import { nextTick } from "vue";
 import { hostServiceColumns } from "./columns";

@@ -2,7 +2,7 @@ import type {
   DesktopHostDiskOperationState,
   DesktopHostDiskPreviewResult,
   DesktopHostDiskOperationRecord,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { mountPattern } from "./definitions/constants";
 import type { Device, Volume } from "./definitions/types";
 export function bytes(value?: number | null) {

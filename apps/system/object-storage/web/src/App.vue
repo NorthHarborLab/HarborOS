@@ -18,11 +18,11 @@ import {
   type DesktopStorageProvider,
   type DesktopStorageProviderCreate,
   type DesktopStorageProviderUpdate,
-} from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+} from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import { Plus, RefreshCw, Search, X } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import BucketEditorModal from "./components/BucketEditorModal.vue";

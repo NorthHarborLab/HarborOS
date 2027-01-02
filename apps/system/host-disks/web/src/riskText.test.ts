@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { setDesktopLocale, setDesktopTimeZone } from "@harbor/desktop-sdk";
+import { setDesktopLocale, setDesktopTimeZone } from "@mistyberry/desktop-sdk";
 import { formatDiskTime, riskText } from "./riskText";
 
 afterEach(() => {

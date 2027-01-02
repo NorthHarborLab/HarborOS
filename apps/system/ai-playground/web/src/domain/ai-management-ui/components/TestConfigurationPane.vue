@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EmptyState, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { EmptyState, type AppFeedbackController } from "@mistyberry/desktop-sdk";
 import {
   Bot,
   Box,

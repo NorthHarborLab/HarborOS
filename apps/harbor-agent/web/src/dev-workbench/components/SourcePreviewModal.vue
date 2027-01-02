@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevSourceTarget, DesktopDevSourcePreview } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevSourceTarget, DesktopDevSourcePreview } from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useValidationFeedback, tFeedback } from "../agentFeedback";
 import { checkSourceLimit, type DraftSource, type SourceApi } from "../helpers/composerSources";

@@ -9,7 +9,7 @@ import {
   projectDirectoryOf,
   type ProjectDescriptor,
 } from "../helpers/solutionTree";
-import type { DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import type { DesktopDevEditorTreeEntry } from "@mistyberry/desktop-sdk";
 
 function makeEntry(
   partial: Partial<DesktopDevEditorTreeEntry> & { name: string; relativePath: string },
@@ -64,8 +64,8 @@ describe("solutionTree helpers (Rider-style Solution Explorer)", () => {
   it("builds nested solution folder trees from .slnx folder paths", () => {
     const projects: ProjectDescriptor[] = [
       {
-        name: "Harbor.Workbench",
-        relativePath: "src/hosts/Harbor.Workbench/Harbor.Workbench.csproj",
+        name: "MistyBerry.Workbench",
+        relativePath: "src/hosts/MistyBerry.Workbench/MistyBerry.Workbench.csproj",
         folder: "src/hosts",
         sdk: "Microsoft.NET.Sdk.Web",
         targetFramework: "net11.0",
@@ -73,8 +73,8 @@ describe("solutionTree helpers (Rider-style Solution Explorer)", () => {
         isTestProject: false,
       },
       {
-        name: "Harbor.DevAgent",
-        relativePath: "src/services/Harbor.DevAgent/Harbor.DevAgent.csproj",
+        name: "MistyBerry.DevAgent",
+        relativePath: "src/services/MistyBerry.DevAgent/MistyBerry.DevAgent.csproj",
         folder: "src/services",
         sdk: "Microsoft.NET.Sdk",
         targetFramework: "net11.0",
@@ -92,7 +92,7 @@ describe("solutionTree helpers (Rider-style Solution Explorer)", () => {
       },
     ];
 
-    const { folders, rootProjects } = buildSolutionFolderTree("Harbor.slnx", projects);
+    const { folders, rootProjects } = buildSolutionFolderTree("MistyBerry.slnx", projects);
     expect(rootProjects.map((p) => p.name)).toEqual(["RootTool"]);
     expect(folders).toHaveLength(1);
     const srcFolder = folders[0]!;
@@ -138,8 +138,8 @@ describe("solutionTree helpers (Rider-style Solution Explorer)", () => {
 
     const projects: ProjectDescriptor[] = [
       {
-        name: "Harbor.DevAgent",
-        relativePath: "src/services/Harbor.DevAgent/Harbor.DevAgent.csproj",
+        name: "MistyBerry.DevAgent",
+        relativePath: "src/services/MistyBerry.DevAgent/MistyBerry.DevAgent.csproj",
         folder: "src/services",
         sdk: "Microsoft.NET.Sdk",
         targetFramework: "net11.0",
@@ -147,10 +147,10 @@ describe("solutionTree helpers (Rider-style Solution Explorer)", () => {
         isTestProject: false,
       },
     ];
-    expect(projectDirectoryOf(projects[0]!.relativePath)).toBe("src/services/Harbor.DevAgent");
+    expect(projectDirectoryOf(projects[0]!.relativePath)).toBe("src/services/MistyBerry.DevAgent");
     expect(
-      findOwningProject(projects, "src/services/Harbor.DevAgent/Common/DotNetSolutionService.cs")
+      findOwningProject(projects, "src/services/MistyBerry.DevAgent/Common/DotNetSolutionService.cs")
         ?.name,
-    ).toBe("Harbor.DevAgent");
+    ).toBe("MistyBerry.DevAgent");
   });
 });

@@ -7,7 +7,7 @@
 | 项目        | 当前源码声明                                                                    |
 | ----------- | ------------------------------------------------------------------------------- |
 | 应用 ID     | `host-packages`                                                                 |
-| 包名 / 版本 | `@harbor/host-packages` / `1.2.4`                                               |
+| 包名 / 版本 | `@mistyberry/host-packages` / `1.2.4`                                               |
 | 菜单绑定    | `host.package`                                                                  |
 | 应用图标    | `harbor:host-packages`                                                          |
 | 启动权限    | `host.package/read`                                                             |

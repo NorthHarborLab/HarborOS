@@ -8,8 +8,8 @@ import {
   type InjectionKey,
 } from "vue";
 import { createStore, get, update } from "idb-keyval";
-import type { DesktopContext } from "@harbor/desktop-sdk";
-import { useAppFeedback } from "@harbor/desktop-sdk";
+import type { DesktopContext } from "@mistyberry/desktop-sdk";
+import { useAppFeedback } from "@mistyberry/desktop-sdk";
 import { useEditorText } from "../workspace/layout";
 import { unpack } from "../helpers/packedResources";
 import { emptyLibrary, builtinIcons, type Library, type Icons } from "./types";

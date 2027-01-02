@@ -1,4 +1,4 @@
-import type { StorageBatchOperation, StorageService } from "@harbor/desktop-sdk";
+import type { StorageBatchOperation, StorageService } from "@mistyberry/desktop-sdk";
 import { expect, it, vi } from "vitest";
 import {
   createStoredConversation,

@@ -4,8 +4,8 @@ import {
   useAppFeedback,
   type ConfiguredTaskExecutorInput,
   type ConfiguredTaskExecutorRecord,
-} from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Plus } from "lucide-vue-next";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { client } from "../api";

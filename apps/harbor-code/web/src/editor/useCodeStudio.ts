@@ -6,8 +6,8 @@ import {
   useAppFeedback,
   useAppLoading,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useEditorText } from "./workspace/layout";
 import { QUICK_OPEN_SCAN_LIMITS, STORAGE_KEYS } from "./definitions/constants";

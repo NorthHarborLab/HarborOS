@@ -1,9 +1,9 @@
-using Harbor.Mind.Server;
-using Harbor.Sqlite;
+using MistyBerry.Mind.Server;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 用迁移后的应用私库核验记忆更新, 冲突, 关联和旧快照隔离
@@ -129,7 +129,7 @@ public sealed partial class MindServerTests
         await using (var db = new SqliteDatabase(path))
         {
             await db.ApplyMigrationsAsync(SqliteEmbeddedMigrations.LoadFromAssembly(
-                typeof(MindStore).Assembly, "Harbor.Mind.Server.Migrations."));
+                typeof(MindStore).Assembly, "MistyBerry.Mind.Server.Migrations."));
             var store = new MindStore(db);
             saved = await store.UpsertMemoryAsync(account, request, "manual-crystal", false);
             revision = await store.MemoryRevisionAsync(account, CancellationToken.None);

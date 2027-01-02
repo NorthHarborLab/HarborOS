@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.Code.Server.Tests;
+namespace MistyBerry.Code.Server.Tests;
 
 /// <summary>
 /// 验证 HEAD 文件大小限制及客户端差异状态

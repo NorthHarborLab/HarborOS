@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { buildAnswers, type InputGroup } from "../helpers/turnInteractions";

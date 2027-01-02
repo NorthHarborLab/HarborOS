@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { DesktopDevGitFileStatus } from "@harbor/desktop-sdk";
+import type { DesktopDevGitFileStatus } from "@mistyberry/desktop-sdk";
 import type { FlattenedTreeRow } from "../definitions/types";
 import { buildGitStatusMap, explorerRows } from "../helpers/explorer";
 import { gitStatusTone } from "../definitions/constants";

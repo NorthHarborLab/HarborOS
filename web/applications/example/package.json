@@ -1,5 +1,5 @@
 {
-  "name": "@harbor/desktop-example",
+  "name": "@mistyberry/desktop-example",
   "version": "1.1.34",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
+    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-2.0.0.tgz",
     "vue": "^3.5.34"
   },
   "devDependencies": {

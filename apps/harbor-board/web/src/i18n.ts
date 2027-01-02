@@ -3,7 +3,7 @@ import {
   desktopLocale,
   type DesktopEnumDictionaries,
   type DesktopEnumDictionary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, type ComputedRef } from "vue";
 import type { EdgeKind, SectionColor, TaskPriority, TaskStatus } from "./types";
 
@@ -571,7 +571,7 @@ export const BOARD_MESSAGES = {
     "en-US": "Linked File / Repo Path",
   },
   fieldLinkedPathPlaceholder: {
-    "zh-CN": "例如：/srv/workspace/MistyBerry/kernel/Harbor.Kernel",
+    "zh-CN": "例如：/srv/workspace/MistyBerry/kernel/MistyBerry.Kernel",
     "en-US": "e.g., /srv/workspace/MistyBerry/kernel",
   },
   fieldLinkedUrl: {

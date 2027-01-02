@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { createTranslator, desktopLocale, useDesktopTimeZone } from "@harbor/desktop-sdk";
+import { createTranslator, desktopLocale, useDesktopTimeZone } from "@mistyberry/desktop-sdk";
 import { Pause, Play, Search } from "lucide-vue-next";
 import type { Client } from "../definitions/types";
 import type { NodeLocation } from "../locations";

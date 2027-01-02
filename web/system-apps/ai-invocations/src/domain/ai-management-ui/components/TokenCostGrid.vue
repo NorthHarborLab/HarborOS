@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { tokenCostColumns } from "../definitions/columns";
 import type { InvocationTokenCostRow } from "../definitions/types";

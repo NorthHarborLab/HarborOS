@@ -1,6 +1,6 @@
 # MistyBerry Agent 1.13.0
 
-MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌面 SDK 1.6.2](web/vendor/harbor-desktop-sdk-1.6.2.tgz)。后端使用 .NET 11 Native AOT、Harbor.AppSdk 0.6.1、Harbor.AiRuntime.Management 1.4.1、PdfPig 0.1.16 和 Microsoft.Data.Sqlite 11.0.1。
+MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌面 SDK 2.0.0](web/vendor/mistyberry-desktop-sdk-2.0.0.tgz)。后端使用 .NET 11 Native AOT、MistyBerry.AppSdk 0.6.1、MistyBerry.AiRuntime.Management 1.4.1、PdfPig 0.1.16 和 Microsoft.Data.Sqlite 11.0.1。
 
 开发顺序及未完成项见[七阶段计划](../../docs/ai-roadmap.md)。
 
@@ -99,7 +99,7 @@ MistyBerry Agent 是独立的 MistyBerry 软件包。前端使用 Vue 3 和[桌�
 
 ## 构建和验收
 
-内置编辑器包仍声明桌面 SDK 1.2.0 的对等依赖，安装时会提示版本差异。应用锁定 1.6.2。[编辑器类型补丁](web/patches/harbor-dev-editor.patch)将 Git 提交消息生成限定在该功能实际接受的三类引擎。新接入的工作区 CLI 无法用于独立补全。
+内置编辑器包仍声明桌面 SDK 1.2.0 的对等依赖，安装时会提示版本差异。应用锁定 2.0.0。[编辑器类型补丁](web/patches/harbor-dev-editor.patch)将 Git 提交消息生成限定在该功能实际接受的三类引擎。新接入的工作区 CLI 无法用于独立补全。
 
 在 MistyBerry 根目录运行以下命令。构建需要已导出的 NuGet SDK、可用的本机 NuGet 回退缓存、Node.js 24 和 pnpm 10。
 

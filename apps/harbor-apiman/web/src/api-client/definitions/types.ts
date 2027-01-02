@@ -31,7 +31,7 @@ import type {
   DesktopApiStreamTicketInput,
   DesktopApiTimings,
   DesktopApiWorkspace,
-} from "@harbor/desktop-sdk/contracts";
+} from "@mistyberry/desktop-sdk/contracts";
 import type { RequestSubTab, ResponseViewTab } from "./constants";
 
 export type {

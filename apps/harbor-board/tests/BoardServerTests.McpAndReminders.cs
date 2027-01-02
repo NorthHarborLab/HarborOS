@@ -1,13 +1,13 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
-using Harbor.Board.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Board.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Harbor.Board.Tests;
+namespace MistyBerry.Board.Tests;
 
 /// <summary>
 /// 验证桌面小组件汇总, 实时 SSE 事件流, 受控静态 MCP 服务端点幂等性与常驻提醒轮询
@@ -862,6 +862,15 @@ public sealed partial class BoardServerTests
         /// <returns>文本生成响应</returns>
         public Task<HarborSdkAiCliCompleteResponse> CompleteAiCliTextAsync(HarborSdkAiCliCompleteRequest request, CancellationToken ct = default) =>
             _inner.CompleteAiCliTextAsync(request, ct);
+
+        /// <summary>
+        /// 将 Codex 控制请求转发给内存 SDK 桩
+        /// </summary>
+        /// <param name="request">受限操作请求</param>
+        /// <param name="ct">取消令牌</param>
+        /// <returns>模拟操作结果</returns>
+        public Task<HarborSdkCodexResponse> ControlCodexAsync(HarborSdkCodexRequest request, CancellationToken ct = default) =>
+            _inner.ControlCodexAsync(request, ct);
 
         /// <summary>
         /// 打开流式 CLI 会话句柄

@@ -1,4 +1,4 @@
-import type { DesktopHostServiceItem, DesktopSudoStatus } from "@harbor/desktop-sdk";
+import type { DesktopHostServiceItem, DesktopSudoStatus } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { hostServiceColumns } from "./host-services/columns";
 import {

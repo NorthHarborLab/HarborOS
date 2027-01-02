@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { EmptyState } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { EmptyState } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import {
   ArrowUp,
   CloudUpload,

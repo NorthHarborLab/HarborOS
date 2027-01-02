@@ -1,7 +1,7 @@
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供同引擎跨模式, 跨数据库与跨连接的全量结构比对, 并排规范化 DDL 生成与外键拓扑排序迁移部署服务

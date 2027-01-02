@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { createDesktopClient } from "@harbor/desktop-sdk";
+import type { createDesktopClient } from "@mistyberry/desktop-sdk";
 import type { CommitPreferences } from "../workspace/layout";
 import "./gitReview.css";
 import { useGitMenu } from "../helpers/gitMenu";

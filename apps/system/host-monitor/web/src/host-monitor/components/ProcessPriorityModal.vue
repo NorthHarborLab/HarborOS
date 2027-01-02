@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
 import { getNicePriorityPresets } from "../definitions/constants";
 import type { HostProcessItem } from "../definitions/types";

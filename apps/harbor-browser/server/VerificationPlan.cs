@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 限制浏览器单次交互, 不接收可执行代码或任意定位器

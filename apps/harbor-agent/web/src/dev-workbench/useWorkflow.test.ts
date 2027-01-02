@@ -1,7 +1,7 @@
 import { effectScope, ref } from "vue";
 import { it, expect, vi } from "vitest";
 import { useWorkflow } from "./useWorkflow";
-import type { DesktopDevSession, DesktopDevWorkflow } from "@harbor/desktop-sdk";
+import type { DesktopDevSession, DesktopDevWorkflow } from "@mistyberry/desktop-sdk";
 
 const sessionId = "188000000000000303";
 function setup(completed = 0) {

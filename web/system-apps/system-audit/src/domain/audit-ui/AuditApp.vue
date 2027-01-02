@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopAuditKind } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+import { createDesktopClient, type DesktopAuditKind } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import { BarChart3, PanelLeftClose, PanelLeftOpen, ServerCog, UserSearch } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { errorMessage } from "./api";

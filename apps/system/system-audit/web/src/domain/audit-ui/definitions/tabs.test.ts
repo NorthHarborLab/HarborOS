@@ -1,4 +1,4 @@
-import { setDesktopLocale } from "@harbor/desktop-sdk";
+import { setDesktopLocale } from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { emptyAuditFilters, toAuditFilters } from "./filters";
 import { auditSettingsPatch, settingsDraft, validateAuditSettings } from "./settings";

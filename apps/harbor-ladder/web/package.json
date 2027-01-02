@@ -1,5 +1,5 @@
 {
-  "name": "@harbor/host-ladder",
+  "name": "@mistyberry/host-ladder",
   "version": "1.6.1",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
+    "@mistyberry/desktop-sdk": "file:vendor/mistyberry-desktop-sdk-2.0.0.tgz",
     "@iconify-icons/logos": "^2.0.8",
     "@iconify/vue": "^5.0.6",
     "echarts": "6.1.0",

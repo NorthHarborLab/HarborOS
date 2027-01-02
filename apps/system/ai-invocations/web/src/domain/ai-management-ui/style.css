@@ -1,5 +1,5 @@
-@import "@harbor/desktop-sdk/ui/theme.css";
-@import "@harbor/desktop-sdk/ui/grid/vxe-grid.css";
+@import "@mistyberry/desktop-sdk/ui/theme.css";
+@import "@mistyberry/desktop-sdk/ui/grid/vxe-grid.css";
 
 * {
   box-sizing: border-box;

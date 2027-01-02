@@ -16,10 +16,10 @@ publish_once() {
 
 management=apps/system/ai-runtime/management
 dotnet restore "$management" --locked-mode
-for project in sdk/Harbor.AppSdk kernel/Harbor.Sqlite sdk/Harbor.Vector sdk/Harbor.Inference "$management"; do
+for project in sdk/MistyBerry.AppSdk kernel/MistyBerry.Sqlite sdk/MistyBerry.Vector sdk/MistyBerry.Inference "$management"; do
   dotnet pack "$project" -c Release --no-restore -o "$work" \
     -p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false \
-    -p:PathMap="$PWD=/_/HarborOS" -v quiet
+    -p:PathMap="$PWD=/_/MistyBerry" -v quiet
 done
 
 # 兼容仍由独立应用锁定的历史包, 只接受与发布时逐字节一致的归档
@@ -89,6 +89,6 @@ if [[ "${1:-}" == --nuget-only ]]; then
 fi
 (cd web && node scripts/build-sdk.mjs)
 version=$(node -p "require('./web/packages/module-sdk/package.json').version")
-archive="harbor-desktop-sdk-$version.tgz"
+archive="mistyberry-desktop-sdk-$version.tgz"
 cp "web/.artifacts/sdk/$archive" "$work/$archive"
 publish_once "$work/$archive" .artifacts/sdk/npm

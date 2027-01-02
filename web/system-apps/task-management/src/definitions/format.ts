@@ -1,12 +1,12 @@
 import {
   formatUtcToDatetimeLocal,
   formatUtcToDesktopDateTime,
-} from "@harbor/desktop-sdk/ui/dateTime";
+} from "@mistyberry/desktop-sdk/ui/dateTime";
 import type {
   ConfiguredTaskExecutorKind,
   ScheduledTaskRecord,
   ScheduledTaskState,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 const stateLabels: Record<ScheduledTaskState, string> = {
   queued: "排队中",

@@ -3,7 +3,7 @@ import type {
   DesktopDbConnection,
   DesktopDbEngine,
   DesktopDbResultSet,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type RelationalDbEngine = "postgres" | "mysql" | "sqlite";
 export type SchemaEnvColor = "none" | "dev" | "staging" | "prod";

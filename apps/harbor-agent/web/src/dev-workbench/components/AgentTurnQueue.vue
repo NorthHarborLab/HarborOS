@@ -2,7 +2,7 @@
 import { attachmentLabel } from "../helpers/attachments";
 import { quoteLabel } from "../helpers/messageQuotes";
 import { sourceLabel } from "../helpers/composerSources";
-import type { DesktopDevTurnQueue } from "@harbor/desktop-sdk";
+import type { DesktopDevTurnQueue } from "@mistyberry/desktop-sdk";
 import { ChevronDown, ChevronRight, ListOrdered } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { tAgent } from "../agentLocale";

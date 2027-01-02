@@ -1,4 +1,4 @@
-import type { DesktopHostDisks, DesktopHostSmartAssessment } from "@harbor/desktop-sdk";
+import type { DesktopHostDisks, DesktopHostSmartAssessment } from "@mistyberry/desktop-sdk";
 import type { Kind } from "./types";
 export const tabs = ["磁盘与分区", "RAID 阵列", "加密卷 (LUKS)", "SMART 健康中心"];
 export const safety = {

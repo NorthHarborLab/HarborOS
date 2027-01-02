@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Harbor.Vector;
+using MistyBerry.Vector;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace Harbor.Photos.Server.Tests;
+namespace MistyBerry.Photos.Server.Tests;
 
 /// <summary>
 /// 通过匿名管道接收评测用图文向量, 仅输出每类计数与宏平均

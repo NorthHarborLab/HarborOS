@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
 import { createGatewayClient } from "./gatewayBackendClient";
 
-vi.mock("@harbor/desktop-sdk", () => ({ createDesktopClient: vi.fn() }));
+vi.mock("@mistyberry/desktop-sdk", () => ({ createDesktopClient: vi.fn() }));
 
 const request = vi.fn();
 const stopWindow = vi.fn();

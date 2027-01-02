@@ -4,7 +4,7 @@ import {
   EmptyState,
   useAppLoading,
   useHarborDesktop,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { watch } from "vue";
 import PackageManagerApp from "./harbor-store/PackageManagerApp.vue";
 import { t } from "./harbor-store/i18n";

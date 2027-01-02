@@ -8,7 +8,7 @@ import type {
   DesktopDevSshKeyList,
   DesktopDevGitStashPushInput,
   DesktopDevGitStashApplyInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import SshKeyCenterModal from "./SshKeyCenterModal.vue";
 import type {
   createDesktopClient,
@@ -19,7 +19,7 @@ import type {
   DesktopDevGitConnectionTestResult,
   DesktopDevGitBranchItem,
   DesktopDevGitCommitItem,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { useGitMenu, confirmGitAction } from "../helpers/gitMenu";
 import { commitSelection, stageSelection } from "../helpers/repositoryActions";

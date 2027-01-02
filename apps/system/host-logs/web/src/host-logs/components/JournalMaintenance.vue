@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { desktopLocale, FormModal, type AppFeedbackController } from "@harbor/desktop-sdk";
+import { desktopLocale, FormModal, type AppFeedbackController } from "@mistyberry/desktop-sdk";
 import { Archive, Trash2 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { errorMessage, type LogsApi } from "../api";

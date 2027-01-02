@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 表示私库 host_network.db 中持久化的单条 WireGuard 对端加密记录
@@ -84,7 +84,7 @@ internal sealed record StoredWireGuardInterface(
     StoredWireGuardPeer[] Peers);
 
 /// <summary>
-/// 严格经由 Harbor.Sqlite 管理应用私有数据库 host_network.db 的 WireGuard 档案与对端持久化仓库
+/// 严格经由 MistyBerry.Sqlite 管理应用私有数据库 host_network.db 的 WireGuard 档案与对端持久化仓库
 /// </summary>
 internal sealed class NetworkStore : IAsyncDisposable, IDisposable
 {
@@ -143,7 +143,7 @@ internal sealed class NetworkStore : IAsyncDisposable, IDisposable
     ];
 
     /// <summary>
-    /// 底层 Harbor.Sqlite 受管数据库实例
+    /// 底层 MistyBerry.Sqlite 受管数据库实例
     /// </summary>
     private readonly SqliteDatabase _db;
 
@@ -748,12 +748,12 @@ internal sealed class NetworkStore : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// 同步关闭底层 Harbor.Sqlite 数据库实例
+    /// 同步关闭底层 MistyBerry.Sqlite 数据库实例
     /// </summary>
     public void Dispose() => _db.Dispose();
 
     /// <summary>
-    /// 异步关闭底层 Harbor.Sqlite 数据库实例
+    /// 异步关闭底层 MistyBerry.Sqlite 数据库实例
     /// </summary>
     /// <returns>释放完成任务</returns>
     public ValueTask DisposeAsync() => _db.DisposeAsync();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import type { ScheduledTaskState } from "@harbor/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import type { ScheduledTaskState } from "@mistyberry/desktop-sdk";
 import { Plus, Search, X } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { client, errorMessage } from "./api";

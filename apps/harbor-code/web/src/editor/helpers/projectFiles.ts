@@ -1,4 +1,4 @@
-import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@harbor/desktop-sdk";
+import type { DesktopDevEditor, DesktopDevEditorTreeEntry } from "@mistyberry/desktop-sdk";
 import { parent, within } from "./projectConfig";
 
 export interface ProjectBuffer {

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { activeFilterItems, useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
+import { activeFilterItems, useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
 import { Filter, RefreshCw, ShieldCheck, X } from "lucide-vue-next";
-import type { DesktopAuditKind, DesktopAuditRecord } from "@harbor/desktop-sdk";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+import type { DesktopAuditKind, DesktopAuditRecord } from "@mistyberry/desktop-sdk";
+import type { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import AuditDetail from "./AuditDetail.vue";
 import AuditExportDialog from "./AuditExportDialog.vue";

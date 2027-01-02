@@ -20,7 +20,7 @@ export function vaultRecordReference(path: string): string {
 export function notificationManagementApp(): AppManifest {
   return {
     id: "notification-channels",
-    packageName: "@harbor/notification-channels",
+    packageName: "@mistyberry/notification-channels",
     menuId: "notification.channel",
     name: "通知配置",
     description: "维护全局外部通知发送渠道与按通知级别的目标用户分配策略",

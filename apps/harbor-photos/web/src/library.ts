@@ -2,7 +2,7 @@ import type { FaceMark } from "./faces-data";
 import type { Policy, ShareOptions } from "./sharing";
 import { markRaw } from "vue";
 import { defineStore } from "pinia";
-import { createDesktopClient, useAppFeedback } from "@harbor/desktop-sdk";
+import { createDesktopClient, useAppFeedback } from "@mistyberry/desktop-sdk";
 import { load, mediaAccess, originalLimit, type Source } from "./sources";
 import { initialSettings } from "./index-settings";
 import { emptyFilter, type DisplayFilter } from "./display-filter";

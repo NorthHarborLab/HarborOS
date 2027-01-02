@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon, useDesktopFormatters } from "@harbor/desktop-sdk";
+import { AppIcon, useDesktopFormatters } from "@mistyberry/desktop-sdk";
 import { computed, onMounted, ref } from "vue";
 import type { BrowserApiClient } from "../api";
 import { t } from "../i18n";

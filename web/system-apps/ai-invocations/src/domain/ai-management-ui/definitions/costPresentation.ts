@@ -7,7 +7,7 @@ import type {
   DesktopAiModelUsageSummary,
   DesktopAiUsageOverview,
   DesktopAiUsageSummary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { InvocationTokenCostRow } from "./types";
 import { formatChinaTime, formatChinaTimeCompact } from "./time";
 import { formatGroupedDecimal } from "./usageAnalytics";

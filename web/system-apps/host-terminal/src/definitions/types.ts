@@ -2,7 +2,7 @@ import type {
   DesktopRemoteHostAuthType,
   DesktopRemoteHostItem,
   DesktopRemoteHostProbeResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type ResolvedThemeMode = "light" | "dark";
 

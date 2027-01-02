@@ -1,8 +1,8 @@
 using System.Net;
-using Harbor.Browser.Server;
+using MistyBerry.Browser.Server;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 验证出站目的地址归一化, 永久封禁优先级和授权匹配边界

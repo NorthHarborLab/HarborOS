@@ -1,8 +1,8 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 以域名和地址类型定位一个应用缓存项, 不接收自定义上游

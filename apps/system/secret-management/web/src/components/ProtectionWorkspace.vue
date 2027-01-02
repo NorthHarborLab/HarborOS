@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DesktopSecretProtectionMode, DesktopUsbKeyStatus } from "@harbor/desktop-sdk";
+import type { DesktopSecretProtectionMode, DesktopUsbKeyStatus } from "@mistyberry/desktop-sdk";
 import {
   ArrowUpCircle,
   Download,

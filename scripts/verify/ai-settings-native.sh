@@ -2,8 +2,8 @@
 # 在临时账号目录中升级 AI 配置, 通过真实应用代理验收预览和提交
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-kernel="${HARBOR_KERNEL_DIR:-kernel/Harbor.Kernel/bin/Release/net11.0/linux-x64/publish}"
-packager=sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
+kernel="${HARBOR_KERNEL_DIR:-kernel/MistyBerry.Kernel/bin/Release/net11.0/linux-x64/publish}"
+packager=sdk/MistyBerry.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager
 current="${HARBOR_AI_SETTINGS_STAGE:?请指定 AI 配置候选包目录}"
 baseline="${HARBOR_AI_SETTINGS_BASELINE_STAGE:?请指定正在使用的旧版 AI 配置候选目录}"
 cmp "$current/manifest.json" apps/system/ai-settings/manifest.json

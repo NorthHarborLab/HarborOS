@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 表示数据库中持久化的单个会话仓内部记录
@@ -27,7 +27,7 @@ internal sealed record StoredBrowserProfile(
     string? CollaborationArchiveName = null, bool PersonalDefault = false);
 
 /// <summary>
-/// 通过 Harbor.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签及代理配置
+/// 通过 MistyBerry.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签及代理配置
 /// </summary>
 internal sealed partial class BrowserStore
 {

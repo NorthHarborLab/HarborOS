@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopDevPendingApproval } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevPendingApproval } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref } from "vue";
 import { memberIdentity } from "../helpers/nativeTeam";
 

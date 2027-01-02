@@ -1,4 +1,4 @@
-import type { DesktopAiStreamEvent } from "@harbor/desktop-sdk";
+import type { DesktopAiStreamEvent } from "@mistyberry/desktop-sdk";
 import { effect, reactive } from "vue";
 import { expect, it } from "vitest";
 import { applyStreamEvent, parseStreamPayload, runningResult } from "./streamResult";

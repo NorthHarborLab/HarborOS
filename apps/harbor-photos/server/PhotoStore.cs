@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using Harbor.Sqlite;
+using MistyBerry.Sqlite;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 绑定一次领取的目录任务
@@ -37,7 +37,7 @@ internal sealed partial class PhotoStore(SqliteDatabase db)
     internal async Task InitializeAsync(bool enableFullText = true)
     {
         await db.ApplyMigrationsAsync(SqliteEmbeddedMigrations.LoadFromAssembly(
-            typeof(PhotoStore).Assembly, "Harbor.Photos.Server.Migrations."));
+            typeof(PhotoStore).Assembly, "MistyBerry.Photos.Server.Migrations."));
         FullText = false;
         if (enableFullText)
         {

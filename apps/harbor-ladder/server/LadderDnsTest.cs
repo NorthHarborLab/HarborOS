@@ -1,8 +1,8 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 在固定工具内短暂开启单次 DNS 查询, 不复用正式内核的状态

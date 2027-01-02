@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { EmptyState, copyTextToClipboard, type AppFeedbackController } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { EmptyState, copyTextToClipboard, type AppFeedbackController } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import {
   ArchiveRestore,
   Bot,

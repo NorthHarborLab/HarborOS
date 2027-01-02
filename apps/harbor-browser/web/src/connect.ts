@@ -1,5 +1,5 @@
 import { onUnmounted, ref } from "vue";
-import type { DesktopAppBackend } from "@harbor/desktop-sdk";
+import type { DesktopAppBackend } from "@mistyberry/desktop-sdk";
 
 type State = "off" | "waiting" | "idle" | "read" | "scroll";
 interface ChromePort {

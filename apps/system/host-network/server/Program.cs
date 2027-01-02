@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Network.Server;
+namespace MistyBerry.Network.Server;
 
 /// <summary>
 /// 在应用专属 Unix 域套接字或本地回环开发端口上托管宿主机网卡管理与 WireGuard 虚拟组网服务
@@ -15,7 +15,7 @@ internal static class Program
     private const string PackageVersion = "1.0.0";
 
     /// <summary>
-    /// 初始化受保护私有数据目录, Harbor.Sqlite 私库迁移, 开机恢复服务与零反射 Minimal APIs
+    /// 初始化受保护私有数据目录, MistyBerry.Sqlite 私库迁移, 开机恢复服务与零反射 Minimal APIs
     /// </summary>
     /// <param name="args">进程命令行参数</param>
     /// <returns>进程宿主运行完成任务</returns>

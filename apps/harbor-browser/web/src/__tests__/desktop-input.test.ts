@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type * as DesktopSdk from "@harbor/desktop-sdk";
-import { copyTextToClipboard } from "@harbor/desktop-sdk";
+import type * as DesktopSdk from "@mistyberry/desktop-sdk";
+import { copyTextToClipboard } from "@mistyberry/desktop-sdk";
 import { createDesktopInput } from "../desktopInput";
 import type { ViewportSessionController } from "../viewportController";
 import { parseStreamTextFrame } from "../viewportProtocol";
 
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof DesktopSdk>()),
   copyTextToClipboard: vi.fn(async () => true),
 }));

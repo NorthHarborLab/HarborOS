@@ -3,8 +3,8 @@ import type {
   DesktopCreateHostBackupTicketInput,
   DesktopHostBackup,
   DesktopHostBackupItem,
-} from "@harbor/desktop-sdk";
-import type { VxeGridQueryResult } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeGridQueryResult } from "@mistyberry/desktop-sdk/ui/grid";
 import type { BackupSummary } from "./definitions/types";
 
 export const resource = "host.backup";

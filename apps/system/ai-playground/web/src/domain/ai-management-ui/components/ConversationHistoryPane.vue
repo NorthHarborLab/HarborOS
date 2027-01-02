@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { AppLoadingState, EmptyState } from "@harbor/desktop-sdk";
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { AppLoadingState, EmptyState } from "@mistyberry/desktop-sdk";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import { Clock3, Trash2 } from "lucide-vue-next";
 import type { ConversationHistorySummary } from "../definitions/conversationHistory";
 import { kindShortLabel, t } from "../i18n";

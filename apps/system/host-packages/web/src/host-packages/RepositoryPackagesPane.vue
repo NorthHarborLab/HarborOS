@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { operationMessage } from "../operationMessages";
-import type { DesktopHostPackages, DesktopHostRepositoryPackageItem } from "@harbor/desktop-sdk";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import type { DesktopHostPackages, DesktopHostRepositoryPackageItem } from "@mistyberry/desktop-sdk";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Database, RotateCw } from "lucide-vue-next";
 import { nextTick } from "vue";
 import {

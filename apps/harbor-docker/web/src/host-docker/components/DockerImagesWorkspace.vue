@@ -4,9 +4,9 @@ import type {
   DesktopHostDockerImageItem,
   DesktopHostDockerOverview,
   DesktopHostDockerPruneTarget,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Funnel, Plus, RotateCcw, Search } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from "vue";
 import type { HostDockerModuleApi } from "../api";

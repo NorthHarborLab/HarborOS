@@ -2,7 +2,7 @@ import type {
   DesktopHostBackup,
   DesktopHostBackupItem,
   DesktopHostBackupList,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { downloadBackup, loadBackups } from "./api";

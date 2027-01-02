@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// JPEG 恢复只允许经原同目录备份校验的反向元数据更新, 不接受任意替换内容或文件路径

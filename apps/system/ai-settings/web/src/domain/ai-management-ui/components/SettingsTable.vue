@@ -3,10 +3,10 @@ import {
   desktopLocale,
   type DesktopAiModel,
   type DesktopEnumDictionaries,
-} from "@harbor/desktop-sdk";
-import EmptyState from "@harbor/desktop-sdk/ui/EmptyState.vue";
-import EnumTag from "@harbor/desktop-sdk/ui/EnumTag.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import EmptyState from "@mistyberry/desktop-sdk/ui/EmptyState.vue";
+import EnumTag from "@mistyberry/desktop-sdk/ui/EnumTag.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Bot, Plus, RefreshCw } from "lucide-vue-next";
 import { computed, onMounted, watch } from "vue";
 import { buildModelColumns } from "../definitions/columns";

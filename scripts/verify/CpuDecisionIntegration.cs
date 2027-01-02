@@ -1,14 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
-using Harbor.AppSdk;
-using Harbor.HostBridge;
-using Harbor.Kernel.Contracts;
-using Harbor.Kernel.Packages;
+using MistyBerry.AppSdk;
+using MistyBerry.HostBridge;
+using MistyBerry.Kernel.Contracts;
+using MistyBerry.Kernel.Packages;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 以真实离线导入制品驱动内核, 预占, 进程池与禁网工作器
@@ -114,9 +114,9 @@ public sealed partial class M3PackageRuntimeTests
         StageDecisionModels();
         var policy = await EnableCpuAsync(new TidalExecutionGate(telemetryOverride: () => (2, 30)));
         var services = _app!.Services;
-        var options = services.GetRequiredService<Harbor.Kernel.Configuration.KernelOptions>();
+        var options = services.GetRequiredService<MistyBerry.Kernel.Configuration.KernelOptions>();
         var supervisor = services.GetRequiredService<AppProcessSupervisor>();
-        var core = services.GetRequiredService<Harbor.Sqlite.SqliteDatabase>();
+        var core = services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
         var workers = services.GetRequiredService<CpuDecisionWorkers>();
         const string app = "scope-test";
         var token = await AiSpeechSdkTests.StartStubAppAsync(options, core, supervisor, app, ["ai.invoke"]);
@@ -171,7 +171,7 @@ public sealed partial class M3PackageRuntimeTests
         Assert.Equal(1, workers.Pool.GetDiagnostics().ActiveWorkers);
         var start = Stopwatch.GetTimestamp();
         gate.PrioritizeForeground();
-        await Assert.ThrowsAsync<Harbor.Inference.InferenceResourceLimitException>(() => pending);
+        await Assert.ThrowsAsync<MistyBerry.Inference.InferenceResourceLimitException>(() => pending);
         var stop = Stopwatch.GetElapsedTime(start);
         Assert.Equal(0, workers.Pool.GetDiagnostics().ActiveWorkers);
         Assert.Equal(0, workers.Pool.GetDiagnostics().IdleWorkers);
@@ -364,7 +364,7 @@ public sealed partial class M3PackageRuntimeTests
             Assert.False(pending.IsCompleted);
             start = Stopwatch.GetTimestamp();
             gate.PrioritizeForeground();
-            await Assert.ThrowsAsync<Harbor.Inference.InferenceResourceLimitException>(() => pending);
+            await Assert.ThrowsAsync<MistyBerry.Inference.InferenceResourceLimitException>(() => pending);
             stop.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             Assert.Equal(0, workers.Pool.GetDiagnostics().ActiveWorkers);
         }
@@ -409,7 +409,7 @@ public sealed partial class M3PackageRuntimeTests
             signal.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             Assert.True(gate.IsInhibited);
             busy.Add(TidalBenchmarks.Foreground());
-            await Assert.ThrowsAsync<Harbor.Inference.InferenceResourceLimitException>(() => pending);
+            await Assert.ThrowsAsync<MistyBerry.Inference.InferenceResourceLimitException>(() => pending);
             exit.Add(gate.LastPreemptionTiming!.ExitLatencyMs);
             Assert.Equal(0, workers.Pool.GetDiagnostics().ActiveWorkers);
         }

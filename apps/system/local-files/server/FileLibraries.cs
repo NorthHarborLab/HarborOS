@@ -1,4 +1,4 @@
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 应用库返回的单个前台用户来源, 仅在当前请求内有效

@@ -6,8 +6,8 @@ import {
   type DesktopHostBackupItem,
   type DesktopHostBackupPlan,
   type DesktopHostBackupTriggerKind,
-} from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 
 export const backupColumns: VxeTableGridOptions<DesktopHostBackupItem>["columns"] = [
   { field: "name", title: "备份名称", minWidth: 180 },

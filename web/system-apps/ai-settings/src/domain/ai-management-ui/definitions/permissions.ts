@@ -1,4 +1,4 @@
-import type { DesktopAiSettings } from "@harbor/desktop-sdk";
+import type { DesktopAiSettings } from "@mistyberry/desktop-sdk";
 
 export function settingsAfterRefresh(
   next: DesktopAiSettings,

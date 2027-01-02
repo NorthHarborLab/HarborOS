@@ -1,4 +1,4 @@
-import type { LadderRuntime, LadderState, LadderApp } from "@harbor/desktop-sdk";
+import type { LadderRuntime, LadderState, LadderApp } from "@mistyberry/desktop-sdk";
 import type {
   Application,
   Choice,

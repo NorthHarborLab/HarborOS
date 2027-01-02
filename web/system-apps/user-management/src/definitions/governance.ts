@@ -1,8 +1,8 @@
 import type {
   DesktopModulePermissionSnapshot,
   DesktopUserGovernanceRecord,
-} from "@harbor/desktop-sdk";
-import type { VxeTableGridOptions } from "@harbor/desktop-sdk/ui/grid";
+} from "@mistyberry/desktop-sdk";
+import type { VxeTableGridOptions } from "@mistyberry/desktop-sdk/ui/grid";
 import { loginTime } from "./format";
 
 export const governance = {

@@ -4,7 +4,7 @@ import {
   getDesktopTimeZoneShortLabel,
   resolveDesktopTimeZone,
   useDesktopTimeZone,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 
 export const t = createTranslator({

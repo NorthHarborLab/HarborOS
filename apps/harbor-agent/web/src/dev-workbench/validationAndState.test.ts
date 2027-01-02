@@ -39,8 +39,8 @@ function createSampleSession(overrides: Partial<DesktopDevSession> = {}): Deskto
     pendingApproval: {
       approvalId: "approval-42",
       kind: "command",
-      title: "请求执行命令: dotnet test Harbor.slnx",
-      command: "dotnet test Harbor.slnx -c Release",
+      title: "请求执行命令: dotnet test MistyBerry.slnx",
+      command: "dotnet test MistyBerry.slnx -c Release",
       cwd: "/srv/repos/harbor",
       description: "运行集成回归测试以验证重构结果",
       payload: null,
@@ -180,7 +180,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
     const authorizedHtml = await renderPane(true);
     expect(authorizedHtml).not.toContain("engine-extensions");
     expect(authorizedHtml).toContain("WaitingApproval");
-    expect(authorizedHtml).toContain("dotnet test Harbor.slnx -c Release");
+    expect(authorizedHtml).toContain("dotnet test MistyBerry.slnx -c Release");
     expect(authorizedHtml).toContain("批准执行");
     expect(authorizedHtml).toContain("拒绝");
     expect(authorizedHtml).not.toContain("未授予");

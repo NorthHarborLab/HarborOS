@@ -3,17 +3,17 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Harbor.AppSdk;
-using Harbor.Sqlite;
-using Harbor.AppSdk.Testing;
-using Harbor.Mind.Server;
+using MistyBerry.AppSdk;
+using MistyBerry.Sqlite;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Mind.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Harbor.Mind.Tests;
+namespace MistyBerry.Mind.Tests;
 
 /// <summary>
 /// 为主脑集成测试客户端提供零反射 JsonObject 源生成序列化上下文
@@ -257,7 +257,7 @@ public sealed partial class MindServerTests : IAsyncLifetime
     {
         var path = Path.Combine(_dataDir, "upgrade.db");
         var backup = Path.Combine(_dataDir, "backup.db");
-        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(MindStore).Assembly, "Harbor.Mind.Server.Migrations.");
+        var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(MindStore).Assembly, "MistyBerry.Mind.Server.Migrations.");
         await using (var original = new SqliteDatabase(path))
         {
             await original.ApplyMigrationsAsync([migrations[0]]);

@@ -1,4 +1,4 @@
-import { createTranslator, type DesktopLocaleMessage } from "@harbor/desktop-sdk";
+import { createTranslator, type DesktopLocaleMessage } from "@mistyberry/desktop-sdk";
 
 export const rawMessages = {
   "zh-CN": {

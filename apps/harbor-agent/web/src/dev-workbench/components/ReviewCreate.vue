@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import { computed, ref } from "vue";
 import { useValidationFeedback, agentFeedback, tFeedback } from "../agentFeedback";
 import { validShareAccount } from "../helpers/shares";

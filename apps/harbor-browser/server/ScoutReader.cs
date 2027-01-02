@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 仅向明确授权的公网来源读取一次有界响应, 不跟随跳转或解析页面脚本

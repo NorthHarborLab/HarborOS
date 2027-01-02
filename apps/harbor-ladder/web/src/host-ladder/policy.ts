@@ -1,4 +1,4 @@
-import type { LadderPolicy, LadderRule, LadderProbe } from "@harbor/desktop-sdk";
+import type { LadderPolicy, LadderRule, LadderProbe } from "@mistyberry/desktop-sdk";
 export const layers = [
   "",
   "系统保护",

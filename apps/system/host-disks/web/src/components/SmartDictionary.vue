@@ -3,7 +3,7 @@ import { t as tr } from "../text";
 import type {
   DesktopHostSmartDictionaryItem as Entry,
   DesktopHostSmartDictionaryQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, reactive } from "vue";
 import { dictionaryPage, useWorkspace } from "../api";
 import { useDiskGrid } from "../grid";

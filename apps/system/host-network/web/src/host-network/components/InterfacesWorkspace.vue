@@ -8,7 +8,7 @@ import {
   SquareSwitch,
   useDesktopFormatters,
   type DesktopEnumDictionaries,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ArrowRight, Settings2, ShieldCheck } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { formatInterfaceKindLabel, formatPersistenceBackendLabel, t } from "../i18n";

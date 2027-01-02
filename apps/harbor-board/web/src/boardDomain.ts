@@ -3,7 +3,7 @@ import {
   parseDatetimeLocalToUtcIso,
   resolveDesktopTimeZone,
   type DesktopLocaleCode,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   BoardLaunchIntent,
   BoardSection,

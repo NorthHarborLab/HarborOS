@@ -7,7 +7,7 @@ const backupSdkShimPlugin: Plugin = {
   name: "harbor-backup-desktop-sdk-shim",
   enforce: "pre",
   resolveId(source, importer) {
-    if (source !== "@harbor/desktop-sdk" || !importer) return null;
+    if (source !== "@mistyberry/desktop-sdk" || !importer) return null;
     const cleanImporter = importer.split("?")[0]?.replaceAll("\\", "/");
     if (
       cleanImporter?.endsWith("/backupBackendClient.ts") ||
@@ -47,7 +47,7 @@ export default defineConfig({
           if (id.includes("/node_modules/vxe-pc-ui/")) return "controls";
           if (id.includes("/node_modules/@vxe-ui/") || id.includes("/node_modules/xe-utils/"))
             return "vxe-core";
-          if (id.includes("/node_modules/@harbor/desktop-sdk/dist/internal/sdk/")) return "desktop";
+          if (id.includes("/node_modules/@mistyberry/desktop-sdk/dist/internal/sdk/")) return "desktop";
           if (id.includes("/node_modules/@vue/") || id.includes("/node_modules/vue/")) return "vue";
         },
       },

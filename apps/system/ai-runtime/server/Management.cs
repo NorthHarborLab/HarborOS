@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 仅在用户显式运行本机命令时启用的配置入口, 不通过管理套接字暴露文件操作
@@ -17,7 +17,7 @@ internal static class Management
     {
         try
         {
-            if (Environment.GetEnvironmentVariable(Harbor.AppSdk.HarborAppHost.EnvInstanceToken) is not null)
+            if (Environment.GetEnvironmentVariable(MistyBerry.AppSdk.HarborAppHost.EnvInstanceToken) is not null)
             {
                 throw new InvalidOperationException();
             }

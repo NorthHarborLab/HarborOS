@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 在应用私库隔离每个前台账号的只读任务及回执

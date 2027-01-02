@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeAppIntent } from "@harbor/desktop-sdk";
+import { encodeAppIntent } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClientModuleApi } from "./api-client/api";
 import type {
@@ -391,10 +391,10 @@ it("keeps desktop and web package versions in sync", () => {
   expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
   expect(pkg.version).toBe(manifest.version);
   const sdk = JSON.parse(
-    readFileSync(path.join(appRoot, "node_modules/@harbor/desktop-sdk/package.json"), "utf8"),
+    readFileSync(path.join(appRoot, "node_modules/@mistyberry/desktop-sdk/package.json"), "utf8"),
   );
-  expect(pkg.dependencies["@harbor/desktop-sdk"]).toBe(
-    `file:vendor/harbor-desktop-sdk-${sdk.version}.tgz`,
+  expect(pkg.dependencies["@mistyberry/desktop-sdk"]).toBe(
+    `file:vendor/mistyberry-desktop-sdk-${sdk.version}.tgz`,
   );
   expect(readFileSync(path.join(appRoot, "index.html"), "utf8")).toContain(
     "<title>MistyBerry ApiMan</title>",
@@ -495,7 +495,7 @@ it("defines complete FormModal geometry and layout styles for all dialogs", () =
 });
 
 it("integrates SDK 1.2.0 feedback, loading, collapsible layout, and host notifications", async () => {
-  const { useAppFeedback, useAppLayout, useAppLoading } = await import("@harbor/desktop-sdk");
+  const { useAppFeedback, useAppLayout, useAppLoading } = await import("@mistyberry/desktop-sdk");
   const tipError = vi.fn().mockResolvedValue(undefined);
   const tipSuccess = vi.fn().mockResolvedValue(undefined);
   const feedback = useAppFeedback({

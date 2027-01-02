@@ -1,4 +1,4 @@
-import type { DesktopLocalArchiveJob, DesktopLocalUploadSession } from "@harbor/desktop-sdk";
+import type { DesktopLocalArchiveJob, DesktopLocalUploadSession } from "@mistyberry/desktop-sdk";
 import { describe, expect, it, vi } from "vitest";
 import {
   computeArchiveJobProgressPercent,

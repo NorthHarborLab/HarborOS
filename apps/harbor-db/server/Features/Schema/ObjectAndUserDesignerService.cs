@@ -2,12 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 using MySqlConnector;
 using Npgsql;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供视图与物化视图设计器, 函数/存储过程/定时事件设计器与参数化运行器, 数据库用户角色权限矩阵及活跃会话监控服务

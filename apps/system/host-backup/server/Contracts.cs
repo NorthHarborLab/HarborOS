@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Backup.Server;
+namespace MistyBerry.Backup.Server;
 
 /// <summary>
 /// 服务运行状态

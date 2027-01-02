@@ -1,4 +1,4 @@
-import { createTranslator, type LadderNode } from "@harbor/desktop-sdk";
+import { createTranslator, type LadderNode } from "@mistyberry/desktop-sdk";
 
 export const nodeText = createTranslator({
   alias: { "zh-CN": "节点别名", "en-US": "Node alias" },

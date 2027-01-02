@@ -1,4 +1,4 @@
-import { isDesktopChoreographyPlan, type createDesktopClient } from "@harbor/desktop-sdk";
+import { isDesktopChoreographyPlan, type createDesktopClient } from "@mistyberry/desktop-sdk";
 import type { MindScreenCardDto, MindStreamFrameDto } from "./types";
 
 export const tools = ["media.search", "board.workspaces.match"] as const;

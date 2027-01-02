@@ -4,7 +4,7 @@ import {
   type DesktopAiCompletion,
   type DesktopAiMediaTestResult,
   type DesktopAiOption,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref } from "vue";
 import { connectAi, errorMessage } from "./api";
 import { createClientId } from "./clientId";

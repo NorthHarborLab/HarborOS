@@ -1,4 +1,4 @@
-import { createDesktopClient } from "@harbor/desktop-sdk";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
 export function connectNotifications() {
   return createDesktopClient();
 }

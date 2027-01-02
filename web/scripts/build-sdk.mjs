@@ -160,7 +160,7 @@ export async function buildSdk({ pack = true } = {}) {
   const archive = resolve(
     workspaceRoot,
     ".artifacts/sdk",
-    `harbor-desktop-sdk-${manifest.version}.tgz`,
+    `mistyberry-desktop-sdk-${manifest.version}.tgz`,
   );
   if (pack) {
     await mkdir(dirname(archive), { recursive: true });

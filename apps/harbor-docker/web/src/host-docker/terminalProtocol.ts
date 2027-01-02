@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import type { DesktopTerminalClientFrame, DesktopTerminalServerFrame } from "@harbor/desktop-sdk";
+import type { DesktopTerminalClientFrame, DesktopTerminalServerFrame } from "@mistyberry/desktop-sdk";
 import type { ITheme } from "@xterm/xterm";
 
 export const TERMINAL_DARK_THEME: Readonly<ITheme> = {

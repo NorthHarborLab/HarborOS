@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from "vue";
-import { useAppFeedback, type DesktopDevSession } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { useAppFeedback, type DesktopDevSession } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { routeOf, routeName } from "./dev-workbench/helpers/engineRoutes";
 import { agentClient as client } from "./agentBackendClient";
 import { isAgentEnglish, setAgentLocale, tAgent } from "./dev-workbench/agentLocale";

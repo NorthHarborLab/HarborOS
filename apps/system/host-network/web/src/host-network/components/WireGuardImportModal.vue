@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FormModal, SquareSwitch } from "@harbor/desktop-sdk";
+import { FormModal, SquareSwitch } from "@mistyberry/desktop-sdk";
 import { FileUp, ShieldAlert } from "lucide-vue-next";
 import { reactive, ref, watch } from "vue";
 import { t } from "../i18n";

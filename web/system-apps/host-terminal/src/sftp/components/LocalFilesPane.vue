@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import {
   ArrowUp,
   ArrowUpRight,

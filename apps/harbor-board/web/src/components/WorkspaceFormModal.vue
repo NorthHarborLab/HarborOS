@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppIcon, FormModal, SquareSwitch } from "@harbor/desktop-sdk";
+import { AppIcon, FormModal, SquareSwitch } from "@mistyberry/desktop-sdk";
 import { reactive, watch } from "vue";
 import { isValidOptionalHttpUrl, parseTagsCsv } from "../boardDomain";
 import { t } from "../i18n";

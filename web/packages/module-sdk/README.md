@@ -1,8 +1,8 @@
-# MistyBerry 桌面模块 SDK（`@harbor/desktop-sdk`）
+# MistyBerry 桌面模块 SDK（`@mistyberry/desktop-sdk`）
 
-当前基线版本为 **`1.6.1`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
+当前基线版本为 **`2.0.0`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
 
-`@harbor/desktop-sdk` 是 `MistyBerry Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/harbor-desktop-sdk-1.6.1.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
+`@mistyberry/desktop-sdk` 是 `MistyBerry Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/mistyberry-desktop-sdk-2.0.0.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
 
 ---
 
@@ -22,8 +22,8 @@ import {
   useAppLoading,
   useHarborDesktop,
   type AppNavItem,
-} from "@harbor/desktop-sdk";
-import "@harbor/desktop-sdk/theme.css";
+} from "@mistyberry/desktop-sdk";
+import "@mistyberry/desktop-sdk/theme.css";
 
 const t = createTranslator({
   overview: { "zh-CN": "概览", "en-US": "Overview" },
@@ -81,7 +81,7 @@ async function refresh() {
 
 ## 2. 标准布局、页面过渡与整体加载态
 
-可在根入口 `@harbor/desktop-sdk`、`@harbor/desktop-sdk/ui/layout` 或 `@harbor/desktop-sdk/ui/*.vue` 按需导入：
+可在根入口 `@mistyberry/desktop-sdk`、`@mistyberry/desktop-sdk/ui/layout` 或 `@mistyberry/desktop-sdk/ui/*.vue` 按需导入：
 
 - **`AppSidebarLayout`**：主推左右垂直 Tab 布局，默认展开 `204px`、**可收缩仅图标模式（Collapsible Icon-Only Rail）`52px`**，支持 `v-model`、`v-model:collapsed`、`persistenceKey`、`autoCollapseWidth`（默认 `640px` 窄窗自动收缩）、`>= 36×36px` WCAG 命中区、双语 Tooltip / `aria-label`、键盘 `ArrowUp` / `ArrowDown` / `Home` / `End` 导航、左侧 `3px × 16px` `--accent` 药丸指示条（仅合成层 `transform` 过渡）以及右侧无重复 `<h1>` 双标题的 `#toolbar` 插槽。
 - **`AppTopTabsLayout`**：顶部 `40px–44px` 紧凑水平标签栏 + `#actions` 插槽 + 内容区。
@@ -90,7 +90,7 @@ async function refresh() {
 - **`useAppLayout`**：无头布局控制器，支持专业工作台按同一套 CSS Token 自由搭建。
 - **`AppPageTransition`**：基于内置零依赖合成层动效引擎（`@desktop/ui/motionEngine`，`1.2.1` 起移除 `gsap` 依赖）与 `prefersReducedMotion()` 的页面切换过渡（`direction?: "vertical" | "horizontal" | "fade"`，离场 `100ms power2.in`、入场 `180ms power3.out`，总时长 `<= 220ms`，快速切换可立即中断并自动 `clearProps`）。
 - **`useAppLoading` + `AppLoadingOverlay` + `AppLoadingState`**：支持并发引用计数与默认 `100ms` 防闪烁延迟的加载控制器与双模无障碍加载组件。
-- **合规原子组件**：`SquareSwitch`（`18×18px` 方形开关同行左对齐）、`SearchBox`（外层唯一边框与 `:focus-within` 复合搜索框）、`EmptyState`、`AppIcon`、`FormModal`、`EnumTag`、`CopyButton`、`MotionTransition`、`DatePicker`、`DateRangePicker`、`TimeZoneSelect`、`CronExpressionInput`、`BucketPickerModal` 与 `@harbor/desktop-sdk/ui/grid`（`useVbenVxeGrid`）。
+- **合规原子组件**：`SquareSwitch`（`18×18px` 方形开关同行左对齐）、`SearchBox`（外层唯一边框与 `:focus-within` 复合搜索框）、`EmptyState`、`AppIcon`、`FormModal`、`EnumTag`、`CopyButton`、`MotionTransition`、`DatePicker`、`DateRangePicker`、`TimeZoneSelect`、`CronExpressionInput`、`BucketPickerModal` 与 `@mistyberry/desktop-sdk/ui/grid`（`useVbenVxeGrid`）。
 
 ---
 
@@ -122,7 +122,7 @@ if (context.windowFrame) {
 
 ---
 
-## 4. 本地开发预览（`@harbor/desktop-sdk/devtools`）
+## 4. 本地开发预览（`@mistyberry/desktop-sdk/devtools`）
 
 `startDesktopPreview` 默认采用 `#0067C0` Windows 蓝强调色，提供可折叠浮动调试工具条（一键热切换 Light/Dark、6 组预设强调色、`zh-CN` / `en-US`、`window` / `widget` 模式），内置宿主级浮动 `feedback.tip` / `feedback.message` 预览渲染以及 `clipboard.*`、`dialogs.*`、`notifications.*`、`appBackend.request` 友好模拟回退。
 
@@ -140,7 +140,7 @@ node scripts/build-sdk.mjs
 pnpm test:sdk
 ```
 
-构建产物位于 `web/.artifacts/sdk/harbor-desktop-sdk-1.6.1.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。
+构建产物位于 `web/.artifacts/sdk/mistyberry-desktop-sdk-2.0.0.tgz`（正式跨层导出统一执行仓库根目录 `bash scripts/sdk/export-sdk-artifacts.sh` 写入 `.artifacts/sdk/npm/`，同名同版本归档严格不可变，保留既有 `1.2.0` 归档）。
 
 ### 桌面浮动工具栏（1.4.0）
 

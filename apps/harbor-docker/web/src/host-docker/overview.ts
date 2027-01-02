@@ -2,7 +2,7 @@ import { t } from "./i18n";
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerOverview,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 type StorageUsage = Pick<
   DesktopHostDockerOverview,

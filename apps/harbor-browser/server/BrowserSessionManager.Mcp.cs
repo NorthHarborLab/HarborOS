@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 在会话操作锁内执行主脑观察, 交互校验与人工移交

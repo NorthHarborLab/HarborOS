@@ -2,7 +2,7 @@ import {
   parseAppIntent,
   type DesktopDebugHttpEndpointIntent,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { VIEWPORT_PRESET_OPTIONS } from "./definitions/constants";
 import type {
   DesktopHostPortExposure,

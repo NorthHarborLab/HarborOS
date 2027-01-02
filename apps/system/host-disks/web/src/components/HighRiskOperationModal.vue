@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { createFallbackUuid } from "@harbor/desktop-sdk";
-import type { DesktopHostDiskTopology, DesktopHostDiskPreviewResult } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
+import type { DesktopHostDiskTopology, DesktopHostDiskPreviewResult } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useWorkspace, submitDisk } from "../api";
 import { initial, payload, previewInput, matchesPreview } from "../operation";

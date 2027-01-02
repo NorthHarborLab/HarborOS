@@ -1,4 +1,4 @@
-import "@harbor/desktop-sdk/ui/theme.css";
+import "@mistyberry/desktop-sdk/ui/theme.css";
 import { createApp } from "vue";
 import App from "./App.vue";
 
@@ -27,7 +27,7 @@ function ensureCryptoRandomUuid(): void {
 async function mount(): Promise<void> {
   ensureCryptoRandomUuid();
   if (import.meta.env.DEV && window.parent === window) {
-    const { startDesktopPreview } = await import("@harbor/desktop-sdk/devtools");
+    const { startDesktopPreview } = await import("@mistyberry/desktop-sdk/devtools");
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "ai-playground",

@@ -174,7 +174,7 @@ bash switch-kernel.sh --check
 
 ## 候选路由配套升级
 
-适用于 [Harbor.AppSdk 0.4.0](sdk.md#候选路由) 和 AI 库迁移 `0006_candidate_routing`。应用可以分别升级。已配置的对话、向量模型不会自动获得 Decision 或 Rerank 能力。
+适用于 [MistyBerry.AppSdk 0.4.0](sdk.md#候选路由) 和 AI 库迁移 `0006_candidate_routing`。应用可以分别升级。已配置的对话、向量模型不会自动获得 Decision 或 Rerank 能力。
 
 1. **准备恢复点。** 保留旧内核、Shell、应用归档和原有授权记录。备份系统库、私库和必要的受保护材料，验证恢复。在隔离的 AI 库副本运行迁移，核对完整性、原账目和空策略表。停服后再留一份迁移前的 AI 库快照。
 2. **切换内核和 Shell。** 先部署带哈希的新静态资源，保留旧入口依赖的资源。切换内核并核对就绪接口、AI 库版本、已有预算与应用授权，再切换 Shell 入口。未登录访问 `/api/system/ai/routing` 和 `/api/system/ai/routing/usage` 应被拒绝。

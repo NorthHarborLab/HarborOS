@@ -1,4 +1,4 @@
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 表示数据工作台驱动可直接映射为 HTTP 错误响应的业务异常

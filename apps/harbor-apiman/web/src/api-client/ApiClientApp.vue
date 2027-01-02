@@ -7,10 +7,10 @@ import {
   useAppLoading,
   type AppNavItem,
   type DesktopOpenParams,
-} from "@harbor/desktop-sdk";
-import AppLoadingOverlay from "@harbor/desktop-sdk/ui/AppLoadingOverlay.vue";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+} from "@mistyberry/desktop-sdk";
+import AppLoadingOverlay from "@mistyberry/desktop-sdk/ui/AppLoadingOverlay.vue";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 import { Plus, Radio, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { createApiClientModuleApi } from "./api";

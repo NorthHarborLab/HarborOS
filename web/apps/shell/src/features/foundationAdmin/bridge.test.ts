@@ -10,7 +10,7 @@ vi.mock("../auth/api", async (importOriginal) => ({
 }));
 const permissionsApp = {
   id: "permission-management",
-  packageName: "@harbor/permission-management",
+  packageName: "@mistyberry/permission-management",
   menuId: "identity.role",
   name: "角色权限",
   description: "统一管理后台角色、功能与数据列授权、权限目录中文展示及接口准入策略",

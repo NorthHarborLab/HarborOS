@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FolderTree } from "lucide-vue-next";
 
 const mockRequest = vi.hoisted(() => vi.fn());
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => {
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,

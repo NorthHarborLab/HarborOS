@@ -4,9 +4,9 @@ import type {
   DesktopAuditFilters,
   DesktopAuditKind,
   DesktopAuditRecord,
-} from "@harbor/desktop-sdk";
-import { observeTaskUpdates } from "@harbor/desktop-sdk";
-import type { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
+} from "@mistyberry/desktop-sdk";
+import { observeTaskUpdates } from "@mistyberry/desktop-sdk";
+import type { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
 import { onBeforeUnmount, reactive, ref, watch, type Ref } from "vue";
 import { errorMessage, errorStatus } from "./api";
 import { PAGE_SIZE } from "./definitions/constants";

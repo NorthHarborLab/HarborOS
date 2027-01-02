@@ -1,4 +1,4 @@
-import type { DesktopAiProvider } from "@harbor/desktop-sdk";
+import type { DesktopAiProvider } from "@mistyberry/desktop-sdk";
 import { reactive } from "vue";
 import { expect, it } from "vitest";
 import {

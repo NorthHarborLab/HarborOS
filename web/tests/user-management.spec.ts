@@ -40,7 +40,7 @@ interface UserRecord {
 
 const app: AppManifest = {
   id: "user-management",
-  packageName: "@harbor/user-management",
+  packageName: "@mistyberry/user-management",
   name: "用户管理",
   description: "管理平台管理员账号、组织与认证状态",
   icon: "UserRound",

@@ -4,7 +4,7 @@ import type {
   DesktopAiModelUsageSummary,
   DesktopAiUsageOverview,
   DesktopAiUsageSummary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type { LocalDateRange } from "./dateRange";
 
 export type InvocationView = "cli" | "records" | "usage";

@@ -13,7 +13,7 @@ const can = vi.fn(async (_resource: string, action: string) => action === "read"
 const buckets = vi.fn(async () => ({ items: [{ id: "bucket" }], total: 1 }));
 const providers = vi.fn(async () => ({ items: [{ id: "provider" }], total: 1 }));
 
-vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
+vi.mock("@mistyberry/desktop-sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createDesktopClient: () => ({ permissions: { can }, storageAdmin: { buckets, providers } }),
   useHarborDesktop: () => ({ readyPromise: Promise.resolve() }),
@@ -35,15 +35,15 @@ vi.mock("@harbor/desktop-sdk", async (importOriginal) => ({
     },
   }),
 }));
-vi.mock("@harbor/desktop-sdk/ui/useWindowSettings", () => ({ useWindowSettings() {} }));
-vi.mock("@harbor/desktop-sdk/ui/EnumTag.vue", () => ({ default: () => null }));
+vi.mock("@mistyberry/desktop-sdk/ui/useWindowSettings", () => ({ useWindowSettings() {} }));
+vi.mock("@mistyberry/desktop-sdk/ui/EnumTag.vue", () => ({ default: () => null }));
 vi.mock("./components/BucketEditorModal.vue", () => ({ default: () => null }));
 vi.mock("./components/BucketPermissionsModal.vue", () => ({ default: () => null }));
 vi.mock("./components/ProviderEditorModal.vue", () => ({ default: () => null }));
 vi.mock("./components/StorageSettingsModal.vue", () => ({ default: () => null }));
 
 // SDK 1.2 仅在挂载后提供表格实例，代理查询必须由应用显式触发。
-vi.mock("@harbor/desktop-sdk/ui/grid", () => ({
+vi.mock("@mistyberry/desktop-sdk/ui/grid", () => ({
   useVbenVxeGrid({
     gridOptions,
   }: {

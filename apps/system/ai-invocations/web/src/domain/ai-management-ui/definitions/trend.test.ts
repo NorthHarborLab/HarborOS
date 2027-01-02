@@ -1,4 +1,4 @@
-import type { DesktopAiDailyCost } from "@harbor/desktop-sdk";
+import type { DesktopAiDailyCost } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import { costTrendData, trendCurrencies } from "./trend";
 

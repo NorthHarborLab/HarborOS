@@ -1,6 +1,6 @@
 {
   "id": "host-monitor",
-  "packageName": "@harbor/host-monitor",
+  "packageName": "@mistyberry/host-monitor",
   "menuId": "host.monitor",
   "name": "MistyBerry Resources",
   "description": "监控并管理宿主机实时进程、CPU、GPU、温度、内存、磁盘与网卡性能、Linux 用户资源聚合、systemd 开机自启项以及进程端口与目录跨应用联动",

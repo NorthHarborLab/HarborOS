@@ -1,4 +1,4 @@
-import { setDesktopLocale } from "@harbor/desktop-sdk";
+import { setDesktopLocale } from "@mistyberry/desktop-sdk";
 import { afterEach, expect, it } from "vitest";
 import { secretErrorView } from "./errors";
 

@@ -1,4 +1,4 @@
-import type { DesktopHostGateway } from "@harbor/desktop-sdk";
+import type { DesktopHostGateway } from "@mistyberry/desktop-sdk";
 import { engineLabel } from "./definitions/constants";
 import { siteDraft, siteInput } from "./definitions/fields";
 import type { Client, Confirmation, Engine, Site, SiteDraft } from "./definitions/types";

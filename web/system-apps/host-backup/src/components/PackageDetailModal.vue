@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DesktopHostBackupItem } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopHostBackupItem } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import {
   destinationLabel,
   encryptionLabel,

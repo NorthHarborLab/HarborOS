@@ -1,6 +1,6 @@
 import type { AgentCatalog } from "./helpers/engineRoutes";
 import { tAgent } from "./agentLocale";
-import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@harbor/desktop-sdk";
+import type { DesktopDevEngineCatalog, DesktopDevEngineKind } from "@mistyberry/desktop-sdk";
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import type { ComposerParameters } from "./definitions/types";
 

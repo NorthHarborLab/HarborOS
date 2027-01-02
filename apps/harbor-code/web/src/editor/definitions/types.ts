@@ -9,7 +9,7 @@ import type {
   DesktopDevEditorTreeEntry,
   DesktopDevEditorWorkspaceItem,
   DesktopDevEditorWriteFileResult,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type EditorViewMode = "code" | "diff";
 

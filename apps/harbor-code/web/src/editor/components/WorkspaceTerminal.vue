@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useAppFeedback, type DesktopDevWorkbench } from "@harbor/desktop-sdk";
+import { useAppFeedback, type DesktopDevWorkbench } from "@mistyberry/desktop-sdk";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";

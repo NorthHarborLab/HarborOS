@@ -3,7 +3,7 @@ import {
   desktopLocale,
   type DesktopEnumDictionaries,
   type DesktopEnumDictionary,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, type ComputedRef } from "vue";
 
 export const BROWSER_MESSAGES = {

@@ -6,7 +6,7 @@ import type {
   DesktopHostDockerPruneTarget,
   DesktopHostDockerSortOrder,
   DesktopHostDockerStackAction,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 
 export type SemanticTone = "success" | "danger" | "warning" | "info" | "neutral";
 

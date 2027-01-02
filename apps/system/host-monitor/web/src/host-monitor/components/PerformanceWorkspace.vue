@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppLoadingState } from "@harbor/desktop-sdk";
+import { AppLoadingState } from "@mistyberry/desktop-sdk";
 import { Cpu, Gpu, HardDrive, MemoryStick, Network, Thermometer } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import type {

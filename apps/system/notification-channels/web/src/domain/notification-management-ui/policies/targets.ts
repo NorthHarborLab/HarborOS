@@ -1,7 +1,7 @@
 import type {
   DesktopNotificationLevelPolicy as Policy,
   DesktopNotificationTargetAccountOption as Account,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { desktopLocale, t } from "../i18n";
 
 export function matchesAccount(account: Account, keyword: string) {

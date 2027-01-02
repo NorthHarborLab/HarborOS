@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatUtcToDesktopDateTime } from "@harbor/desktop-sdk";
+import { formatUtcToDesktopDateTime } from "@mistyberry/desktop-sdk";
 defineProps<{
   title: string;
   task: string;

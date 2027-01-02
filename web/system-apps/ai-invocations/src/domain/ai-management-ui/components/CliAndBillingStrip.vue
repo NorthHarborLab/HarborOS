@@ -4,7 +4,7 @@ import type {
   DesktopAiCliEngineQuotaSummary,
   DesktopAiCliQuotasResponse,
   DesktopAiUsageOverview,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   CalendarClock,
   Coins,

@@ -1,4 +1,4 @@
-import { openAppIntent } from "@harbor/desktop-sdk";
+import { openAppIntent } from "@mistyberry/desktop-sdk";
 import { HOST_PORTS_ACTIONS, HOST_PORTS_RESOURCE } from "./definitions/permissions";
 import { buildDebugHttpEndpointIntent } from "./helpers";
 import type {

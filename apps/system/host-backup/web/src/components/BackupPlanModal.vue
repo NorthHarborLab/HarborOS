@@ -9,7 +9,7 @@ import {
   type DesktopHostBackupPlan,
   type DesktopHostBackupTargets,
   type DesktopSaveHostBackupPlanInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, ref, watch } from "vue";
 import { t } from "../backupMessages";
 import { initialPlanDraft, planToDraft, preparePlan } from "../definitions/fields";

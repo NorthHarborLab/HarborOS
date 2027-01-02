@@ -1,5 +1,5 @@
 import type { ScoutCommand, ScoutState } from "./scout";
-import type { DesktopAppBackend } from "@harbor/desktop-sdk";
+import type { DesktopAppBackend } from "@mistyberry/desktop-sdk";
 import type {
   BrowserBookmark,
   BrowserEngine,

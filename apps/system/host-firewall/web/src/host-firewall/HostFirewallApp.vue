@@ -7,7 +7,7 @@ import {
   FormModal,
   type AppNavItem,
   type DesktopHostFirewallPolicy,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   AlertTriangle,
   Ban,

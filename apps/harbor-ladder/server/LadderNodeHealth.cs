@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 将周期探测和故障切换交由独立运行的代理内核, 不需要桌面在线或反复发布配置

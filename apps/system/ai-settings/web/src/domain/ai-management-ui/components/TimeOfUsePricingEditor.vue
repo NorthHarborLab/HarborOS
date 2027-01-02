@@ -2,8 +2,8 @@
 import type {
   DesktopAiTokenPricingPeriod,
   DesktopAiTokenPricingTimeOfUse,
-} from "@harbor/desktop-sdk";
-import TimeZoneSelect from "@harbor/desktop-sdk/ui/TimeZoneSelect.vue";
+} from "@mistyberry/desktop-sdk";
+import TimeZoneSelect from "@mistyberry/desktop-sdk/ui/TimeZoneSelect.vue";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import {

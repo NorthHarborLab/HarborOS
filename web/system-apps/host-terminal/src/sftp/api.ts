@@ -1,4 +1,4 @@
-import { openAppIntent } from "@harbor/desktop-sdk";
+import { openAppIntent } from "@mistyberry/desktop-sdk";
 import {
   HOST_SFTP_ACTIONS,
   HOST_SFTP_RESOURCE,

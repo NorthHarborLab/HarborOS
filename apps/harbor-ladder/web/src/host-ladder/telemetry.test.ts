@@ -1,4 +1,4 @@
-import type { LadderRuntime, LadderState } from "@harbor/desktop-sdk";
+import type { LadderRuntime, LadderState } from "@mistyberry/desktop-sdk";
 import { describe, expect, it } from "vitest";
 import { applications, nodeTraffic, sample } from "./telemetry";
 function runtime(download: number): LadderRuntime {

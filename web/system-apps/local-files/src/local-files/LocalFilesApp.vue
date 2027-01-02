@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDesktopDateTime } from "@harbor/desktop-sdk/ui/dateTime";
+import { formatDesktopDateTime } from "@mistyberry/desktop-sdk/ui/dateTime";
 import {
   copyTextToClipboard,
   createDesktopClient,
@@ -22,12 +22,12 @@ import {
   type DesktopOpenParams,
   type DesktopSudoStatus,
   type DesktopWriteLocalFileContentInput,
-} from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid, TableRowMore, TableRowMoreItem } from "@harbor/desktop-sdk/ui/grid";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+} from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid, TableRowMore, TableRowMoreItem } from "@mistyberry/desktop-sdk/ui/grid";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import {
   ArrowLeft,
   ArrowRight,

@@ -1,5 +1,5 @@
 import { t } from "../locale";
-import type { DesktopDbEngine } from "@harbor/desktop-sdk";
+import type { DesktopDbEngine } from "@mistyberry/desktop-sdk";
 
 export const DEFAULT_SIDEBAR_WIDTH = 296;
 export const MIN_SIDEBAR_WIDTH = 230;

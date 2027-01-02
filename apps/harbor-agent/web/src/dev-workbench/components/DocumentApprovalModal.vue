@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import type {
   DesktopDevAttachment,
   DesktopDevAttachmentIndex,
   DesktopDevAttachmentPreview,
   DesktopDevAttachmentTarget,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { agentFeedback } from "../agentFeedback";
 import {

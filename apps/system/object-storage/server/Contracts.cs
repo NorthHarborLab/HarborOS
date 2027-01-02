@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Storage.Server;
+namespace MistyBerry.Storage.Server;
 
 /// <summary>
 /// 供应商配置与版本快照

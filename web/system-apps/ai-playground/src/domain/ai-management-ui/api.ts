@@ -1,5 +1,5 @@
-import { createDesktopClient } from "@harbor/desktop-sdk";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
+import { createDesktopClient } from "@mistyberry/desktop-sdk";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
 export function connectAi() {
   const client = createDesktopClient();
   const theme = bindModuleTheme(client);

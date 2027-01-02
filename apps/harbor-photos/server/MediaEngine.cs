@@ -1,9 +1,9 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 受文件服务逐片核权的媒体渲染与视频读取, 不接收用户提供的路径或命令
@@ -130,7 +130,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
     /// <summary>
     /// 共享推理与解码子进程资源池, 测试或静态解码未注入时使用默认上限
     /// </summary>
-    private static Harbor.Inference.CpuInferencePool? SharedPool;
+    private static MistyBerry.Inference.CpuInferencePool? SharedPool;
 
     /// <summary>
     /// 将受控工具名解析为可执行文件绝对路径, 兼容低优先级包装后收窄的子进程 PATH
@@ -242,7 +242,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
         }
 
         var start = BuildStart();
-        Harbor.Inference.CpuInferencePool.ConfigureLowPrioritySubprocess(start);
+        MistyBerry.Inference.CpuInferencePool.ConfigureLowPrioritySubprocess(start);
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
         using var stop = ct.Register(() =>
         {
@@ -861,7 +861,7 @@ internal sealed partial class MediaEngine(PhotoStore store, HarborKernelSdkClien
                 metrics.Add(stoppingToken.IsCancellationRequested ? "shutdown" : reason);
                 metrics.Add("cancelMs", Stopwatch.GetElapsedTime(cleanup).TotalMilliseconds);
             }
-            catch (Harbor.Inference.InferenceResourceLimitException)
+            catch (MistyBerry.Inference.InferenceResourceLimitException)
             {
                 // 进程树达到硬内存上限时退让并保留断点, 不计入媒体损坏重试
                 store.Metrics.Schedule.Observe(false);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../i18n";
-import type { DesktopHostDockerOverview, DesktopHostDockerPruneTarget } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import type { DesktopHostDockerOverview, DesktopHostDockerPruneTarget } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { computed, ref, watch } from "vue";
 import { PRUNE_TARGET_MAP, PRUNE_TARGET_OPTIONS } from "../definitions/constants";
 import { formatBytes } from "../helpers";

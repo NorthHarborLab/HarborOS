@@ -18,7 +18,7 @@ export function storageManagementApp(kind: DesktopStorageAdminKind): AppManifest
   if (kind === "local-files") {
     return {
       id: "local-files",
-      packageName: "@harbor/local-files",
+      packageName: "@mistyberry/local-files",
       menuId: "storage.local-file",
       name: "MistyBerry File",
       description: "统一浏览与管理宿主机本地文件与逻辑桶",
@@ -47,7 +47,7 @@ export function storageManagementApp(kind: DesktopStorageAdminKind): AppManifest
   }
   return {
     id: "object-storage",
-    packageName: "@harbor/object-storage",
+    packageName: "@mistyberry/object-storage",
     menuId: "storage.bucket",
     name: "对象存储",
     description: "统一配置对象存储供应商、逻辑桶、逐用户访问权限及缓存策略",

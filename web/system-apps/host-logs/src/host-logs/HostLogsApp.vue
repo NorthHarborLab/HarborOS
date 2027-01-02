@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { createDesktopClient, type DesktopOpenParams } from "@harbor/desktop-sdk";
-import FeedbackToast from "@harbor/desktop-sdk/ui/FeedbackToast.vue";
-import { bindModuleTheme } from "@harbor/desktop-sdk/ui/theme";
-import { useToastFeedback } from "@harbor/desktop-sdk/ui/useToastFeedback";
-import { useWindowSettings } from "@harbor/desktop-sdk/ui/useWindowSettings";
+import { createDesktopClient, type DesktopOpenParams } from "@mistyberry/desktop-sdk";
+import FeedbackToast from "@mistyberry/desktop-sdk/ui/FeedbackToast.vue";
+import { bindModuleTheme } from "@mistyberry/desktop-sdk/ui/theme";
+import { useToastFeedback } from "@mistyberry/desktop-sdk/ui/useToastFeedback";
+import { useWindowSettings } from "@mistyberry/desktop-sdk/ui/useWindowSettings";
 import { Blocks, PanelLeftClose, PanelLeftOpen, ScrollText } from "lucide-vue-next";
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { createLogsApi, errorMessage } from "./api";

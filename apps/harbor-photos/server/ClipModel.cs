@@ -1,9 +1,9 @@
-using Harbor.Inference;
+using MistyBerry.Inference;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
-namespace Harbor.Photos.Server;
+namespace MistyBerry.Photos.Server;
 
 /// <summary>
 /// 管理用户下载或导入的固定词表与权重, 串行运行一个限时的本机 CPU 工作器

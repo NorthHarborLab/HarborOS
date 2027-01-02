@@ -1,11 +1,11 @@
-import { desktopLocale } from "@harbor/desktop-sdk";
+import { desktopLocale } from "@mistyberry/desktop-sdk";
 
 // 中文原文作为键，缺少英文译文时由 TypeScript 报错。
 const english = {
   删除自动解锁档案: "Delete auto-unlock profile",
   "SMART 中文词条": "SMART dictionary entry",
-  "请选择 Harbor.Secrets 引用和可用字段":
-    "Choose a Harbor.Secrets reference and an available field.",
+  "请选择 MistyBerry.Secrets 引用和可用字段":
+    "Choose a MistyBerry.Secrets reference and an available field.",
   "挂载点必须为 /mnt/harbor/ 下的单个合法名称": "Use a single valid name under /mnt/harbor/.",
   确认删除: "Confirm deletion",
   保存: "Save",
@@ -27,7 +27,7 @@ const english = {
   "确定删除“{name}”并停止其自动解锁与挂载？":
     "Delete “{name}” and stop automatic unlocking and mounting?",
   映射名: "Mapper name",
-  "Harbor.Secrets 引用": "Harbor.Secrets reference",
+  "MistyBerry.Secrets 引用": "MistyBerry.Secrets reference",
   密钥字段: "Secret field",
   启动时自动解锁: "Unlock at startup",
   解锁后自动挂载: "Mount after unlocking",

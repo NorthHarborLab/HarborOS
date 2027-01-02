@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 验证私库跨实例写事务, 重启持久化与取消语义

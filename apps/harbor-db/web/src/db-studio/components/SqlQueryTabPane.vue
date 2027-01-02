@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
 import { Download, Play } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { buildDynamicResultColumns } from "../definitions/columns";

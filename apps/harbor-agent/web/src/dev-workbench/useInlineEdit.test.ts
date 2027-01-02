@@ -5,7 +5,7 @@ import type {
   DesktopDevSessionDetail,
   DesktopDevEngineCatalog,
   DesktopCreateDevSessionInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { parseNextPatch } from "./helpers/nextEdit";
 import { useInlineEdit, type EditContext } from "./useInlineEdit";
 import { checkEditSession, editingModel, editInput, replacementFrom } from "./helpers/inlineEdit";

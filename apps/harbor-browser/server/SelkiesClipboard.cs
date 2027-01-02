@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 每个观看连接独占一次复制请求, 只接收短时窗口中的首个非秘密纯文本变化

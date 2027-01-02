@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 import type { MindMemoryItemDto } from "./types";
 const messages = {
   review: { "zh-CN": "独立审议", "en-US": "Review" },

@@ -1,4 +1,4 @@
-import type { DesktopOpenParams, StorageBatchOperation } from "@harbor/desktop-sdk";
+import type { DesktopOpenParams, StorageBatchOperation } from "@mistyberry/desktop-sdk";
 import type { JsonValue } from "./types";
 
 export function parseJson(text: string): JsonValue {

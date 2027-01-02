@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 仅经已授权的内核代理管理单次会话的固定规格容器, 不向浏览器提供 Docker 套接字
@@ -139,7 +139,7 @@ internal sealed partial class SelkiesContainer(
     /// <returns>仅接收屏幕尺寸和固定模式的入口数组</returns>
     private static string StartupCommand()
     {
-        using var stream = typeof(SelkiesContainer).Assembly.GetManifestResourceStream("Harbor.Browser.Server.SelkiesStartup")
+        using var stream = typeof(SelkiesContainer).Assembly.GetManifestResourceStream("MistyBerry.Browser.Server.SelkiesStartup")
             ?? throw new InvalidOperationException("缺少容器启动入口");
         using var reader = new StreamReader(stream);
         return JsonSerializer.Serialize(new[] { "/bin/bash", "-c", reader.ReadToEnd(), "harbor-selkies" },

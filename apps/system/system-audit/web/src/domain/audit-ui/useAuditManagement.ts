@@ -7,7 +7,7 @@ import {
   type DesktopAuditFilters,
   type DesktopAuditKind,
   type DesktopAuditRecord,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { onBeforeUnmount, reactive, ref, watch, type Ref } from "vue";
 import { errorMessage, errorStatus } from "./api";
 import { PAGE_SIZE } from "./definitions/constants";

@@ -1,4 +1,4 @@
-import type { DesktopHostDockerImageItem } from "@harbor/desktop-sdk";
+import type { DesktopHostDockerImageItem } from "@mistyberry/desktop-sdk";
 import type { RegistryReference } from "./definitions/types";
 
 export function registryReferences(

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Harbor.Storage.Server;
+namespace MistyBerry.Storage.Server;
 
 /// <summary>
 /// 统一约束本地和远端的桶内路径

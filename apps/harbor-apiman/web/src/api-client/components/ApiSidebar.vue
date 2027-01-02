@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "../locale";
-import AppIcon from "@harbor/desktop-sdk/ui/AppIcon.vue";
-import AppPageTransition from "@harbor/desktop-sdk/ui/AppPageTransition.vue";
+import AppIcon from "@mistyberry/desktop-sdk/ui/AppIcon.vue";
+import AppPageTransition from "@mistyberry/desktop-sdk/ui/AppPageTransition.vue";
 import { ChevronDown, ChevronRight, FolderPlus, History, Search, Trash2, X } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import type {

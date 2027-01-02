@@ -2,7 +2,7 @@ import type {
   DesktopDevSession,
   DesktopDevSessionDetail,
   DesktopDevEngineKind,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 export function checkEditSession(
   row: DesktopDevSession,
   workspace: string,

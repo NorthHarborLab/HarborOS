@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import type { DesktopDevSession, DesktopDevTeam } from "@harbor/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import type { DesktopDevSession, DesktopDevTeam } from "@mistyberry/desktop-sdk";
 import { agentFeedback, tFeedback } from "../agentFeedback";
 import { automaticStop, runOnlineTeam } from "../helpers/teamAutomation";
 import type { TeamApi, TeamMember } from "../helpers/worktreeTeam";

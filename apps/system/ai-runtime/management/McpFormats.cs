@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Tomlyn.Parsing;
 using Tomlyn.Syntax;
 
-namespace Harbor.AiRuntime;
+namespace MistyBerry.AiRuntime;
 
 /// <summary>
 /// 仅将显式声明的 MCP 服务映射到引擎原生格式, 从不启动服务

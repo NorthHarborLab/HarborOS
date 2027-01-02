@@ -3,7 +3,7 @@ import type {
   DesktopDevEngineCatalog,
   DesktopDevGitStatus,
   DesktopDevGitDiffQuery,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   commitContext,
   commitMessageRequest,
@@ -161,7 +161,7 @@ function createEngineCatalog(
   };
 }
 
-describe("提交消息模型目录委托 Harbor.AI 缓存与刷新", () => {
+describe("提交消息模型目录委托 MistyBerry.AI 缓存与刷新", () => {
   it("默认查询不携带 refresh，手动刷新向本机 CLI 透传 refresh 标志，并拒绝引擎错位响应", async () => {
     const now = new Date(2026, 11, 24, 9, 0, 0).toISOString();
     const discoverEngine = vi

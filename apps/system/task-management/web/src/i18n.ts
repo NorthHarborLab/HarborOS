@@ -1,4 +1,4 @@
-import { createTranslator } from "@harbor/desktop-sdk";
+import { createTranslator } from "@mistyberry/desktop-sdk";
 
 export const t = createTranslator({
   appName: { "zh-CN": "任务管理", "en-US": "Task Scheduler" },

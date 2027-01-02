@@ -19,7 +19,7 @@ import type {
   DesktopRedisKeysQuery,
   DesktopRedisKeyValue,
   DesktopRedisSaveKeyInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import type {
   DesktopDbAvailableSecret,
   DesktopDbConnection,

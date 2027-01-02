@@ -3,7 +3,7 @@ import type {
   DesktopFileHandlerDefinition,
   DesktopWidgetDefinition,
   createDesktopClient,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { t } from "./i18n";
 
 export type StoreDesktopClient = ReturnType<typeof createDesktopClient>;

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.AiRuntime.Tests;
+namespace MistyBerry.AiRuntime.Tests;
 
 /// <summary>
 /// 独立校验 agy 与 Codex 的发现及配额协议

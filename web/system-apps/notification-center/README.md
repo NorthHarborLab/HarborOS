@@ -14,7 +14,7 @@
 | --------------- | ----------------------------------------------------------------------- |
 | 应用 ID         | `notification-center`                                                   |
 | 工程包名 / 版本 | `@desktop/notification-center` / `1.0.28`                               |
-| 安装清单包名    | `@harbor/notification-center`                                           |
+| 安装清单包名    | `@mistyberry/notification-center`                                           |
 | 菜单绑定        | `system`                                                                |
 | 启动权限模式    | `all`                                                                   |
 | 启动权限        | `notification.inbox/read`                                               |

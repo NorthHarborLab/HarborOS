@@ -533,14 +533,14 @@ async function installWorkspaceApps(page: Page) {
           id: "desktop-example",
           name: "桌面实验室",
           menuId: "laboratory",
-          packageName: "@harbor/laboratory",
+          packageName: "@mistyberry/laboratory",
           icon: "FlaskConical",
         },
         {
           id: "desktop-reports",
           name: "报表中心",
           menuId: "reports",
-          packageName: "@harbor/reports",
+          packageName: "@mistyberry/reports",
           icon: "ChartColumn",
         },
       ].map((app) => ({
@@ -656,7 +656,7 @@ test("layout framework windows keep pinned order, obey minimum sizes and show pa
     Number(await opened.window.evaluate((element) => getComputedStyle(element).zIndex)),
   ).toBeGreaterThan(Number(await reports.evaluate((element) => getComputedStyle(element).zIndex)));
   await opened.window.getByRole("button", { name: "模块信息", exact: true }).click();
-  await expect(opened.window.getByText("@harbor/laboratory", { exact: true })).toBeVisible();
+  await expect(opened.window.getByText("@mistyberry/laboratory", { exact: true })).toBeVisible();
   await opened.window.getByRole("button", { name: "模块信息", exact: true }).click();
   const handle = await opened.window.locator(".resize-se").boundingBox();
   if (!handle) throw new Error("Missing resize handle");
@@ -737,7 +737,7 @@ test("layout desktop context menu creates folders and icon actions persist names
   await renamed.click({ button: "right" });
   await menu.getByRole("menuitem", { name: "属性", exact: true }).click();
   const properties = page.getByRole("dialog", { name: "图标属性" });
-  await expect(properties.getByText("@harbor/laboratory", { exact: true })).toBeVisible();
+  await expect(properties.getByText("@mistyberry/laboratory", { exact: true })).toBeVisible();
   await expect(properties.getByText("1.0.0", { exact: true })).toBeVisible();
   await properties.getByRole("button", { name: "关闭", exact: true }).last().click();
   await expect(properties).not.toBeVisible();

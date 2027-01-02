@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createFallbackUuid } from "@harbor/desktop-sdk";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
 import {
   Binary,
   Check,

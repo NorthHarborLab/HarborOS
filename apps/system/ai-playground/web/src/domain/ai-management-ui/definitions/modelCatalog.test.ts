@@ -1,4 +1,4 @@
-import type { DesktopAiOption } from "@harbor/desktop-sdk";
+import type { DesktopAiOption } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import {
   embeddingCatalog,

@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Gateway.Server;
+namespace MistyBerry.Gateway.Server;
 
 /// <summary>
 /// 管理引擎状态, 上游探测和配置发布

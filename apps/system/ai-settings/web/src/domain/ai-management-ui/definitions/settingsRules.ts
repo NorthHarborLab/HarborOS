@@ -6,8 +6,8 @@ import type {
   DesktopAiTokenPricing,
   DesktopAiTokenPricingPeriod,
   DesktopAiTokenPricingTimeOfUse,
-} from "@harbor/desktop-sdk";
-import { isValidIanaTimeZone, parseAiSpeechSettings } from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
+import { isValidIanaTimeZone, parseAiSpeechSettings } from "@mistyberry/desktop-sdk";
 import { t } from "../i18n";
 import { plainDto } from "./plainDto";
 import type { SettingsRow, SettingsSection } from "./types";

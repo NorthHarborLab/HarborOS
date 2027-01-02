@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 账号引擎配置和绑定该账号的启动规格摘要, 不通过桌面或主脑接口返回摘要

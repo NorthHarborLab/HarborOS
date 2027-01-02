@@ -6,13 +6,13 @@ using System.IO.Compression;
 using System.Security;
 using System.Text;
 using System.Text.Json;
-using Harbor.AppSdk;
-using Harbor.DataStudio.Drivers;
+using MistyBerry.AppSdk;
+using MistyBerry.DataStudio.Drivers;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using Npgsql;
 
-namespace Harbor.DataStudio;
+namespace MistyBerry.DataStudio;
 
 /// <summary>
 /// 提供多格式流式数据导出(含零反射 OpenXML XLSX 与 SQL 转储), 四模式数据导入向导, 大型 SQL 脚本流式执行与主键游标数据同步服务

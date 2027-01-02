@@ -1,4 +1,4 @@
-import { createTranslator, setDesktopLocale } from "@harbor/desktop-sdk";
+import { createTranslator, setDesktopLocale } from "@mistyberry/desktop-sdk";
 
 export const uiMessages = createTranslator({
   analyzedSummary: {

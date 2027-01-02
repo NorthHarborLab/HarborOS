@@ -3,7 +3,7 @@ import type {
   DesktopAuditFieldName,
   DesktopAuditKind,
   DesktopAuditStats,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { Filter, RefreshCw } from "lucide-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorMessage, errorStatus } from "../api";

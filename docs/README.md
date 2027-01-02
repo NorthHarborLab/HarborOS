@@ -14,7 +14,7 @@
 | 离线判断中文偏好范围 | [模型导入、启用与回退](offline-decision.md)、[独立实测](testing.md#离线分类验收) |
 | 接入线上决策服务 | [渠道授权与协议](online-decision.md)、[回环验收](testing.md#线上决策验收) |
 | 主脑成长与资料 | [设计边界](adr/0053-mind-evolution.md)、[应用说明](../apps/harbor-mind/README.md) | [成长与资料验收](testing.md#主脑成长与资料验收) |
-| 受控执行与离线交接 | [主脑工作台](adr/0052-mind-local-workflows.md)、[探索舱](../apps/harbor-browser/README.md)、[离线恢复](../sdk/Harbor.Ark/README.md) | [测试矩阵](testing.md#工作台与离线交接验收) |
+| 受控执行与离线交接 | [主脑工作台](adr/0052-mind-local-workflows.md)、[探索舱](../apps/harbor-browser/README.md)、[离线恢复](../sdk/MistyBerry.Ark/README.md) | [测试矩阵](testing.md#工作台与离线交接验收) |
 | 本地重排与主脑复核 | [排序范围](adr/0049-local-rerank.md)、[派工与唤醒](adr/0050-mind-readonly.md)、[项目记忆和流程复用](adr/0051-mind-memory.md) | [主脑原生跨应用验收](testing.md#主脑原生跨应用验收) |
 | 配置和验证 AI 候选路由 | [路由决策](adr/0046-ai-capability-routing.md)、[SDK 契约](sdk.md#候选路由)、[配套升级](deployment.md#候选路由配套升级)与[端到端验收](testing.md#候选路由验收) |
 | 开发或验收主脑 | [工作台与语音](../apps/harbor-mind/README.md) · [事件恢复与只读交付](adr/0045-mind-reliable-delivery.md) | [滚动与波形](testing.md#主脑对话工作台验收) · [原生跨应用](testing.md#主脑原生跨应用验收) |

@@ -1,9 +1,9 @@
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
-namespace Harbor.Ladder.Server;
+namespace MistyBerry.Ladder.Server;
 
 /// <summary>
 /// 通过通用 IHarborKernelSdkClient 宿主机执行能力调用管理员预装程序

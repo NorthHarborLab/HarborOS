@@ -1,4 +1,4 @@
-import { createFallbackUuid } from "@harbor/desktop-sdk";
+import { createFallbackUuid } from "@mistyberry/desktop-sdk";
 import { escapeCsvCell } from "../../helpers/exportAndGrid";
 import { formatQualifiedTableName, quoteSqlIdentifier } from "../../helpers/sqlGenerator";
 import type {

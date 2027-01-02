@@ -2,9 +2,9 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 使用内核密钥库托管的主密钥与账号级 HKDF 派生密钥对浏览器个人会话仓执行 AES-256-GCM 认证加密封存与解封
@@ -12,7 +12,7 @@ namespace Harbor.Browser.Server;
 public static class ProfileVaultCrypto
 {
     /// <summary>
-    /// 存放在 Harbor.Kernel SecretVault 中的会话仓主密钥键名
+    /// 存放在 MistyBerry.Kernel SecretVault 中的会话仓主密钥键名
     /// </summary>
     public const string SecretVaultMasterKeyName = "harbor-browser-vault-master-key-v1";
 

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Xunit;
 
-namespace Harbor.Ladder.Server.Tests;
+namespace MistyBerry.Ladder.Server.Tests;
 
 /// <summary>
 /// 验证虚拟网卡识别与快捷分流的草稿边界

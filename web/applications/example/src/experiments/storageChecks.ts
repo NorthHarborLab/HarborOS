@@ -1,4 +1,4 @@
-import type { StorageService } from "@harbor/desktop-sdk";
+import type { StorageService } from "@mistyberry/desktop-sdk";
 
 /** Runs against the supplied SDK storage; never clears or overwrites unrelated keys. */
 export async function checkStorage(storage: StorageService): Promise<string[]> {

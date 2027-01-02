@@ -4,8 +4,8 @@ import { feedback } from "../desktop";
 import type {
   DesktopHostDockerContainerItem,
   DesktopHostDockerExecTicketInput,
-} from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+} from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { RotateCw, Terminal as TerminalIcon } from "lucide-vue-next";

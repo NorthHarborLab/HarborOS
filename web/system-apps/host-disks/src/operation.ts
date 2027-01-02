@@ -2,7 +2,7 @@ import type {
   DesktopHostDiskPreviewInput,
   DesktopHostDiskPreviewResult,
   DesktopHostDiskSubmitInput,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { validMount } from "./rules";
 import type { Action, Draft } from "./definitions/types";
 export function initial(a: Action, key: string): Draft {

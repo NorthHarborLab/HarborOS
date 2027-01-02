@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import DateRangePicker from "@harbor/desktop-sdk/ui/DateRangePicker.vue";
-import type { DesktopAuditFieldName } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
+import DateRangePicker from "@mistyberry/desktop-sdk/ui/DateRangePicker.vue";
+import type { DesktopAuditFieldName } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
 import { ref, watch } from "vue";
 import { categoryLabels, outcomeLabels } from "../definitions/constants";
 import { cloneAuditFilters } from "../definitions/filters";

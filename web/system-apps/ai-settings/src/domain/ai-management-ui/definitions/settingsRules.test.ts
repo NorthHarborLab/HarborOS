@@ -1,4 +1,4 @@
-import type { DesktopAiModel, DesktopAiProvider } from "@harbor/desktop-sdk";
+import type { DesktopAiModel, DesktopAiProvider } from "@mistyberry/desktop-sdk";
 import { expect, it } from "vitest";
 import {
   capabilityTokens,

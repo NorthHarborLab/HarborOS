@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { DesktopTask } from "@harbor/desktop-sdk";
-import FormModal from "@harbor/desktop-sdk/ui/FormModal.vue";
-import { useVbenVxeGrid } from "@harbor/desktop-sdk/ui/grid";
-import { useFormDraft } from "@harbor/desktop-sdk/ui/useFormDraft";
+import type { DesktopTask } from "@mistyberry/desktop-sdk";
+import FormModal from "@mistyberry/desktop-sdk/ui/FormModal.vue";
+import { useVbenVxeGrid } from "@mistyberry/desktop-sdk/ui/grid";
+import { useFormDraft } from "@mistyberry/desktop-sdk/ui/useFormDraft";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import type { DesktopClient, RecordResult } from "../definitions/types";
 

@@ -1,6 +1,6 @@
-using static Harbor.Files.Server.HostLocalFileExecutor;
+using static MistyBerry.Files.Server.HostLocalFileExecutor;
 
-namespace Harbor.Files.Server;
+namespace MistyBerry.Files.Server;
 
 /// <summary>
 /// 为文件管理本人确认的库操作执行禁止覆盖的同设备重命名

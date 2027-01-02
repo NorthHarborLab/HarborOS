@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>harbor-kernel</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations/**/*.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MistyBerry.Sqlite/MistyBerry.Sqlite.csproj" />
+    <ProjectReference Include="../MistyBerry.Crypto/MistyBerry.Crypto.csproj" />
+    <ProjectReference Include="../MistyBerry.HostBridge/MistyBerry.HostBridge.csproj" />
+    <ProjectReference Include="../../sdk/MistyBerry.AppSdk/MistyBerry.AppSdk.csproj" />
+    <ProjectReference Include="../../sdk/MistyBerry.Inference/MistyBerry.Inference.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MistyBerry.Kernel.Tests" />
+  </ItemGroup>
+</Project>

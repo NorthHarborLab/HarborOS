@@ -1,4 +1,4 @@
-import type { DesktopHostRepositoryPackageItem } from "@harbor/desktop-sdk";
+import type { DesktopHostRepositoryPackageItem } from "@mistyberry/desktop-sdk";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { orderRepositoryItems, readCatalog, repositoryQuery } from "./host-packages/catalog";

@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using static Harbor.Mind.Server.MindWorkshopEndpoints;
+using static MistyBerry.Mind.Server.MindWorkshopEndpoints;
 
-namespace Harbor.Mind.Server;
+namespace MistyBerry.Mind.Server;
 
 /// <summary>
 /// 在明确目标和版本上处理本地资料与用户反馈

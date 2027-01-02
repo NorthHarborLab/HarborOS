@@ -1,6 +1,6 @@
 {
   "id": "notification-center",
-  "packageName": "@harbor/notification-center",
+  "packageName": "@mistyberry/notification-center",
   "name": "通知中心",
   "description": "查看系统消息与业务通知",
   "icon": "Mail",

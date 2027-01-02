@@ -1,4 +1,4 @@
-import type { DesktopDevKnowledgeItem, DesktopDevKnowledgeSelection } from "@harbor/desktop-sdk";
+import type { DesktopDevKnowledgeItem, DesktopDevKnowledgeSelection } from "@mistyberry/desktop-sdk";
 
 export interface DraftKnowledge {
   selection: DesktopDevKnowledgeSelection;

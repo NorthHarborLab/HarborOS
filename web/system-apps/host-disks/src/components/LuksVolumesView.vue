@@ -3,7 +3,7 @@ import type {
   DesktopHostDiskTopology,
   DesktopHostLuksProfile as Profile,
   DesktopHostLuksProfileList,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import { ref, computed } from "vue";
 import { useWorkspace } from "../api";
 import { useDiskGrid } from "../grid";
@@ -66,7 +66,7 @@ function unlock(row: Profile) {
           :aria-pressed="profiles"
           @click="profiles = true"
         >
-          密钥托管与自动解锁档案 · Harbor.Secrets
+          密钥托管与自动解锁档案 · MistyBerry.Secrets
         </button>
       </nav>
       <button

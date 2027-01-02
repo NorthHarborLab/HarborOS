@@ -1,6 +1,6 @@
 {
   "id": "task-management",
-  "packageName": "@harbor/task-management",
+  "packageName": "@mistyberry/task-management",
   "menuId": "task.schedule",
   "name": "任务管理",
   "description": "管理周期任务、执行器与执行历史",

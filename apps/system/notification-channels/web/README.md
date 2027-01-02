@@ -8,14 +8,14 @@
 
 “级别投递策略”按普通通知、重要警告、紧急告警分配活跃用户。候选卡片展示邮箱就绪状态和已绑定的 Telegram 昵称与用户名。未指定接收人时按启用的策略选择目标，个人通知策略决定接收渠道。关闭策略或清空分配可停止对应级别的自动分配。
 
-相关业务见[Notification 接口](../../../../kernel/Harbor.Kernel/SystemTools/NotificationEndpoints.cs)。权限、并发和持久化以服务端实际结果为准。
+相关业务见[Notification 接口](../../../../kernel/MistyBerry.Kernel/SystemTools/NotificationEndpoints.cs)。权限、并发和持久化以服务端实际结果为准。
 
 ## 清单与权限
 
 | 项目        | 当前源码声明                                                                    |
 | ----------- | ------------------------------------------------------------------------------- |
 | 应用 ID     | `notification-channels`                                                         |
-| 包名 / 版本 | `@harbor/notification-channels` / `1.1.2`                                      |
+| 包名 / 版本 | `@mistyberry/notification-channels` / `1.1.2`                                      |
 | 菜单绑定    | `notification.channel`                                                          |
 | 启动权限    | `notification.channel/read`                                                     |
 | 可选动作    | `notification.channel/edit`、`notification.channel/test`、`secret.vault/read`   |

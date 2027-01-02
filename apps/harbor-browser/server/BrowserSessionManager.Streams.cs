@@ -1,8 +1,8 @@
 using System.Net.WebSockets;
 using System.Text.Json;
-using Harbor.AppSdk;
+using MistyBerry.AppSdk;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 管理同屏观看者与输入通道, 管道回调不等待慢速网络写入

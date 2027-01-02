@@ -21,5 +21,5 @@
 定向检查使用以下命令。激活失败用 SQLite 事务触发器模拟提交中止，回执中断通过在独立库中重建中间状态验证。这些测试未在真实磁盘上执行写满或断电。
 
 ```bash
-dotnet test tests/Harbor.Kernel.Tests/Harbor.Kernel.Tests.csproj --no-restore -c Release -m:1 --filter 'FullyQualifiedName~ApprovedPackage|FullyQualifiedName~OperationReceiptTests'
+dotnet test tests/MistyBerry.Kernel.Tests/MistyBerry.Kernel.Tests.csproj --no-restore -c Release -m:1 --filter 'FullyQualifiedName~ApprovedPackage|FullyQualifiedName~OperationReceiptTests'
 ```

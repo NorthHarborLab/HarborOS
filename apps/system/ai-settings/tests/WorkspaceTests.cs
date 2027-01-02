@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
 using Xunit;
 
-namespace Harbor.AiSettings.Tests;
+namespace MistyBerry.AiSettings.Tests;
 
 /// <summary>
 /// 在临时用户目录验证桌面配置管理, 不访问登录账号的原生文件

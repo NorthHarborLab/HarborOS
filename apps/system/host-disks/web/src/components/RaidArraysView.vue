@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { riskText } from "../riskText";
 import { t as tr } from "../text";
-import type { DesktopHostDiskTopology } from "@harbor/desktop-sdk";
+import type { DesktopHostDiskTopology } from "@mistyberry/desktop-sdk";
 import { computed } from "vue";
 import { useWorkspace } from "../api";
 import { raidColumns } from "../definitions/columns";

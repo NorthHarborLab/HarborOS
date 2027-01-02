@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Text;
-using Harbor.AppSdk;
-using Harbor.HostBridge;
+using MistyBerry.AppSdk;
+using MistyBerry.HostBridge;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Xunit;
 
-namespace Harbor.Kernel.Tests;
+namespace MistyBerry.Kernel.Tests;
 
 /// <summary>
 /// 通过测试进程独享套接字验证三个独立管理应用和真实内核

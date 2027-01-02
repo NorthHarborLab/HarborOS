@@ -133,13 +133,13 @@ describe("fileIcons 30+ fine-grained categories & semantic colors", () => {
         expectedPreview: "code",
       },
       {
-        name: "Harbor.Storage.csproj",
+        name: "MistyBerry.Storage.csproj",
         expectedCategory: "dotnet-project",
         expectedLang: "xml",
         expectedPreview: "xml",
       },
       {
-        name: "Harbor.slnx",
+        name: "MistyBerry.slnx",
         expectedCategory: "dotnet-project",
         expectedLang: "xml",
         expectedPreview: "xml",
@@ -484,7 +484,7 @@ describe("markdownAst zero-XSS block & inline parser", () => {
       "# MistyBerry 本机文件引擎",
       "",
       "> [!WARNING]",
-      "> 特权操作必须通过 **Harbor.HostAgent** 审计执行。",
+      "> 特权操作必须通过 **MistyBerry.HostAgent** 审计执行。",
       "",
       "| 模块 | 对齐 | 状态 |",
       "| :--- | :---: | ---: |",
@@ -507,7 +507,7 @@ describe("markdownAst zero-XSS block & inline parser", () => {
     expect(ast[0]).toMatchObject({
       kind: "heading",
       level: 1,
-      id: "harbor-本机文件引擎",
+      id: "mistyberry-本机文件引擎",
     });
 
     expect(ast[1]).toMatchObject({

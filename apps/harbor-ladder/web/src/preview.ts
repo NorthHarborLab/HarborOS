@@ -1,5 +1,5 @@
-import type { LadderState, LadderChange, LadderImport, LadderSetInput } from "@harbor/desktop-sdk";
-import type { DesktopPreviewOptions } from "@harbor/desktop-sdk/devtools";
+import type { LadderState, LadderChange, LadderImport, LadderSetInput } from "@mistyberry/desktop-sdk";
+import type { DesktopPreviewOptions } from "@mistyberry/desktop-sdk/devtools";
 export function previewData(): Pick<DesktopPreviewOptions, "permissions" | "handlers"> {
   const apps = [
     "Google Chrome",

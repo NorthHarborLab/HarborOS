@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Harbor.Browser.Server;
+namespace MistyBerry.Browser.Server;
 
 /// <summary>
 /// 表示携带 HTTP 状态码, 稳定机器错误码与中英双语提示的浏览器业务异常

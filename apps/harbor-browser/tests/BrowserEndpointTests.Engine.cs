@@ -1,13 +1,13 @@
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
-using Harbor.AppSdk;
-using Harbor.AppSdk.Testing;
-using Harbor.Browser.Server;
-using Harbor.Sqlite;
+using MistyBerry.AppSdk;
+using MistyBerry.AppSdk.Testing;
+using MistyBerry.Browser.Server;
+using MistyBerry.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Harbor.Browser.Tests;
+namespace MistyBerry.Browser.Tests;
 
 /// <summary>
 /// 通过真实路由验证引擎设置的账号隔离, 运行中会话一致性与主脑契约
@@ -363,7 +363,7 @@ public sealed partial class BrowserEndpointTests
 
         var path = Path.Combine(_root, "upgrade.db");
         var migrations = SqliteEmbeddedMigrations.LoadFromAssembly(typeof(BrowserStore).Assembly,
-            "Harbor.Browser.Server.Migrations.");
+            "MistyBerry.Browser.Server.Migrations.");
         await using (var db = new SqliteDatabase(path))
         {
             await db.ApplyMigrationsAsync(migrations.Where(m => m.Version <= 3).ToArray());

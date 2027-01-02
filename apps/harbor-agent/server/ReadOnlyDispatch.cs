@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Harbor.Agent.Server;
+namespace MistyBerry.Agent.Server;
 
 /// <summary>
 /// 在前台身份有效时打开只读流, 后台仅消费该流, 再用查询请求的身份复核工作区

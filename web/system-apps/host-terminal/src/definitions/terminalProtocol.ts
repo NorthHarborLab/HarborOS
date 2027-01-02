@@ -3,7 +3,7 @@ import type {
   DesktopRemoteHostProbeResult,
   DesktopTerminalClientFrame,
   DesktopTerminalServerFrame,
-} from "@harbor/desktop-sdk";
+} from "@mistyberry/desktop-sdk";
 import {
   DEFAULT_TERMINAL_COLS,
   DEFAULT_TERMINAL_FONT_SIZE,
