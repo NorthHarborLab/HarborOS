@@ -66,6 +66,30 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// 本机发布者旧品牌默认名随启动迁移, 已自定义的名称保持不变
+    /// </summary>
+    /// <returns>版本化品牌迁移回归任务</returns>
+    [Fact]
+    public async Task BuiltinPublisherLegacyBrandMigratesWithoutOverwritingCustomName()
+    {
+        await StartKernelAsync();
+        var publisher = _app!.Services.GetRequiredService<LocalPublisherKeyStore>();
+        var db = _app.Services.GetRequiredService<MistyBerry.Sqlite.SqliteDatabase>();
+        await db.ExecuteWriteAsync("UPDATE trusted_publishers SET name = 'HarborOS Local Publisher' WHERE key_id = $id",
+            p => p.AddWithValue("$id", publisher.KeyId));
+        await publisher.EnsureSeededAsync(db);
+        var displayName = await db.QuerySingleOrDefaultAsync("SELECT name FROM trusted_publishers WHERE key_id = $id",
+            r => r.GetString(0), p => p.AddWithValue("$id", publisher.KeyId));
+        Assert.Equal(LocalPublisherKeyStore.BuiltinPublisherName, displayName);
+        await db.ExecuteWriteAsync("UPDATE trusted_publishers SET name = 'Custom Publisher' WHERE key_id = $id",
+            p => p.AddWithValue("$id", publisher.KeyId));
+        await publisher.EnsureSeededAsync(db);
+        displayName = await db.QuerySingleOrDefaultAsync("SELECT name FROM trusted_publishers WHERE key_id = $id",
+            r => r.GetString(0), p => p.AddWithValue("$id", publisher.KeyId));
+        Assert.Equal("Custom Publisher", displayName);
+    }
+
+    /// <summary>
     /// 桌面事件流仍在线时关闭内核, 核验真实的按需进程和套接字均被收回
     /// </summary>
     /// <returns>内核停机回归任务</returns>
