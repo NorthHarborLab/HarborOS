@@ -378,7 +378,7 @@ watch(
               <small v-else-if="catalog">
                 {{
                   custom
-                    ? "Harbor API"
+                    ? "MistyBerry API"
                     : catalog.accountType === "chatgpt"
                       ? "ChatGPT"
                       : catalog.accountType || "本机配置"

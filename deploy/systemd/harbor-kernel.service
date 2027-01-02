@@ -1,5 +1,5 @@
 [Unit]
-Description=HarborOS Native AOT Microkernel
+Description=MistyBerry Native AOT Microkernel
 After=network-online.target harbor-host-agent.service
 Wants=network-online.target harbor-host-agent.service
 

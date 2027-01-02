@@ -1,6 +1,6 @@
-# Harbor AI Runtime 本机管理（1.1 起）
+# MistyBerry AI Runtime 本机管理（1.1 起）
 
-软件中心安装或升级 `ai-runtime` 后，在需要同步的 Linux 账号下运行。示例沿用默认数据目录，要求当前用户有权执行这个已安装程序。其他用户可使用受信发布者提供的同版本工具。禁止用 sudo 代替目标账号运行。管理命令独立于常驻进程，常驻服务和模型没有写入入口。1.2.0 起还可使用[AI 配置的受控管理页](../ai-settings/web/README.md)。两个入口共用归属记录，操作前请核对完整清单。Harbor Agent 的技能目录与原生工具仍通过原 SDK 发现。
+软件中心安装或升级 `ai-runtime` 后，在需要同步的 Linux 账号下运行。示例沿用默认数据目录，要求当前用户有权执行这个已安装程序。其他用户可使用受信发布者提供的同版本工具。禁止用 sudo 代替目标账号运行。管理命令独立于常驻进程，常驻服务和模型没有写入入口。1.2.0 起还可使用[AI 配置的受控管理页](../ai-settings/web/README.md)。两个入口共用归属记录，操作前请核对完整清单。MistyBerry Agent 的技能目录与原生工具仍通过原 SDK 发现。
 
 ## 能力边界
 
@@ -9,7 +9,7 @@
 | Codex | App Server，模型和额度、技能、历史、归档、分叉、续接、追加消息、中断、审批及工具目录 | `~/.codex/skills` 和 `~/.codex/config.toml`，HTTP 可引用令牌环境变量 |
 | agy | 工作区、洁净室与发现统一使用 ACP，支持按能力续接、历史、分叉、审批、取消、命令、模式、模型与用量 | `~/.gemini/config/skills` 和 `~/.gemini/config/mcp_config.json` |
 | [OpenCode](https://opencode.ai/docs/cli/acp/) | `opencode acp`，按声明开放计划、构建、历史、续接和整段分叉 | [技能](https://opencode.ai/docs/skills/)位于 `~/.config/opencode/skills`，[MCP](https://opencode.ai/docs/mcp-servers/) 写入 `~/.config/opencode/opencode.json` 的 `mcp` |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) | `dsh acp`，分组模型、推理档位、历史关联和续接 | `~/.dsh/skills`。`~/.config/harbor-ai-runtime/deepseek-harness.json` 是 Harbor 托管的服务清单，经摘要检查后通过 ACP 注入 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) | `dsh acp`，分组模型、推理档位、历史关联和续接 | `~/.dsh/skills`。`~/.config/harbor-ai-runtime/deepseek-harness.json` 是 MistyBerry 托管的服务清单，经摘要检查后通过 ACP 注入 |
 | Cursor | `cursor-agent acp`，需完成本机登录，依据握手开放历史加载、输入与模式 | `~/.cursor/skills` 和 `~/.cursor/mcp.json` 的 `mcpServers` |
 | 原生 API | 内核已配置的 OpenAI 兼容模型，支持流式响应和工具调用 | 只使用本次请求显式提供的消息和工具，不加载 CLI 配置、技能或 MCP，不追加默认提示词 |
 
@@ -20,7 +20,7 @@
 在工作区所属 Linux 账号下安装所需的程序，先检查 `opencode --version`、`dsh --version` 或 `cursor-agent --version`。安装目录不在搜索路径时，在 AI 配置中指定可执行文件的绝对路径。脚本入口使用的 Node 等依赖也必须在该账号的启动环境内可用。
 
 - OpenCode 在终端使用 `opencode auth login` 与 `opencode auth list` 管理供应商。Skill 名称限 64 个字符，使用小写字母、数字和单个连字符分段。
-- DeepSeek Harness 通过 `dsh web` 管理供应商。核对 ACP 配置使用的提供商与模型。stdio 服务使用绝对命令路径，服务名最多 32 个字符。仅在 Harbor 发起的新建和续接请求中传入已托管的服务。
+- DeepSeek Harness 通过 `dsh web` 管理供应商。核对 ACP 配置使用的提供商与模型。stdio 服务使用绝对命令路径，服务名最多 32 个字符。仅在 MistyBerry 发起的新建和续接请求中传入已托管的服务。
 - Cursor 使用 `cursor-agent login` 和 `cursor-agent status`。未登录先在终端完成授权，再手动刷新。登录状态、模型清单和订阅额度独立显示。
 
 三个新引擎均使用前台工作区，不参与委托派工或洁净室补全。服务目标代码为 `opencode`、`deepseek-harness`、`cursor`。清单没有勾选的平台不会获得新授权。使用默认目录外的配置时，请先检查实际读取路径。OpenCode 的同步目标仅为上表所列 JSON 文件，不改写其他 JSONC 文件。

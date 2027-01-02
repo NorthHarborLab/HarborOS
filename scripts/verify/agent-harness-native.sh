@@ -66,7 +66,7 @@ class LocalModel(BaseHTTPRequestHandler):
         assert self.path == '/v1/chat/completions' and body['model'] == 'fixture'
         messages = body["messages"]
         assert body["stream"] and messages[0]["role"] == "system"
-        assert "Harbor Agent" in messages[0]["content"] and body["max_tokens"] == 4096
+        assert "MistyBerry Agent" in messages[0]["content"] and body["max_tokens"] == 4096
         last = messages[-1]
         change = {"content": "checked\n[HARBOR_NEXT]"}
         if body.get("tools"):

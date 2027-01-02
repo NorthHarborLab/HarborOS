@@ -232,7 +232,7 @@ function normalizeHistoryItem(raw: unknown): QueryHistoryItem {
 }
 
 /**
- * Creates the Harbor DB 2.0 Data Workbench API client strictly bound to `client.appBackend.request`,
+ * Creates the MistyBerry DB 2.0 Data Workbench API client strictly bound to `client.appBackend.request`,
  * propagating `Accept-Language: locale.value` and preserving HTTP 428 write-confirmation errors.
  */
 export function createDataWorkbenchApi(client: HarborDesktopClient) {

@@ -30,17 +30,17 @@ const originPort = computed(() => window.location.port || "80");
         <p>
           {{
             en
-              ? "HarborOS desktop environment, runtime architecture and active account summary."
-              : "HarborOS 桌面环境版本、三源隔离架构与当前登录账号摘要。"
+              ? "MistyBerry desktop environment, runtime architecture and active account summary."
+              : "MistyBerry 桌面环境版本、三源隔离架构与当前登录账号摘要。"
           }}
         </p>
       </div>
     </header>
 
     <div class="about-hero">
-      <img class="about-mark" src="/login-assets/harbor-mark.png" alt="Harbor Desktop Logo" />
+      <img class="about-mark" src="/login-assets/mistyberry-mark.png" alt="MistyBerry Desktop Logo" />
       <div>
-        <h3>HarborOS Desktop</h3>
+        <h3>MistyBerry Desktop</h3>
         <p>
           {{
             en

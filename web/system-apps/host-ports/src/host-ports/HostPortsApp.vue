@@ -450,7 +450,7 @@ async function handleManualRequestSudo(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await api.requestElevation("Harbor Net：管理跨用户监听端口归属进程");
+    const next = await api.requestElevation("MistyBerry Net：管理跨用户监听端口归属进程");
     applySudoStatus(next);
     notify("已开启短时 Sudo 管理员提权");
   } catch (error) {
@@ -651,7 +651,7 @@ onBeforeUnmount(() => {
     </template>
 
     <section v-else class="hp-empty-state" role="status">
-      {{ ready ? "当前账号没有 Harbor Net 查看权限 (host.ports/read)" : "正在连接工作台…" }}
+      {{ ready ? "当前账号没有 MistyBerry Net 查看权限 (host.ports/read)" : "正在连接工作台…" }}
     </section>
 
     <PortTerminateModal

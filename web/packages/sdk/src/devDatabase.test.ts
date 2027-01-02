@@ -33,7 +33,7 @@ describe("devDatabase iframe protocol", () => {
     expect(capability.connections).toHaveBeenCalledOnce();
 
     await client.createConnection({
-      name: "Harbor PG",
+      name: "MistyBerry PG",
       engine: "postgres",
       host: "127.0.0.1",
       port: 5432,
@@ -46,7 +46,7 @@ describe("devDatabase iframe protocol", () => {
     expect(capability.createConnection).toHaveBeenCalledOnce();
 
     await client.updateConnection("188000000000000101", {
-      name: "Harbor PG RW",
+      name: "MistyBerry PG RW",
       engine: "postgres",
       host: "127.0.0.1",
       port: 5432,
@@ -54,7 +54,7 @@ describe("devDatabase iframe protocol", () => {
       version: 2,
     });
     expect(capability.updateConnection).toHaveBeenCalledWith("188000000000000101", {
-      name: "Harbor PG RW",
+      name: "MistyBerry PG RW",
       engine: "postgres",
       host: "127.0.0.1",
       port: 5432,

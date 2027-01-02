@@ -103,7 +103,7 @@ describe("筛选树逻辑、嵌套分组、算子分组与列头/抽屉三处直
   it("精确求值全部 22 个比较、包含、大小写无关、空值、空串、区间与列表运算符", () => {
     const sample = {
       id: 42,
-      name: "HarborOS_Admin",
+      name: "MistyBerry_Admin",
       emptyText: "",
       nullField: null,
       role: "owner",
@@ -403,11 +403,11 @@ describe("十六进制虚拟切片、图像魔数嗅探、语义类型徽标与�
   });
 
   it("按虚拟行窗口生成 16 字节对齐的 Offset | Hex | ASCII 检视行并检测 >64KiB 截断", () => {
-    const sample = textToUtf8Bytes("HarborOS DB 2.0!\nSecond line");
+    const sample = textToUtf8Bytes("MistyBerry DB 2.0!\nSecond line");
     const lines = buildHexInspectorSlice(sample, 0, 2);
     expect(lines).toHaveLength(2);
     expect(lines[0]!.offsetHex).toBe("00000000");
-    expect(lines[0]!.ascii).toBe("HarborOS DB 2.0!");
+    expect(lines[0]!.ascii).toBe("MistyBerry DB 2.0!");
     expect(lines[1]!.offsetHex).toBe("00000010");
     expect(lines[1]!.ascii.startsWith(".Second line")).toBe(true);
 

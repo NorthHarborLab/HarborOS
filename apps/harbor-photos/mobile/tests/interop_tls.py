@@ -1,4 +1,4 @@
-"""Run by the isolated Harbor kernel integration test, never against a real host."""
+"""Run by the isolated MistyBerry kernel integration test, never against a real host."""
 import base64
 import hashlib
 import json

@@ -607,7 +607,7 @@ public sealed record IsolatedUnitStatusResponse(
     string Status);
 
 /// <summary>
-/// 为 Harbor Browser 全部 REST, WebSocket, MCP 与沙箱桥接契约提供编译期零反射 JSON 源生成上下文
+/// 为 MistyBerry Browser 全部 REST, WebSocket, MCP 与沙箱桥接契约提供编译期零反射 JSON 源生成上下文
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(int[]))]

@@ -526,7 +526,7 @@ function closeExtensionModal(): void {
         </header>
 
         <p class="cli-card-desc">
-          管理当前宿主机账号下的全局 CLI MCP 服务、插件与钩子；Harbor Agent 与 Harbor Code
+          管理当前宿主机账号下的全局 CLI MCP 服务、插件与钩子；MistyBerry Agent 与 MistyBerry Code
           通过内部协议共享此配置与当日缓存。
         </p>
 
@@ -671,7 +671,7 @@ function closeExtensionModal(): void {
             type="checkbox"
             :disabled="!editable || saving"
           />
-          <span>启用该本机 CLI 引擎（停用后 Harbor Agent 与 Harbor Code 将禁止调用）</span>
+          <span>启用该本机 CLI 引擎（停用后 MistyBerry Agent 与 MistyBerry Code 将禁止调用）</span>
         </label>
       </div>
     </FormModal>

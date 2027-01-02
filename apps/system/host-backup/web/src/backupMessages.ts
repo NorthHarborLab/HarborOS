@@ -57,8 +57,8 @@ export const t = createTranslator({
     "en-US": "Failed to connect to desktop workspace",
   },
   sidebarAriaLabel: {
-    "zh-CN": "Harbor Backup 功能导航",
-    "en-US": "Harbor Backup navigation",
+    "zh-CN": "MistyBerry Backup 功能导航",
+    "en-US": "MistyBerry Backup navigation",
   },
   navPackages: {
     "zh-CN": "备份包仓库",
@@ -385,8 +385,8 @@ export const t = createTranslator({
     "en-US": "SFTP Remote Hosts ({count})",
   },
   openTerminal: {
-    "zh-CN": "打开 Harbor Terminal",
-    "en-US": "Open Harbor Terminal",
+    "zh-CN": "打开 MistyBerry Terminal",
+    "en-US": "Open MistyBerry Terminal",
   },
   noSftpHosts: {
     "zh-CN": "尚未配置远程 Linux 主机档案",
@@ -545,8 +545,8 @@ export const t = createTranslator({
     "en-US": "Enter the password set during creation",
   },
   createModalTitle: {
-    "zh-CN": "立即创建 Harbor Backup 备份包",
-    "en-US": "Create Harbor Backup Archive",
+    "zh-CN": "立即创建 MistyBerry Backup 备份包",
+    "en-US": "Create MistyBerry Backup Archive",
   },
   createModalConfirm: {
     "zh-CN": "创建备份包",

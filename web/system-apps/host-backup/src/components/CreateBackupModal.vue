@@ -73,7 +73,7 @@ function toggleDb(name: string, checked: boolean) {
 <template>
   <FormModal
     :open="open"
-    title="立即创建 Harbor Backup 备份包"
+    title="立即创建 MistyBerry Backup 备份包"
     confirm-text="创建备份包"
     busy-text="正在备份…"
     :busy="busy"
@@ -151,7 +151,7 @@ function toggleDb(name: string, checked: boolean) {
           <option value="local">本地受控备份仓库</option>
           <option value="special-path">U盘 / 特殊目录路径</option>
           <option value="oss">OSS 逻辑桶（Harbor.Storage）</option>
-          <option value="sftp">SFTP 远端主机（Harbor Terminal）</option>
+          <option value="sftp">SFTP 远端主机（MistyBerry Terminal）</option>
         </select>
       </label>
 

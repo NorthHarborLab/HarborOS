@@ -220,7 +220,7 @@ export interface DesktopIntents {
 
 export type DesktopIntentsMethod = "intents.send" | "intents.list";
 
-/** 描述软件向 Harbor File 注册的文件后缀或目录右键打开动作。 */
+/** 描述软件向 MistyBerry File 注册的文件后缀或目录右键打开动作。 */
 export interface DesktopFileHandlerDefinition {
   id: string;
   name: string;
@@ -248,7 +248,7 @@ export interface DesktopOpenWithRequest {
   isDirectory?: boolean;
 }
 
-/** 面向 Harbor File 及桌面应用的文件关联查询与打开桥。 */
+/** 面向 MistyBerry File 及桌面应用的文件关联查询与打开桥。 */
 export interface DesktopFileHandlers {
   list(query: { extension?: string; isDirectory?: boolean }): Promise<DesktopMatchedFileHandler[]>;
   openWith(input: DesktopOpenWithRequest): Promise<void>;

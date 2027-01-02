@@ -418,9 +418,9 @@ describe("exposure semantics, protection tooltips & port sorting", () => {
     });
   });
 
-  it("explains Harbor self-protection and UDP restrictions in action tooltips", () => {
+  it("explains MistyBerry self-protection and UDP restrictions in action tooltips", () => {
     expect(describePreviewDisabledReason(samplePorts[0]!, true)).toContain(
-      "Harbor 自身核心服务端口",
+      "MistyBerry 自身核心服务端口",
     );
     expect(describePreviewDisabledReason(samplePorts[2]!, true)).toContain("仅 TCP");
     expect(describeTerminateDisabledReason(samplePorts[0]!, true)).toContain("防自杀保护");
@@ -466,18 +466,18 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
   });
 });
 
-describe("Harbor Net package metadata & compact action column layout", () => {
-  it("declares Harbor Net package metadata and synchronized version 1.1.1", () => {
+describe("MistyBerry Net package metadata & compact action column layout", () => {
+  it("declares MistyBerry Net package metadata and synchronized version 1.1.1", () => {
     const appRoot = fileURLToPath(new URL("..", import.meta.url));
     const manifest = JSON.parse(readFileSync(resolve(appRoot, "desktop-package.jsonc"), "utf8"));
     const pkg = JSON.parse(readFileSync(resolve(appRoot, "package.json"), "utf8"));
     const indexHtml = readFileSync(resolve(appRoot, "index.html"), "utf8");
 
     expect(manifest.id).toBe("host-ports");
-    expect(manifest.name).toBe("Harbor Net");
+    expect(manifest.name).toBe("MistyBerry Net");
     expect(manifest.version).toBe("1.1.1");
     expect(pkg.version).toBe(manifest.version);
-    expect(indexHtml).toContain("<title>Harbor Net</title>");
+    expect(indexHtml).toContain("<title>MistyBerry Net</title>");
   });
 
   it("omits the layout mode switcher from the top toolbar and renders preview as a right-side modal drawer", () => {

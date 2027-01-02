@@ -229,7 +229,7 @@ export const SCHEMA_EN_MESSAGES: Record<string, string> = {
   复制SQL失败: "Could not copy SQL",
   "SQLite 表重建迁移提示": "SQLite table rebuild notice",
   "当前结构变更超出 SQLite 原生 ALTER TABLE 能力，后端将在事务内通过临时表拷贝并重建索引与触发器安全迁移。":
-    "These changes exceed native SQLite ALTER TABLE limits. Harbor DB will run a transactional table rebuild preserving data, indexes, and triggers.",
+    "These changes exceed native SQLite ALTER TABLE limits. MistyBerry DB will run a transactional table rebuild preserving data, indexes, and triggers.",
   无结构差异需要提交: "No schema changes to apply",
   正在加载表设计元数据: "Loading table design metadata…",
   加载表设计器失败: "Could not load table designer",
@@ -566,7 +566,7 @@ export const SCHEMA_EN_MESSAGES: Record<string, string> = {
   已发送会话控制指令: "Session control command sent",
   终止会话失败: "Could not terminate session",
 
-  // 2.1.0 Harbor Code 分区活动栏、侧栏面板、加载遮罩与双模式密码
+  // 2.1.0 MistyBerry Code 分区活动栏、侧栏面板、加载遮罩与双模式密码
   活动栏导航: "Activity rail",
   资源管理器: "Explorer",
   查询与历史: "Queries & History",

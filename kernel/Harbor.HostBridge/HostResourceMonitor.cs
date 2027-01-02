@@ -193,7 +193,7 @@ public sealed class HostResourceMonitor
     }
 
     /// <summary>
-    /// 判定目标进程是否属于禁止终止的核心系统进程, 内核线程, 主监听 sshd 或 Harbor 自身守护进程
+    /// 判定目标进程是否属于禁止终止的核心系统进程, 内核线程, 主监听 sshd 或 MistyBerry 自身守护进程
     /// </summary>
     /// <param name="pid">目标进程 PID</param>
     /// <param name="ppid">目标父进程 PPID</param>
@@ -2560,7 +2560,7 @@ public sealed class HostResourceMonitor
     /// <param name="name">进程短名称 comm</param>
     /// <param name="commandLine">完整命令行</param>
     /// <param name="unitName">关联的 systemd 服务单元名</param>
-    /// <returns>属于 Harbor 自身核心运行时进程时返回 true</returns>
+    /// <returns>属于 MistyBerry 自身核心运行时进程时返回 true</returns>
     private static bool IsHarborRuntimeProcess(string name, string commandLine, string? unitName)
     {
         if (name.Equals("harbor-kernel", StringComparison.OrdinalIgnoreCase)

@@ -452,7 +452,7 @@ public sealed partial class M3PackageRuntimeTests : IAsyncLifetime
             {
               "schemaVersion": 1,
               "id": "host-terminal",
-              "name": "Harbor Terminal Test",
+              "name": "MistyBerry Terminal Test",
               "description": "Verifies host-terminal secret SDK listing and resolution",
               "version": "1.3.0",
               "icon": "harbor:host-terminal",

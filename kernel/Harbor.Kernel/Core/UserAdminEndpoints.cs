@@ -89,7 +89,7 @@ internal sealed partial class CoreApi
     }
 
     /// <summary>
-    /// 删除指定 Harbor 系统账号并保护最后一名活跃管理员
+    /// 删除指定 MistyBerry 系统账号并保护最后一名活跃管理员
     /// </summary>
     /// <returns>删除结果</returns>
     private Task<IResult> DeleteUser() => Write(async tx =>

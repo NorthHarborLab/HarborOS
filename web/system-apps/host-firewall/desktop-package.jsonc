@@ -2,7 +2,7 @@
   "id": "host-firewall",
   "packageName": "@harbor/host-firewall",
   "menuId": "host.firewall",
-  "name": "Harbor FW",
+  "name": "MistyBerry FW",
   "description": "管理宿主机入站与出站规则，查看放行、禁行和逐条命中趋势。支持模板、手动配置、连接预检与自动回滚。",
   "icon": "harbor:host-firewall",
   "version": "1.1.0",

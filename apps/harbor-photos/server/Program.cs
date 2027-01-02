@@ -298,7 +298,7 @@ internal sealed class PhotoWorker(PhotoStore store, SourceClient sources, ILogge
     {
         try
         {
-            await sdk.UpsertTaskAsync(new HarborSdkTaskUpsertRequest("library-scan", "Harbor Photos", status,
+            await sdk.UpsertTaskAsync(new HarborSdkTaskUpsertRequest("library-scan", "MistyBerry Photos", status,
                 status == "completed" ? 100 : 0), ct);
         }
         catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or OperationCanceledException)

@@ -205,7 +205,7 @@ internal sealed partial class TelegramNotificationService
 
             try
             {
-                await SendMessageRawAsync(token, chatId, $"已成功绑定 HarborOS 账号: {accountLabel}", cts.Token).ConfigureAwait(false);
+                await SendMessageRawAsync(token, chatId, $"已成功绑定 MistyBerry 账号: {accountLabel}", cts.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -268,7 +268,7 @@ internal sealed partial class TelegramNotificationService
                     return new NotificationChannelTestResultDto(code, adapter, true, true);
                 }
 
-                await SendMessageRawAsync(token, target, "[HarborOS 渠道测试] Telegram 通知渠道连接正常", cts.Token).ConfigureAwait(false);
+                await SendMessageRawAsync(token, target, "[MistyBerry 渠道测试] Telegram 通知渠道连接正常", cts.Token).ConfigureAwait(false);
                 return new NotificationChannelTestResultDto(code, adapter, false, true);
             }
             catch (TelegramOperationException ex)
@@ -301,7 +301,7 @@ internal sealed partial class TelegramNotificationService
                     SnowflakeId.NewId().ToString(CultureInfo.InvariantCulture),
                     "info",
                     "notification-channels",
-                    "HarborOS 渠道测试",
+                    "MistyBerry 渠道测试",
                     "Webhook 通知渠道连接正常",
                     false,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "host-firewall",
-  "name": "Harbor FW",
+  "name": "MistyBerry FW",
   "description": "宿主机防火墙规则与 30 秒防锁死自动回滚",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "icon": "harbor:host-firewall",
   "webEntry": "index.html",
   "defaultSize": {
@@ -21,11 +21,11 @@
   "backend": null,
   "locales": {
     "zh-CN": {
-      "name": "Harbor FW",
+      "name": "MistyBerry FW",
       "description": "宿主机防火墙规则与 30 秒防锁死自动回滚"
     },
     "en-US": {
-      "name": "Harbor FW",
+      "name": "MistyBerry FW",
       "description": "Host firewall rules with auto rollback"
     }
   },
@@ -41,7 +41,7 @@
         },
         "en-US": {
           "name": "Firewall Rule",
-          "description": "Prefill port rule in Harbor FW"
+          "description": "Prefill port rule in MistyBerry FW"
         }
       }
     }

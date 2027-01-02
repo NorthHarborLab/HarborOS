@@ -738,7 +738,7 @@ try {
   const path="/sessions/"+checkSession.id;
   await call(path+"/stream");
   assert.match(chats.at(-1).messages.at(-1).content,/harbor-browser/);
-  assert.doesNotMatch(JSON.stringify((await call(path)).events),/Propose a Harbor Browser/);
+  assert.doesNotMatch(JSON.stringify((await call(path)).events),/Propose a MistyBerry Browser/);
   const access={workspaceId:"w"};
   const inspect={...access,plan:{port:5173,path:"/local-only",screenshot:true,steps:[{kind:"expect",target:"#status",value:"private-value"}]}};
   const verify=(what,data,status=200,who="1",trace=true)=>call("/verification/"+what,data,status,who,trace);
@@ -857,7 +857,7 @@ try {
     "sys.stdout.buffer.write(f.getvalue())",
   ].join("\n"), JSON.stringify(files)]);
   const pdfFile = () => {
-    const text = "BT /F1 12 Tf 20 50 Td (Harbor PDF) Tj ET";
+    const text = "BT /F1 12 Tf 20 50 Td (MistyBerry PDF) Tj ET";
     const objects = [
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
@@ -874,7 +874,7 @@ try {
   };
   const pdf = await upload("sample.pdf", pdfFile());
   assert.equal((await work("inspectAttachment","w",pdf)).count,1);
-  assert.match((await work("previewAttachment","w",{attachmentId:pdf,kind:"pdf",startLine:1,endLine:1})).content,/Harbor PDF/);
+  assert.match((await work("previewAttachment","w",{attachmentId:pdf,kind:"pdf",startLine:1,endLine:1})).content,/MistyBerry PDF/);
   const word = await upload("demo.docx",fixture({"word/document.xml":"<doc><p><t>one</t></p><p><t>two</t></p></doc>"}));
   assert.equal((await work("inspectAttachment","w",word)).count,2);
   assert.equal((await work("previewAttachment","w",{attachmentId:word,kind:"word",startLine:2,endLine:2})).content,"two");

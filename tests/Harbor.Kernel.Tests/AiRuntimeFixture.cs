@@ -26,7 +26,7 @@ internal static class AiRuntimeFixture
         if (string.IsNullOrWhiteSpace(stage))
         {
             var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "HarborOS.slnx")))
+            while (root != null && !File.Exists(Path.Combine(root.FullName, "MistyBerry.slnx")))
             {
                 root = root.Parent;
             }

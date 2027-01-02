@@ -135,7 +135,7 @@ function addToDraft() {
     <div v-if="issue">
       <button class="button" type="button" @click="load">{{ tFeedback("reloadLabel") }}</button>
     </div>
-    <div v-else-if="!editor" role="status">正在加载 Harbor Code…</div>
+    <div v-else-if="!editor" role="status">正在加载 MistyBerry Code…</div>
     <template v-else>
       <component
         :is="editor"

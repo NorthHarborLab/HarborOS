@@ -396,7 +396,7 @@ internal sealed partial class BrowserSessionManager
                     if (await client.ReceiveAsync(frame, SocketFlags.None, timeout.Token) == 1 && frame[0] is 83 or 84)
                     {
                         var state = frame[0] == 'T'
-                            ? await RunAsync(session, s => Task.FromResult(ChangeTakeover(s, true, "Harbor Connect")), timeout.Token)
+                            ? await RunAsync(session, s => Task.FromResult(ChangeTakeover(s, true, "MistyBerry Connect")), timeout.Token)
                             : session.State;
                         frame[0] = state.TakeoverActive ? (byte)'P' : (byte)'C';
                         await client.SendAsync(frame, SocketFlags.None, timeout.Token);

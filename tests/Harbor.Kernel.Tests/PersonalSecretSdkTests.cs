@@ -311,7 +311,7 @@ public sealed class PersonalSecretSdkTests : IDisposable
         var manifest = new HarborPackageManifest(
             SchemaVersion: 1,
             Id: appId,
-            Name: "Harbor DB",
+            Name: "MistyBerry DB",
             Description: "Personal secret SDK test caller",
             Version: "2.1.0",
             Icon: "lucide:Database",
@@ -326,7 +326,7 @@ public sealed class PersonalSecretSdkTests : IDisposable
 
         await coreDb.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
-            VALUES($id, 'Harbor DB', '2.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
+            VALUES($id, 'MistyBerry DB', '2.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
             INSERT INTO app_versions(app_id, version, public_web_dir, private_server_dir, manifest_json, installed_at_ms)
             VALUES($id, '2.1.0', $pub, $srv, $manifest, $now);
             """, p =>

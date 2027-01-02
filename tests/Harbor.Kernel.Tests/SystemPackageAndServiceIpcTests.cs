@@ -290,7 +290,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 向上查找包含 HarborOS.slnx 的仓库根目录
+    /// 向上查找包含 MistyBerry.slnx 的仓库根目录
     /// </summary>
     /// <returns>仓库根目录绝对路径</returns>
     private static string LocateRepoRoot()
@@ -298,7 +298,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "HarborOS.slnx")))
+            if (File.Exists(Path.Combine(dir.FullName, "MistyBerry.slnx")))
             {
                 return dir.FullName;
             }
@@ -306,7 +306,7 @@ public sealed class SystemPackageAndServiceIpcTests : IAsyncLifetime
             dir = dir.Parent;
         }
 
-        throw new DirectoryNotFoundException("Unable to locate HarborOS.slnx from test output directory");
+        throw new DirectoryNotFoundException("Unable to locate MistyBerry.slnx from test output directory");
     }
 
     /// <summary>

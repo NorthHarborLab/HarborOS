@@ -743,14 +743,14 @@ async function enableSudoMode(): Promise<void> {
   sudoBusy.value = true;
   try {
     if (!isSudoElevated.value) {
-      const status = await client.sudo.requestElevation("开启 Harbor File Sudo 管理员模式");
+      const status = await client.sudo.requestElevation("开启 MistyBerry File Sudo 管理员模式");
       applySudoStatus(status);
     }
     sudoMode.value = true;
     clearTreeCache();
     await Promise.all([loadPlacesAndTree(), loadIndexStatus()]);
     await reloadView(false);
-    notify("已开启 Harbor File Sudo 管理员模式");
+    notify("已开启 MistyBerry File Sudo 管理员模式");
   } catch (error) {
     if (!isUserCancelledError(error)) {
       notify(errorMessage(error, "开启 Sudo 管理员模式失败"), "error");
@@ -2882,7 +2882,7 @@ onBeforeUnmount(() => {
           v-model="searchQuery"
           type="search"
           :placeholder="searchMode === 'index' ? 'SQLite 全索引检索…' : '筛选当前目录…'"
-          aria-label="搜索 Harbor File"
+          aria-label="搜索 MistyBerry File"
           data-testid="local-file-search"
         />
         <button

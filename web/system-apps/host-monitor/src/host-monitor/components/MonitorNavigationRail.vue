@@ -40,7 +40,7 @@ function resolveNavCount(
   <aside
     class="hm-nav-rail"
     :class="{ collapsed }"
-    aria-label="Harbor Resources 主视图导航轨"
+    aria-label="MistyBerry Resources 主视图导航轨"
     data-testid="host-monitor-nav-rail"
   >
     <nav class="hm-nav-list" role="tablist" aria-orientation="vertical" aria-label="核心视图">

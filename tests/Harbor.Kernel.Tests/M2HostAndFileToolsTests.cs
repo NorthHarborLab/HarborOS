@@ -99,7 +99,7 @@ public sealed class M2HostAndFileToolsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// 验证 Harbor Network 签发的 :83 单次票据按局域网 IP 动态对齐且真实反向代理本地回环开发端口并拒绝伪造 Cookie
+    /// 验证 MistyBerry Network 签发的 :83 单次票据按局域网 IP 动态对齐且真实反向代理本地回环开发端口并拒绝伪造 Cookie
     /// </summary>
     /// <returns>异步测试任务</returns>
     [Fact]

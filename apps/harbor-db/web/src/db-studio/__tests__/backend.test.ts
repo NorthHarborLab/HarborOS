@@ -151,7 +151,7 @@ it("通过宿主 useAppFeedback 转发错误与操作反馈，并使用 100ms �
   }
 });
 
-it("Harbor DB 2.0 双语字典全合并且 Data / Schema /v2 API 统一透传语言与 428 写门控", async () => {
+it("MistyBerry DB 2.0 双语字典全合并且 Data / Schema /v2 API 统一透传语言与 428 写门控", async () => {
   const request = vi
     .fn()
     .mockResolvedValueOnce({

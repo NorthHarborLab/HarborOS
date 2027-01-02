@@ -28,7 +28,7 @@ const provider = createServer(async (req, res) => {
   requests.push(input.messages);
   const meta = { id: "chatcmpl-test", created: 1750000000, model };
   const usage = { prompt_tokens: 31, completion_tokens: 4, total_tokens: 35 };
-  const message = { role: "assistant", content: "Harbor OK" };
+  const message = { role: "assistant", content: "MistyBerry OK" };
   if (!input.stream) {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(
@@ -246,7 +246,7 @@ try {
           .filter((e) => e.kind === "assistant")
           .map((e) => e.content)
           .join(""),
-        "Harbor OK",
+        "MistyBerry OK",
       );
       assert.ok(result.session);
       if (thread) {
@@ -268,7 +268,7 @@ try {
     if (engine === "opencode") {
       assert.ok(history.canLoad && history.canFork);
       assert.ok(
-        history.messages.some((row) => row.role === "assistant" && row.text.includes("Harbor OK")),
+        history.messages.some((row) => row.role === "assistant" && row.text.includes("MistyBerry OK")),
       );
       const { result: fork } = await invoke(engine, {
         operation: "catalog",

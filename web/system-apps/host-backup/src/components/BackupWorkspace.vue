@@ -477,13 +477,13 @@ async function copyText(text: string, label: string) {
     <aside
       class="backup-nav-rail"
       :class="{ collapsed: navCollapsed }"
-      aria-label="Harbor Backup 功能导航"
+      aria-label="MistyBerry Backup 功能导航"
     >
       <nav
         class="backup-nav-list"
         role="tablist"
         aria-orientation="vertical"
-        aria-label="Harbor Backup 视图"
+        aria-label="MistyBerry Backup 视图"
       >
         <button
           v-for="item in navItems"
@@ -869,7 +869,7 @@ async function copyText(text: string, label: string) {
             <span>SFTP 远程主机（{{ targets?.sftpHosts.length ?? 0 }}）</span>
             <div style="display: flex; gap: 6px">
               <button type="button" class="button compact" @click="openApp('host-terminal')">
-                <Terminal :size="12" />打开 Harbor Terminal
+                <Terminal :size="12" />打开 MistyBerry Terminal
               </button>
             </div>
           </div>

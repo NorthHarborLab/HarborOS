@@ -18,7 +18,7 @@ const manage = "dev.database/manage";
 
 const app: AppManifest = {
   id: "database-studio",
-  name: "Harbor DB",
+  name: "MistyBerry DB",
   description: "面向 SQLite、PostgreSQL、MySQL 与 Redis 的统一数据工作台",
   icon: "Database",
   version: "1.0.0",
@@ -96,14 +96,14 @@ describe("devDatabase shell bridge", () => {
     vi.mocked(request).mockImplementation(async (path, options, parser) => {
       if (path === "/api/dev-agent/db/connections" && options?.method === "GET") {
         return parser!(
-          `{"canQuery":true,"canWrite":true,"canManage":true,"secretReferences":["secrets/db/pg"],"items":[{"id":${connId},"name":"Harbor PG","engine":"postgres","host":"127.0.0.1","port":5432,"database":"harbor","username":"postgres","passwordSecretReference":"secrets/db/pg","sqliteFilePath":null,"redisDatabase":null,"sslMode":"prefer","readOnly":true,"version":1,"createdAt":"2026-12-20T00:00:00Z","updatedAt":"2026-12-20T00:00:00Z"}],"total":1}`,
+          `{"canQuery":true,"canWrite":true,"canManage":true,"secretReferences":["secrets/db/pg"],"items":[{"id":${connId},"name":"MistyBerry PG","engine":"postgres","host":"127.0.0.1","port":5432,"database":"harbor","username":"postgres","passwordSecretReference":"secrets/db/pg","sqliteFilePath":null,"redisDatabase":null,"sslMode":"prefer","readOnly":true,"version":1,"createdAt":"2026-12-20T00:00:00Z","updatedAt":"2026-12-20T00:00:00Z"}],"total":1}`,
         ) as never;
       }
       if (path === "/api/dev-agent/db/connections" && options?.method === "POST") {
         return parser!(
           JSON.stringify({
             id: connId,
-            name: "Harbor PG",
+            name: "MistyBerry PG",
             engine: "postgres",
             host: "127.0.0.1",
             port: 5432,
@@ -124,7 +124,7 @@ describe("devDatabase shell bridge", () => {
         return parser!(
           JSON.stringify({
             id: connId,
-            name: "Harbor PG RW",
+            name: "MistyBerry PG RW",
             engine: "postgres",
             host: "127.0.0.1",
             port: 5432,
@@ -326,13 +326,13 @@ describe("devDatabase shell bridge", () => {
     granted.add(query);
     granted.add(write);
 
-    expect((await bridge.createConnection({ name: "Harbor PG", engine: "postgres" })).id).toBe(
+    expect((await bridge.createConnection({ name: "MistyBerry PG", engine: "postgres" })).id).toBe(
       connId,
     );
     expect(
       (
         await bridge.updateConnection(connId, {
-          name: "Harbor PG RW",
+          name: "MistyBerry PG RW",
           engine: "postgres",
           version: 1,
         })

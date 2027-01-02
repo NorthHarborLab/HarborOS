@@ -92,5 +92,5 @@ public static class PackageSigner
     /// </summary>
     /// <param name="index">索引文件原始字节</param>
     /// <returns>用于签名或验签的数据</returns>
-    public static byte[] RepositoryPayload(ReadOnlySpan<byte> index) => [.. "HarborOS.Repository.v1\n"u8, .. index];
+    public static byte[] RepositoryPayload(ReadOnlySpan<byte> index) => [.. "MistyBerry.Repository.v1\n"u8, .. index];
 }

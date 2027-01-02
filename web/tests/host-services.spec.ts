@@ -35,7 +35,7 @@ for (const { themeMode, canControl, elevated } of [
   { themeMode: "light", canControl: false, elevated: false },
   { themeMode: "light", canControl: true, elevated: true },
 ]) {
-  test(`Harbor Services layout, startup sorting and row permissions in ${themeMode} mode (elevated=${elevated})`, async ({
+  test(`MistyBerry Services layout, startup sorting and row permissions in ${themeMode} mode (elevated=${elevated})`, async ({
     page,
   }) => {
     test.setTimeout(60000);
@@ -120,8 +120,8 @@ for (const { themeMode, canControl, elevated } of [
     );
     await page.goto("/");
     await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-    await page.locator(".start-app").filter({ hasText: "Harbor Services" }).click();
-    const app = page.frameLocator('iframe[aria-label="Harbor Services"]');
+    await page.locator(".start-app").filter({ hasText: "MistyBerry Services" }).click();
+    const app = page.frameLocator('iframe[aria-label="MistyBerry Services"]');
     const rail = app.locator(".hs-nav-rail");
     const bar = app.locator(".hs-command-bar");
     await expect(rail.getByRole("tab", { name: /全部.*307/ })).toBeVisible({ timeout: 20000 });

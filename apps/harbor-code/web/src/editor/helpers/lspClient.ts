@@ -521,7 +521,7 @@ export class MonacoLspBridge {
         void this.sendRequest("initialize", {
           processId: null,
           clientInfo: {
-            name: "HarborWorkbench",
+            name: "MistyBerry",
             version: "1.0.0",
           },
           rootPath: this.rootPath,

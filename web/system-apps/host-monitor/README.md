@@ -1,12 +1,12 @@
-# Harbor Resources（`host-monitor`）
+# MistyBerry Resources（`host-monitor`）
 
 宿主机实时资源监控、进程调度与开机自启管理独立桌面应用（`@harbor/host-monitor` / `1.2.1`），隶属 `Harbor.Host` 服务管理模块，基于 `@harbor/desktop-sdk@1.0.208` 固定版本制品构建，不引用桌面宿主私有源码。
 
 ## 桌面资源监控
 
-在桌面空白处右键选择「添加小组件 → 资源监控」，或用 Harbor Resources 顶栏的小组件按钮确认添加。每个布局只保留一张。拖动标题栏移动，拖动左下角或右下角缩放。两角不显示图标，鼠标移到角落时会变成斜向缩放指针。默认占 3 × 2 格，最小 2 × 2，最大 6 × 4。点击标题栏或展开按钮查看趋势、内存、磁盘与各网卡速率，再次点击即可收起。鼠标移入或移出不会改变详情的显示状态。点击 CPU、内存、磁盘或网络可以进入相应性能视图。按 Esc 或点击外部关闭详情，从卡片菜单移除小组件。
+在桌面空白处右键选择「添加小组件 → 资源监控」，或用 MistyBerry Resources 顶栏的小组件按钮确认添加。每个布局只保留一张。拖动标题栏移动，拖动左下角或右下角缩放。两角不显示图标，鼠标移到角落时会变成斜向缩放指针。默认占 3 × 2 格，最小 2 × 2，最大 6 × 4。点击标题栏或展开按钮查看趋势、内存、磁盘与各网卡速率，再次点击即可收起。鼠标移入或移出不会改变详情的显示状态。点击 CPU、内存、磁盘或网络可以进入相应性能视图。按 Esc 或点击外部关闭详情，从卡片菜单移除小组件。
 
-[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。仅显示卡片时服务端每 2 秒采样，Harbor Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。手动刷新仍可主动读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../packages/module-sdk/README.md)。
+[资源卡片](src/host-monitor/components/ResourceWidget.vue) 和详情使用 SDK 的只读硬件摘要。仅显示卡片时服务端每 2 秒采样，MistyBerry Resources 打开后使用主窗口的频率和暂停状态。主窗口的进程、性能和用户视图消费同一条推送流，筛选或排序会更新订阅。断线时显示连接状态，由系统恢复推送。手动刷新仍可主动读取一次快照。启动项按需读取，收到相关变更时更新。详见[小组件接口](../../packages/module-sdk/README.md)。
 
 ## 功能与四大核心视图
 
@@ -22,7 +22,7 @@
      - `查看监听端口`：通过跨应用 Intent 唤起 `host-ports`（`{ intent: "focus-port", pid }`），聚焦定位该进程绑定的监听套接字。
      - `打开所在目录`：当进程详情 `cwd` 或可执行文件 `executablePath` 所在父目录非空时可用，通过跨应用 Intent 唤起 `local-files`（`{ intent: "reveal-path", path: targetDir }`）直接进入该进程工作目录或程序目录。
      - `优先级`：紧凑 `FormModal`（`:maximizable="false"`）调整 Linux `nice` 调度值（5 档预设或 `-20..19` 精确滑块）。
-     - `结束任务`（`SIGTERM`）与 `强制结束`（`SIGKILL` 二次确认弹窗）：自动识别 `isProtected: true` 核心系统与 Harbor 守护进程并禁用防自杀操作；遇到跨用户进程返回 `403 sudo_elevation_required` 时自动唤起 `client.sudo.requestElevation` 提权后无缝重试。
+     - `结束任务`（`SIGTERM`）与 `强制结束`（`SIGKILL` 二次确认弹窗）：自动识别 `isProtected: true` 核心系统与 MistyBerry 守护进程并禁用防自杀操作；遇到跨用户进程返回 `403 sudo_elevation_required` 时自动唤起 `client.sudo.requestElevation` 提权后无缝重试。
 3. **性能（Performance）**：
    - 前端维护 60 点环形采样序列，使用纯语义 CSS Token 与 `currentColor` SVG 绘制平滑 60 秒实时滚动面积图。
    - 左侧硬件分项子列表（每项带实时微型 SVG 缩略波形）：**CPU**、**内存**、**GPU**、**温度**、每块物理**磁盘**和可见的**网卡**。

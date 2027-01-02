@@ -314,7 +314,7 @@ internal sealed class Archives(string directory, Sources sources, BackupStore st
         }
         var id = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        var name = string.IsNullOrWhiteSpace(input.Name) ? $"HarborOS {now:yyyy-MM-dd HH:mm:ss} UTC" : input.Name.Trim();
+        var name = string.IsNullOrWhiteSpace(input.Name) ? $"MistyBerry {now:yyyy-MM-dd HH:mm:ss} UTC" : input.Name.Trim();
         var initial = new Metadata(id, name, now.ToUnixTimeMilliseconds(), mode, [], [], 0);
         var fileName = $"harbor-backup-{id}.hbk";
         var path = Path.Combine(Root, fileName);

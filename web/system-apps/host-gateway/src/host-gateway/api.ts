@@ -44,7 +44,7 @@ export function gatewayError(error: unknown, importing = false) {
     if ("code" in error && error.code === "gateway_site_exists")
       return "域名或别名与监听端口已被其他站点占用";
     if ("code" in error && error.code === "gateway_reserved_port")
-      return "不能使用 Harbor 宿主自身保留端口（8080/8081/8082）";
+      return "不能使用 MistyBerry 宿主自身保留端口（8080/8081/8082）";
     if ("code" in error && error.code === "gateway_port_protocol_conflict")
       return "同一监听端口不能混用 HTTP 与 TLS 站点";
     if ("status" in error && error.status === 409)

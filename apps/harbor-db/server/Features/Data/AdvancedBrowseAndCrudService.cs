@@ -11,7 +11,7 @@ using Npgsql;
 namespace Harbor.DataStudio;
 
 /// <summary>
-/// 提供 Harbor DB 2.0 增强数据浏览, 原始大字段拉取, 行内批量增删改, 列画像分析及手动 SQL 与可视化执行计划服务
+/// 提供 MistyBerry DB 2.0 增强数据浏览, 原始大字段拉取, 行内批量增删改, 列画像分析及手动 SQL 与可视化执行计划服务
 /// </summary>
 /// <param name="studio">连接档案与写入授权协调器</param>
 /// <param name="store">账号隔离的本地配置与查询历史存储</param>

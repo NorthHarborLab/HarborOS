@@ -150,7 +150,7 @@ internal sealed class LadderRefresh(LadderStore store, IHarborKernelSdkClient sd
         }
 
         return new HarborSdkCronJobRequest(JobKey, expression, Endpoint,
-            "{\"revision\":\"" + plan.Revision + "\"}", plan.AutoRefreshEnabled, "Harbor Ladder 订阅与规则集巡检");
+            "{\"revision\":\"" + plan.Revision + "\"}", plan.AutoRefreshEnabled, "MistyBerry Ladder 订阅与规则集巡检");
     }
 
     /// <summary>

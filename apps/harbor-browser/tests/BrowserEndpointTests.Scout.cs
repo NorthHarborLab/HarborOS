@@ -248,7 +248,7 @@ public sealed partial class BrowserEndpointTests
             case "collect":
                 var result = await ScoutActionAsync("collect", id, session: sid);
                 var item = result["journal"]!["sources"]![0]!["first"]!;
-                Assert.Equal("Harbor Isolated Workspace", item["excerpt"]!.ToString());
+                Assert.Equal("MistyBerry Isolated Workspace", item["excerpt"]!.ToString());
                 break;
             case "redirect":
                 await _cdp.NavigateAsync("https://public.test/private");

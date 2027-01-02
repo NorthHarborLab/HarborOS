@@ -586,7 +586,7 @@ onBeforeUnmount(() => {
       <aside
         class="hs-nav-rail"
         :class="{ collapsed: navCollapsed }"
-        aria-label="Harbor Services 状态导航"
+        aria-label="MistyBerry Services 状态导航"
         data-testid="host-services-nav-rail"
       >
         <nav

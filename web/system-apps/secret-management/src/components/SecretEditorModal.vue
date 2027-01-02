@@ -188,12 +188,12 @@ onBeforeUnmount(clear);
         </div>
       </div>
       <p v-if="kind === 'ssh'" class="form-help">
-        供终端（Harbor Terminal）远程 SSH 连接使用：导入模式支持 OpenSSH / PEM 私钥、可选口令 passphrase
+        供终端（MistyBerry Terminal）远程 SSH 连接使用：导入模式支持 OpenSSH / PEM 私钥、可选口令 passphrase
         与公钥（无口令时可移除 passphrase 字段）；生成模式创建 ECDSA P-256 密钥对，连接时仅通过匿名 memfd
         内存注入，不落盘。
       </p>
       <p v-if="kind === 'sshPassword'" class="form-help">
-        供终端（Harbor Terminal）远程 SSH 密码认证使用：在 password 字段中填写登录密码，连接握手时仅在无回显提示态单次注入内存。
+        供终端（MistyBerry Terminal）远程 SSH 密码认证使用：在 password 字段中填写登录密码，连接握手时仅在无回显提示态单次注入内存。
       </p>
       <p v-if="kind === 'tls'" class="form-help">
         {{

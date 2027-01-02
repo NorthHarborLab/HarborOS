@@ -114,8 +114,8 @@ const messages = {
     "en-US": "Sudo access ended",
   },
   refreshFailed: {
-    "zh-CN": "权限刷新失败，请重新打开 Harbor FW",
-    "en-US": "Could not refresh permissions. Reopen Harbor FW.",
+    "zh-CN": "权限刷新失败，请重新打开 MistyBerry FW",
+    "en-US": "Could not refresh permissions. Reopen MistyBerry FW.",
   },
   draftBadge: {
     "zh-CN": "草稿",

@@ -10,22 +10,22 @@ namespace Harbor.HostBridge.Disks;
 internal sealed class HostStorageConfigurationWriter
 {
     /// <summary>
-    /// /etc/fstab 中 Harbor 专属托管区块起始标记
+    /// /etc/fstab 中 MistyBerry 专属托管区块起始标记
     /// </summary>
     public const string FstabBeginMarker = "# BEGIN HARBOR MANAGED MOUNTS";
 
     /// <summary>
-    /// /etc/fstab 中 Harbor 专属托管区块结束标记
+    /// /etc/fstab 中 MistyBerry 专属托管区块结束标记
     /// </summary>
     public const string FstabEndMarker = "# END HARBOR MANAGED MOUNTS";
 
     /// <summary>
-    /// mdadm.conf 中 Harbor 专属托管区块起始标记
+    /// mdadm.conf 中 MistyBerry 专属托管区块起始标记
     /// </summary>
     public const string MdadmBeginMarker = "# BEGIN HARBOR MANAGED ARRAYS";
 
     /// <summary>
-    /// mdadm.conf 中 Harbor 专属托管区块结束标记
+    /// mdadm.conf 中 MistyBerry 专属托管区块结束标记
     /// </summary>
     public const string MdadmEndMarker = "# END HARBOR MANAGED ARRAYS";
 
@@ -54,7 +54,7 @@ internal sealed class HostStorageConfigurationWriter
     }
 
     /// <summary>
-    /// 解析目标 fstab 文件中由 Harbor 专属托管区块维护的持久化挂载列表
+    /// 解析目标 fstab 文件中由 MistyBerry 专属托管区块维护的持久化挂载列表
     /// </summary>
     /// <param name="fstabPath">fstab 绝对路径默认 /etc/fstab</param>
     /// <returns>已登记的托管挂载条目数组</returns>
@@ -96,7 +96,7 @@ internal sealed class HostStorageConfigurationWriter
     }
 
     /// <summary>
-    /// 在保留非托管系统条目原貌的前提下原子新增, 更新或移除一条 Harbor 受控 fstab 挂载记录并执行候选预检
+    /// 在保留非托管系统条目原貌的前提下原子新增, 更新或移除一条 MistyBerry 受控 fstab 挂载记录并执行候选预检
     /// </summary>
     /// <param name="fstabPath">目标 fstab 路径默认 /etc/fstab</param>
     /// <param name="upsertEntry">待新增或按 UUID 更新的条目, 与 removeFsUuid 二选一</param>
@@ -233,7 +233,7 @@ internal sealed class HostStorageConfigurationWriter
     }
 
     /// <summary>
-    /// 在系统 mdadm.conf 的 Harbor 专属托管段中原子登记或移除 MD 阵列定义
+    /// 在系统 mdadm.conf 的 MistyBerry 专属托管段中原子登记或移除 MD 阵列定义
     /// </summary>
     /// <param name="mdadmConfPath">目标 mdadm.conf 绝对路径</param>
     /// <param name="arrayDevicePath">新增或更新时的阵列路径如 /dev/md0</param>
@@ -382,7 +382,7 @@ internal sealed class HostStorageConfigurationWriter
             throw new HostBridgeException(
                 409,
                 "storage_config_markers_corrupted",
-                $"系统配置文件 {filePath} 中的 Harbor 托管起止标记不唯一或顺序损坏, 已拒绝自动覆写");
+                $"系统配置文件 {filePath} 中的 MistyBerry 托管起止标记不唯一或顺序损坏, 已拒绝自动覆写");
         }
 
         var begin = beginIndices[0];

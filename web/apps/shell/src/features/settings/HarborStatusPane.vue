@@ -31,7 +31,7 @@ const labels = computed(() => getShellLabels(props.locale));
         <p>
           {{
             en
-              ? "Live health status of all 8 HarborOS microkernel subsystems."
+              ? "Live health status of all 8 MistyBerry microkernel subsystems."
               : "微内核 8 个基础子系统实时运行状态"
           }}
           <span v-if="checkedAt" class="checked-time">

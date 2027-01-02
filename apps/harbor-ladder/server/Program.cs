@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Harbor.Ladder.Server;
 
 /// <summary>
-/// Harbor Ladder 独立全栈软件后端启动入口
+/// MistyBerry Ladder 独立全栈软件后端启动入口
 /// </summary>
 internal static class Program
 {
@@ -111,7 +111,7 @@ internal static class Program
             }
             catch (UnauthorizedAccessException)
             {
-                await Results.Json(new LadderErrorDto("caller_required", Localize(ctx, "请从桌面打开 Harbor Ladder", "Open Harbor Ladder from the desktop")), json.LadderErrorDto, statusCode: 401).ExecuteAsync(ctx);
+                await Results.Json(new LadderErrorDto("caller_required", Localize(ctx, "请从桌面打开 MistyBerry Ladder", "Open MistyBerry Ladder from the desktop")), json.LadderErrorDto, statusCode: 401).ExecuteAsync(ctx);
                 return;
             }
 

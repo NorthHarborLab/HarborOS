@@ -1,6 +1,6 @@
-# Harbor Board（个人白板）
+# MistyBerry Board（个人白板）
 
-`harbor-board` 是 HarborOS 的独立全栈个人白板与任务编排软件包（`.hpkg`），结合自由画布空间、绑定任务状态的泳道（Status-Bound Swimlanes）、图片二进制附件、时间提醒常驻轮询与受内核静态 MCP 网关管控的主脑协同接口（`board-mcp`）。
+`harbor-board` 是 MistyBerry 的独立全栈个人白板与任务编排软件包（`.hpkg`），结合自由画布空间、绑定任务状态的泳道（Status-Bound Swimlanes）、图片二进制附件、时间提醒常驻轮询与受内核静态 MCP 网关管控的主脑协同接口（`board-mcp`）。
 
 ## 核心特性
 

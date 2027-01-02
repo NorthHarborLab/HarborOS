@@ -62,7 +62,7 @@ public sealed class HostNetworkAndWireGuardTests : IDisposable
         Assert.NotNull(en);
 
         Assert.Equal("网卡管理", zh.Name);
-        Assert.Equal("Harbor NIC", en.Name);
+        Assert.Equal("MistyBerry NIC", en.Name);
         Assert.Equal("harbor:host-network", zh.Icon);
         Assert.Equal("host", zh.Category);
         Assert.Equal(1280, zh.DefaultSize.Width);

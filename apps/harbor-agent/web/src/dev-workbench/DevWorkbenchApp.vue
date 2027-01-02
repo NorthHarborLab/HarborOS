@@ -528,8 +528,8 @@ watchConfirmation(
   ({ name }) => [
     tAgent("移除研发项目登记", "Remove project registration"),
     tAgent(
-      `确认移除研发项目「${name}」？共享目录将从 Harbor Code 和 Harbor Agent 的工作区列表中移除，主仓库文件会保留。请先停止活动会话并移除并行工作树。`,
-      `Remove “${name}” from the workspace lists in Harbor Code and Harbor Agent? Files in the main repository will be kept. Stop active sessions and remove parallel worktrees first.`,
+      `确认移除研发项目「${name}」？共享目录将从 MistyBerry Code 和 MistyBerry Agent 的工作区列表中移除，主仓库文件会保留。请先停止活动会话并移除并行工作树。`,
+      `Remove “${name}” from the workspace lists in MistyBerry Code and MistyBerry Agent? Files in the main repository will be kept. Stop active sessions and remove parallel worktrees first.`,
     ),
     tAgent("确认移除", "Remove"),
   ],
@@ -779,7 +779,7 @@ onBeforeUnmount(() => {
 
     <template v-if="wb.ready.value && wb.canRead.value">
       <!-- 紧凑 42px 顶部上下文栏（零重复大 h1 横幅 + 跨应用 Intent 双向联动） -->
-      <header class="dw-topbar" aria-label="Harbor Agent 上下文工具栏">
+      <header class="dw-topbar" aria-label="MistyBerry Agent 上下文工具栏">
         <div class="dw-topbar-left">
           <div class="dw-context-trail">
             <button
@@ -848,12 +848,12 @@ onBeforeUnmount(() => {
               type="button"
               class="button dw-toolbar-btn"
               :disabled="!wb.activeWorkspace.value && !wb.activeProject.value"
-              aria-description="在 Harbor Code (code-studio) 中打开当前工作区"
+              aria-description="在 MistyBerry Code (code-studio) 中打开当前工作区"
               data-testid="intent-open-code-studio"
               @click="wb.openInCodeStudio()"
             >
               <CodeXml :size="14" />
-              <span>Harbor Code</span>
+              <span>MistyBerry Code</span>
             </button>
 
             <button
@@ -1378,10 +1378,10 @@ onBeforeUnmount(() => {
       {{
         wb.ready.value
           ? tAgent(
-              "当前账号没有 Harbor Agent 查看权限 (dev.project/read)",
-              "This account lacks Harbor Agent read permission (dev.project/read)",
+              "当前账号没有 MistyBerry Agent 查看权限 (dev.project/read)",
+              "This account lacks MistyBerry Agent read permission (dev.project/read)",
             )
-          : tAgent("正在连接 Harbor Agent…", "Connecting to Harbor Agent…")
+          : tAgent("正在连接 MistyBerry Agent…", "Connecting to MistyBerry Agent…")
       }}
     </section>
 

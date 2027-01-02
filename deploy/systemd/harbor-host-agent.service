@@ -1,5 +1,5 @@
 [Unit]
-Description=HarborOS Linux Privileged HostAgent (Native AOT)
+Description=MistyBerry Linux Privileged HostAgent (Native AOT)
 After=local-fs.target network.target
 
 [Service]

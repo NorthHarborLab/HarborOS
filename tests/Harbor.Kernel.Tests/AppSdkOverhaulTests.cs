@@ -759,7 +759,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
         Directory.CreateDirectory(Path.Combine(root, "web"));
         File.WriteAllText(Path.Combine(root, "web", "index.html"), "<html></html>");
         File.Copy(FindRepoFile("apps/system/host-ports/manifest.json"), Path.Combine(root, "manifest.json"));
-        File.WriteAllText(Path.Combine(_tempRoot, "HarborOS.slnx"), "<Solution />");
+        File.WriteAllText(Path.Combine(_tempRoot, "MistyBerry.slnx"), "<Solution />");
         File.WriteAllText(Path.Combine(root, "system-package-policy.json"), "{}");
         Assert.False(PackageProjectChecker.Check(root).Passed);
         Assert.Equal(0, Harbor.Packager.Program.Main(["check", root, "--system-id", "host-ports"]));
@@ -837,7 +837,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
     }
 
     /// <summary>
-    /// 从当前测试基目录向上定位包含 HarborOS.slnx 的仓库内指定相对路径文件
+    /// 从当前测试基目录向上定位包含 MistyBerry.slnx 的仓库内指定相对路径文件
     /// </summary>
     /// <param name="relativePath">仓库内相对路径</param>
     /// <returns>拼接后的绝对文件路径</returns>
@@ -845,7 +845,7 @@ public sealed class AppSdkOverhaulTests : IDisposable
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "HarborOS.slnx")))
+            if (File.Exists(Path.Combine(dir.FullName, "MistyBerry.slnx")))
             {
                 return Path.Combine(dir.FullName, relativePath);
             }

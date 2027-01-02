@@ -82,7 +82,7 @@ internal sealed partial class MindCortexService
         catch (Exception ex) when (ex is HarborSdkException or HttpRequestException or IOException or
             InvalidDataException or JsonException or InvalidOperationException)
         {
-            return en ? "Browser action unconfirmed. Check access and session status in Harbor Browser."
+            return en ? "Browser action unconfirmed. Check access and session status in MistyBerry Browser."
                 : "未能确认浏览器操作，请检查浏览器授权、会话状态和人工接管状态。";
         }
     }

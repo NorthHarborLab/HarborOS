@@ -4,7 +4,7 @@ import type { HarborIconDefinition } from "./harborIconFactory";
 export const hostNetworkIconDefinition: HarborIconDefinition = {
   id: "harbor:host-network",
   appId: "host-network",
-  label: "Harbor NIC",
+  label: "MistyBerry NIC",
   menuKey: "host.network",
   palette: ["#0E7490", "#0E7490"],
   renderArtwork: () => [

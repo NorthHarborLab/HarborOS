@@ -1,6 +1,6 @@
-# Harbor Connect 构建与验收
+# MistyBerry Connect 构建与验收
 
-[用户安装与配对](../README.md#连接扩展) · [多浏览器协作决策](../../../docs/adr/0071-browser-connect.md) · [应用验收](../../../docs/testing.md#harbor-browser-与主脑协作验收)
+[用户安装与配对](../README.md#连接扩展) · [多浏览器协作决策](../../../docs/adr/0071-browser-connect.md) · [应用验收](../../../docs/testing.md#mistyberry-browser-与主脑协作验收)
 
 ## 同一套界面，两种权限
 

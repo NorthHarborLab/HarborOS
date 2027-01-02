@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Local CPU WordPiece text embedding worker for HarborOS LocalTextEmbeddingEngine.
+// Local CPU WordPiece text embedding worker for MistyBerry LocalTextEmbeddingEngine.
 // Runs strictly offline inside a controlled process pool; never sends text over the network.
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";

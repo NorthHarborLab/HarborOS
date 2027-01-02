@@ -13,7 +13,7 @@ async function bootstrap(): Promise<void> {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "harbor-browser",
-      appName: "Harbor Browser",
+      appName: "MistyBerry Browser",
       handlers: createBrowserPreviewHandlers(),
     });
     import.meta.hot?.dispose(() => preview.dispose());

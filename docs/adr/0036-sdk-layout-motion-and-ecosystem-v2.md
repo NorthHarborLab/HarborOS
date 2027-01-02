@@ -82,6 +82,6 @@
   2. 第二阶段：分批升级 22 项系统包与 8 款独立应用，刷新锁文件、递增中间版本号（`X.(Y+1).0`），执行无私钥 `stage/` 构建、`forge-sandbox-verify.sh` 离线校验与独立签名验签。
   3. 回退方案：由于历史 SDK 制品与线协议完全向后兼容，单个应用升级异常时可独立回退至上一签名 `.hpkg` 版本与对应备份快照；生产部署严禁触碰 `/opt/harbor/ladder/` 独立运行目录。
 - **验证要求**：
-  - C# 门禁：`csharp-xml-comments.sh`、`csharp-style.sh`、`aot-boundary.sh` 零违规，`dotnet test HarborOS.slnx -c Release`（含 `AppSdkOverhaulTests`）全绿，`Harbor.Kernel` 与 `Harbor.Packager` `linux-x64` Native AOT 发布零警告。
+  - C# 门禁：`csharp-xml-comments.sh`、`csharp-style.sh`、`aot-boundary.sh` 零违规，`dotnet test MistyBerry.slnx -c Release`（含 `AppSdkOverhaulTests`）全绿，`Harbor.Kernel` 与 `Harbor.Packager` `linux-x64` Native AOT 发布零警告。
   - 前端门禁：`pnpm typecheck`、`pnpm lint`（0 警告）、`pnpm test`、`pnpm check:ui-messages`、`pnpm build:shell` 与 `pnpm test:sdk` 全绿。
   - 脚手架与软件包验收：`harbor-packager new` 四种模板组合（默认全栈、`--frontend-only`、`--with-sqlite`、`--headless --daemon`）、`harbor-packager schema`、`harbor-packager check` 及全量 30 款候选 `.hpkg` 的离线洁净室与验签校验全部通过。

@@ -58,7 +58,7 @@ internal sealed class MindKernelSpeechClient : IMindSpeechBridge, IDisposable
  /// <summary>
  /// 根据应用运行时环境变量初始化内核 SDK 语音桥接客户端
  /// </summary>
- /// <param name="runtime">Harbor 应用运行时配置</param>
+ /// <param name="runtime">MistyBerry 应用运行时配置</param>
     public MindKernelSpeechClient(HarborAppRuntime runtime)
     {
         var socketPath = Environment.GetEnvironmentVariable("HARBOR_KERNEL_SDK_SOCKET");

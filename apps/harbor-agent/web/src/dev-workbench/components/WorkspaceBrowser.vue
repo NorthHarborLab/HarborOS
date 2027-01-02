@@ -120,8 +120,8 @@ async function perform(task: (current: number) => Promise<void>) {
     const text =
       status === 404
         ? t(
-            "请确认工作区仍可用，且已安装支持页面验证的 Harbor Browser",
-            "Check the workspace and install Harbor Browser with page verification",
+            "请确认工作区仍可用，且已安装支持页面验证的 MistyBerry Browser",
+            "Check the workspace and install MistyBerry Browser with page verification",
           )
         : status === 403
           ? t(

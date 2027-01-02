@@ -53,7 +53,7 @@ test("laboratory task result remains downloadable from history after module clos
 
   expect(
     await downloadText(page, () => laboratory.frame.getByTestId("public-task-download").click()),
-  ).toBe("Harbor desktop task sample\n");
+  ).toBe("MistyBerry desktop task sample\n");
 
   await laboratory.window.getByRole("button", { name: "关闭窗口", exact: true }).click();
   await page.getByRole("button", { name: "任务与下载中心", exact: true }).click();
@@ -63,7 +63,7 @@ test("laboratory task result remains downloadable from history after module clos
     await downloadText(page, () =>
       center.getByRole("button", { name: "下载：实验室公共任务" }).click(),
     ),
-  ).toBe("Harbor desktop task sample\n");
+  ).toBe("MistyBerry desktop task sample\n");
 
   await page.reload();
   await page.getByRole("button", { name: "任务与下载中心", exact: true }).click();
@@ -73,7 +73,7 @@ test("laboratory task result remains downloadable from history after module clos
     await downloadText(page, () =>
       center.getByRole("button", { name: "下载：实验室公共任务" }).click(),
     ),
-  ).toBe("Harbor desktop task sample\n");
+  ).toBe("MistyBerry desktop task sample\n");
 });
 
 test("laboratory commands are searchable, execute from iframe Ctrl+K and disappear on unregister", async ({

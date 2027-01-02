@@ -8,7 +8,7 @@
 
 1.4.0 支持 Codex、Antigravity、OpenCode、DeepSeek Harness 和 Cursor。请先按[第六阶段升级步骤](../../../../docs/deployment.md#第六阶段引擎升级)更新内核、桌面和 Runtime。选择目标引擎后可查程序路径和版本，再到「认证管理」复制适用的命令。平台返回模型不代表凭据有效。
 
-新建 Skill 或 MCP 服务时逐个勾选目标。OpenCode 的技能命名和 DeepSeek Harness 的本地服务路径有限制，详见[平台目录及认证](../../ai-runtime/management.md#能力边界)。三个新增平台可在同步预览中核查 Harbor 托管的 MCP 服务，原生扩展清单暂未开放。
+新建 Skill 或 MCP 服务时逐个勾选目标。OpenCode 的技能命名和 DeepSeek Harness 的本地服务路径有限制，详见[平台目录及认证](../../ai-runtime/management.md#能力边界)。三个新增平台可在同步预览中核查 MistyBerry 托管的 MCP 服务，原生扩展清单暂未开放。
 
 **首次升级到 AI 配置 1.2.0 前**，请先按[升级与回退步骤](../../../../docs/deployment.md#ai-配置-120-升级与回退)核对内核。旧内核会丢失带后端系统应用的桌面权限。若需回退旧内核，请先把 AI 配置回退到 1.1.4。
 
@@ -58,7 +58,7 @@
 | 启动权限     | `ai.settings/read`                                                  |
 | 可选动作     | `ai.settings/edit`、`ai.model/read`                                 |
 | 后端能力     | `audit.write`，用于记录保存清单和同步请求                           |
-| SDK 制品     | [harbor-desktop-sdk-1.6.1.tgz](vendor/harbor-desktop-sdk-1.6.1.tgz) |
+| SDK 制品     | [harbor-desktop-sdk-1.6.2.tgz](vendor/harbor-desktop-sdk-1.6.2.tgz) |
 
 能力声明：`aiManagement`=`"settings"`。
 

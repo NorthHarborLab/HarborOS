@@ -11,7 +11,7 @@ import type {
 
 /**
  * Scopes iframe microphone, autoplay, and on-device speech recognition exclusively to the
- * installed, authorized Harbor Mind package origin without following cross-origin navigation.
+ * installed, authorized MistyBerry Mind package origin without following cross-origin navigation.
  */
 export function harborMindMediaPolicy(
   running: AppManifest,

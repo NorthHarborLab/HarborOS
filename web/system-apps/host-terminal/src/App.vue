@@ -956,7 +956,7 @@ onMounted(async () => {
     }
   } catch (error) {
     ready.value = true;
-    notify(formatTerminalError(error, "连接 Harbor 桌面宿主失败"), "error");
+    notify(formatTerminalError(error, "连接 MistyBerry 桌面宿主失败"), "error");
   }
 });
 
@@ -996,7 +996,7 @@ onBeforeUnmount(() => {
         />
 
         <section ref="stage" class="ht-main-stage">
-          <header class="ht-strip" aria-label="Harbor Terminal">
+          <header class="ht-strip" aria-label="MistyBerry Terminal">
             <template v-if="sidebarCollapsed">
               <button
                 type="button"
@@ -1344,7 +1344,7 @@ onBeforeUnmount(() => {
       {{
         ready
           ? "当前账号没有宿主机终端与远程主机查看权限 (host.terminal/read)"
-          : "正在连接 Harbor 桌面工作台…"
+          : "正在连接 MistyBerry 桌面工作台…"
       }}
     </section>
 

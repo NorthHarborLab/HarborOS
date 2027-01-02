@@ -1344,7 +1344,7 @@ internal sealed class HostStorageDependencyGraph
     }
 
     /// <summary>
-    /// 将所有受保护核心系统及 Harbor 数据目录按最深挂载前缀与真实 st_dev 绑定到对应块设备
+    /// 将所有受保护核心系统及 MistyBerry 数据目录按最深挂载前缀与真实 st_dev 绑定到对应块设备
     /// </summary>
     /// <param name="protectedPaths">受保护路径集</param>
     /// <param name="mounts">挂载列表</param>

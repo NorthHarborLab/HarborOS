@@ -2,7 +2,7 @@ import type { DesktopModulePermissionSnapshot, StorageService } from "@desktop/c
 import type { AppManifest } from "@desktop/core";
 
 /**
- * HarborOS 仅执行 OS 级软件开关与能力开关，不维护应用内字段级权限快照。
+ * MistyBerry 仅执行 OS 级软件开关与能力开关，不维护应用内字段级权限快照。
  */
 export function createModulePermissionCache(_options: {
   storage(): StorageService | undefined;

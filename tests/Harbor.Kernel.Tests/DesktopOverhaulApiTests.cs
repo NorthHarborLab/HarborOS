@@ -83,7 +83,7 @@ public sealed partial class DesktopOverhaulApiTests : IAsyncDisposable
 
         await SendRawAsync(
             "auth/profile",
-            """{"displayName":"Harbor Admin","email":"admin@harbor.local","phone":"13800000000","birthday":"1995-05-01","notificationPolicyJson":"{\"info\":true}"}""",
+            """{"displayName":"MistyBerry Admin","email":"admin@harbor.local","phone":"13800000000","birthday":"1995-05-01","notificationPolicyJson":"{\"info\":true}"}""",
             204,
             "PUT");
         var updatedProfile = await SendJsonAsync("auth/profile");

@@ -309,7 +309,7 @@ test("主脑窗口隐藏底部工作条，最小化和关闭时保留草稿与�
     json(route, { persona: { brainCoreMode: "offline", voiceEnabled: false }, modulators: [], turns: [] }),
   );
   await page.route(app.entryUrl, (route) =>
-    route.fulfill({ contentType: "text/html", body: "<title>Harbor Mind</title>" }),
+    route.fulfill({ contentType: "text/html", body: "<title>MistyBerry Mind</title>" }),
   );
   await page.goto("/");
   const hud = page.getByTestId("companion-voice-hud");

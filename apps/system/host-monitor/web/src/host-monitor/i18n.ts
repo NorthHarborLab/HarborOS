@@ -10,8 +10,8 @@ export const hostMonitorMessages = {
     "en-US": "Connecting to workbench…",
   },
   noReadPermission: {
-    "zh-CN": "当前账号没有 Harbor Resources 查看权限 (host.monitor/read)",
-    "en-US": "Current account lacks Harbor Resources view permission (host.monitor/read)",
+    "zh-CN": "当前账号没有 MistyBerry Resources 查看权限 (host.monitor/read)",
+    "en-US": "Current account lacks MistyBerry Resources view permission (host.monitor/read)",
   },
   connectingMonitor: {
     "zh-CN": "正在连接监控…",
@@ -46,8 +46,8 @@ export const hostMonitorMessages = {
     "en-US": "Failed to add widget",
   },
   sudoReasonManage: {
-    "zh-CN": "Harbor Resources：管理宿主机进程与开机自启服务",
-    "en-US": "Harbor Resources: Manage host processes and startup services",
+    "zh-CN": "MistyBerry Resources：管理宿主机进程与开机自启服务",
+    "en-US": "MistyBerry Resources: Manage host processes and startup services",
   },
   sudoFailed: {
     "zh-CN": "Sudo 提权失败",
@@ -94,8 +94,8 @@ export const hostMonitorMessages = {
     "en-US": "Failed to adjust priority for {name}",
   },
   sudoReasonStartup: {
-    "zh-CN": "Harbor Resources：{verb} systemd 服务 {unit}",
-    "en-US": "Harbor Resources: {verb} systemd service {unit}",
+    "zh-CN": "MistyBerry Resources：{verb} systemd 服务 {unit}",
+    "en-US": "MistyBerry Resources: {verb} systemd service {unit}",
   },
   startupToggleFailed: {
     "zh-CN": "{verb} {unit} 失败",
@@ -110,8 +110,8 @@ export const hostMonitorMessages = {
     "en-US": "Local Fallback",
   },
   navAriaLabel: {
-    "zh-CN": "Harbor Resources 主视图导航",
-    "en-US": "Harbor Resources navigation",
+    "zh-CN": "MistyBerry Resources 主视图导航",
+    "en-US": "MistyBerry Resources navigation",
   },
   navProcesses: {
     "zh-CN": "进程",
@@ -378,9 +378,9 @@ export const hostMonitorMessages = {
   },
   protectedProcessNote: {
     "zh-CN":
-      "该进程属于 Linux 内核关键守护进程或 Harbor 核心基础设施进程，已启用防自杀保护，禁止终止或降级关键状态。",
+      "该进程属于 Linux 内核关键守护进程或 MistyBerry 核心基础设施进程，已启用防自杀保护，禁止终止或降级关键状态。",
     "en-US":
-      "Critical Linux kernel daemon or Harbor core infrastructure process; termination and priority downgrade are blocked.",
+      "Critical Linux kernel daemon or MistyBerry core infrastructure process; termination and priority downgrade are blocked.",
   },
   fullCommandLine: {
     "zh-CN": "完整命令行 (cmdline)",

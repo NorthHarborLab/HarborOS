@@ -69,7 +69,7 @@ async function openStore(page: Page, preferredLocale = "zh-CN", storeVersion?: s
   if (storeVersion) {
     await page.route("**/desktop-config.json", (route) =>
       json(route, {
-        osName: "HarborOS",
+        osName: "MistyBerry",
         packageOrigin,
         devPreviewOrigin: "http://127.0.0.1:18083",
       }),
@@ -325,13 +325,13 @@ test("pending upgrades respect search and keep the SDK sidebar collapsed on reop
 }) => {
   const browser = {
     appId: "harbor-browser",
-    name: "Harbor Browser",
+    name: "MistyBerry Browser",
     icon: "lucide:globe",
     description: "隔离浏览器",
   };
   const api = {
     appId: "harbor-apiman",
-    name: "Harbor ApiMan",
+    name: "MistyBerry ApiMan",
     icon: "harbor:api-client",
     description: "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket",
   };
@@ -372,8 +372,8 @@ test("pending upgrades respect search and keep the SDK sidebar collapsed on reop
   await expect(panel).toContainText("1.0 KiB");
   await panel.getByRole("button", { name: "一键升级 (1)" }).click();
   const review = store.getByRole("dialog");
-  await expect(review).toContainText("Harbor ApiMan");
-  await expect(review).not.toContainText("Harbor Browser");
+  await expect(review).toContainText("MistyBerry ApiMan");
+  await expect(review).not.toContainText("MistyBerry Browser");
   await review.getByRole("button", { name: "取消" }).click();
   await panel.locator("article.pkg-card").click();
   await expect(panel.getByRole("button", { name: /更新至 v1.2.3/ })).toBeVisible();
@@ -732,7 +732,7 @@ test("lost update receipt reconciles the installed version while ambiguous reins
 test("update badges wrap before squeezing the installed package name or version", async ({
   page,
 }) => {
-  const identity = { appId: "harbor-apiman", name: "Harbor ApiMan", icon: "harbor:api-client" };
+  const identity = { appId: "harbor-apiman", name: "MistyBerry ApiMan", icon: "harbor:api-client" };
   await page.route("**/api/system/apps/overview", (route) =>
     json(route, {
       installed: [

@@ -259,7 +259,7 @@ public sealed class AiSpeechSdkTests : IDisposable
         var manifest = new HarborPackageManifest(
             SchemaVersion: 1,
             Id: appId,
-            Name: "Harbor Mind",
+            Name: "MistyBerry Mind",
             Description: "Speech SDK test caller",
             Version: "0.1.0",
             Icon: "lucide:Sparkles",
@@ -274,7 +274,7 @@ public sealed class AiSpeechSdkTests : IDisposable
 
         await coreDb.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
-            VALUES($id, 'Harbor Mind', '0.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
+            VALUES($id, 'MistyBerry Mind', '0.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
             INSERT INTO app_versions(app_id, version, public_web_dir, private_server_dir, manifest_json, installed_at_ms)
             VALUES($id, '0.1.0', $pub, $srv, $manifest, $now);
             """, p =>

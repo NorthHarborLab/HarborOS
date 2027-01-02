@@ -14,7 +14,7 @@ const manage = "host.firewall/manage";
 
 const app: AppManifest = {
   id: "host-firewall",
-  name: "Harbor FW",
+  name: "MistyBerry FW",
   description: "管理宿主机 iptables 防火墙",
   icon: "harbor:host-firewall",
   version: "1.1.0",
@@ -74,7 +74,7 @@ const sampleState = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("hostFirewall shell bridge", () => {
-  it("checks the hostFirewall capability and app grant under HarborOS moduleAccess", () => {
+  it("checks the hostFirewall capability and app grant under MistyBerry moduleAccess", () => {
     expect(canUseHostFirewall(app, app, [read, manage], manage)).toBe(true);
     expect(canUseHostFirewall(app, app, [read], read)).toBe(true);
     expect(canUseHostFirewall(app, app, [read], manage)).toBe(true);

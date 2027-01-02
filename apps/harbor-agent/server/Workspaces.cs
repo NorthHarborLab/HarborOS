@@ -347,7 +347,7 @@ internal sealed partial class Agent
             {
                 catalog.Add((JsonNode)new JsonObject
                 {
-                    ["engine"] = "custom", ["displayName"] = "Harbor API",
+                    ["engine"] = "custom", ["displayName"] = "MistyBerry API",
                     ["runtime"] = platform.DeepClone(), ["available"] = canChat && models.Count > 0,
                     ["supportedModes"] = modes, ["supportedEfforts"] = new JsonArray(),
                     ["models"] = Strings(models.Select(model => model.LogicalName)),

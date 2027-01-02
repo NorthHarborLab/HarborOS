@@ -144,7 +144,7 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
   });
 
   it("clears stuck 'LSP 加载中' immediately when WebSocket connect() fails with 403 and does not spam tickets on typing until explicit refresh", async () => {
-    let rootPath = "/home/hope/development/HarborOS";
+    let rootPath = "/home/hope/development/MistyBerry";
     const canRead = true;
     let servers: LspServerItem[] = [csharpServer];
     let activeTab: LspResolvedTabDescriptor | null = {
@@ -267,7 +267,7 @@ describe("LSP connection failure recovery & offline checking fallback", () => {
     };
     coordinator.disposeAll();
     expect(bridges[1]!.disposed).toBe(true);
-    expect(coordinator.hasFailed("/home/hope/development/HarborOS", "csharp")).toBe(false);
+    expect(coordinator.hasFailed("/home/hope/development/MistyBerry", "csharp")).toBe(false);
     servers = [];
   });
 

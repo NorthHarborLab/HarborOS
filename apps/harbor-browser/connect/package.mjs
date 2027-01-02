@@ -73,7 +73,7 @@ write(
   "native.json",
   JSON.stringify({
     name: "org.harbor.connect",
-    description: "Harbor Browser Connect",
+    description: "MistyBerry Browser Connect",
     path: "/usr/local/bin/harbor-connect",
     type: "stdio",
     allowed_origins: ["chrome-extension://" + id + "/"],

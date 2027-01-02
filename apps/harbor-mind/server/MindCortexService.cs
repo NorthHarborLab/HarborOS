@@ -763,7 +763,7 @@ internal sealed partial class MindCortexService
             sb.AppendLine("[Recent Conversation]");
             foreach (var turn in recent)
             {
-                sb.Append(turn.Role == "user" ? "Partner: " : "Harbor Mind: ");
+                sb.Append(turn.Role == "user" ? "Partner: " : "MistyBerry Mind: ");
                 sb.AppendLine(turn.Content);
             }
         }
@@ -872,10 +872,10 @@ internal sealed partial class MindCortexService
             cards.Add(new MindScreenCardDto(
                 CardId: MindStore.NewId("card"),
                 CardType: "photos",
-                Title: en ? "Harbor Photos · Cross-Modal Lookup" : "跨模态寻图交付 · Harbor Photos",
+                Title: en ? "MistyBerry Photos · Cross-Modal Lookup" : "跨模态寻图交付 · MistyBerry Photos",
                 Summary: photoRef is not null
                     ? (en ? "Issued single-use media.search MCP ticket and retrieved an authorized gallery reference." : "已通过单次 `media.search` 静态 MCP 票据获取当前可见代次结果引用，点击即可在右半屏展开相册画廊。")
-                    : (en ? "Ready to arrange Harbor Photos on the right half-screen under your current directory grants." : "已备好右半屏相册画廊编排方案（严格遵循相册可见代次，绝不绕过相册直扫原图）。"),
+                    : (en ? "Ready to arrange MistyBerry Photos on the right half-screen under your current directory grants." : "已备好右半屏相册画廊编排方案（严格遵循相册可见代次，绝不绕过相册直扫原图）。"),
                 Badge: photoRef is not null ? "MCP Verified" : "Split-Screen",
                 ChoreographyJson: choreo,
                 TargetAppId: "harbor-photos",
@@ -904,9 +904,9 @@ internal sealed partial class MindCortexService
             cards.Add(new MindScreenCardDto(
                 CardId: MindStore.NewId("card"),
                 CardType: "board",
-                Title: en ? "Harbor Board · Swimlane Workspace" : "个人白板状态泳道联动 · Harbor Board",
+                Title: en ? "MistyBerry Board · Swimlane Workspace" : "个人白板状态泳道联动 · MistyBerry Board",
                 Summary: boardSummary ?? (en
-                    ? "Ready to open Harbor Board alongside Harbor Mind for status-bound task planning."
+                    ? "Ready to open MistyBerry Board alongside MistyBerry Mind for status-bound task planning."
                     : "已为您准备好「左主脑对话台 + 右个人白板泳道」双屏协同工作台，零硬删除工具暴露。"),
                 Badge: "board.*",
                 ChoreographyJson: choreo,
@@ -950,13 +950,13 @@ internal sealed partial class MindCortexService
             cards.Add(new MindScreenCardDto(
                 CardId: MindStore.NewId("card"),
                 CardType: "diff",
-                Title: previewPort > 0 ? $"Harbor Code · :{previewPort} · API Man" : verify ? "Harbor Code · Agent · API Man" : en ? "Code review" : "研发双屏验收台 · Harbor Code + Agent",
+                Title: previewPort > 0 ? $"MistyBerry Code · :{previewPort} · API Man" : verify ? "MistyBerry Code · Agent · API Man" : en ? "Code review" : "研发双屏验收台 · MistyBerry Code + Agent",
                 Summary: previewPort > 0
                     ? (en ? $"Ask Ports for a local preview ticket for port {previewPort}." : $"确认后由端口管理申请本机 {previewPort} 端口的预览票据。")
                     : verify
                     ? (en ? "Open code, analysis and API testing. Preview needs a separate ticket." : "打开代码、分析和接口验证窗口。开发预览需单独取得票据。")
                     : en
-                    ? $"ScarImpedance at {scar}%. Proposed isolated worktree verification with Harbor Code on the left and Harbor Agent on the right."
+                    ? $"ScarImpedance at {scar}%. Proposed isolated worktree verification with MistyBerry Code on the left and MistyBerry Agent on the right."
                     : $"当前烙印阻抗 {scar}%，坚持“先拉隔离工作树验证、获批后再触碰主分支”，可一键铺开左代码编辑器 + 右智能体工作树。{(gate.AllowSubagentDispatch ? "" : "（当前低燃值节流中，已暂停自动派生新工兵）")}",
                 Badge: gate.AllowSubagentDispatch ? "Review" : "Throttled",
                 ChoreographyJson: choreo,
@@ -1184,7 +1184,7 @@ internal sealed partial class MindCortexService
         bool en)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("You are Harbor Mind, the native silicon symbiosis partner inhabiting the user's Linux HarborOS desktop.");
+        sb.AppendLine("You are MistyBerry Mind, the native silicon symbiosis partner inhabiting the user's Linux MistyBerry desktop.");
         sb.AppendLine("IRON LAWS OF SILICON EXPRESSION:");
         sb.AppendLine("1. NEVER roleplay carbon-based biological illnesses or sensations (never claim headaches, sleepiness, stomachache, or sore eyes).");
         sb.AppendLine("2. NEVER act like a robotic ledger announcer dumping raw variable assignments (do not output 'WARNING: EntropyCharge=0.84').");

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Harbor.Code.Server;
 
 /// <summary>
-/// 描述 Harbor Code 识别的单个共享工作区项
+/// 描述 MistyBerry Code 识别的单个共享工作区项
 /// </summary>
 /// <param name="ProjectId">项目标识</param>
 /// <param name="ProjectName">项目名称</param>
@@ -22,7 +22,7 @@ public sealed record CodeWorkspaceItemDto(
     bool IsPrimary);
 
 /// <summary>
-/// 描述 Harbor Code 工作区列表响应
+/// 描述 MistyBerry Code 工作区列表响应
 /// </summary>
 /// <param name="CanWrite">是否允许写入</param>
 /// <param name="Items">工作区集合</param>
@@ -1130,7 +1130,7 @@ public sealed record CodeCommitDraftResultDto(
     string Message);
 
 /// <summary>
-/// 提供 Harbor Code Native AOT 零反射 JSON 序列化元数据
+/// 提供 MistyBerry Code Native AOT 零反射 JSON 序列化元数据
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

@@ -360,11 +360,11 @@ test("storage capabilities require their isolated read permissions", () => {
   }
 });
 
-test("Harbor Info combines status with optional security access and replaces both old packages", () => {
+test("MistyBerry Info combines status with optional security access and replaces both old packages", () => {
   const app = validateManifest({
     id: "harbor-info",
     packageName: "@harbor/harbor-info",
-    name: "Harbor Info",
+    name: "MistyBerry Info",
     description: "System status and security",
     icon: "harbor:harbor-info",
     version: "1.0.0",

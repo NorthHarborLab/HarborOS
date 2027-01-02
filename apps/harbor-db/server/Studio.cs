@@ -261,7 +261,7 @@ internal sealed class Studio(ProfileStore store, IHarborKernelSdkClient sdk)
                 throw new DataStudioException(
                     400,
                     "secret_not_accessible",
-                    "无法读取所选密钥，请确认已在密钥管理中将该密钥授权给 Harbor DB，或直接重新输入密码",
+                    "无法读取所选密钥，请确认已在密钥管理中将该密钥授权给 MistyBerry DB，或直接重新输入密码",
                     ex);
             }
         }

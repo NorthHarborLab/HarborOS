@@ -1,6 +1,6 @@
-# Harbor AI Runtime
+# MistyBerry AI Runtime
 
-`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 Harbor.AppSdk 0.6.0 的数据契约。Harbor Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
+`ai-runtime` 是受系统保护的无窗口常驻服务。它独立发布为 Linux x64 Native AOT 软件包，使用 Harbor.AppSdk 0.6.0 的数据契约。MistyBerry Agent、其他应用和桌面调试页继续使用原有内核接口，无需配置新地址或迁移会话。
 
 ## 统一引擎与本机同步
 
@@ -56,4 +56,4 @@ dotnet test tests/Harbor.Kernel.Tests -c Release --no-build --filter 'FullyQuali
 
 正式签发仍在受信发布环境执行，沿用 [系统包签发流程](../../../docs/packaging.md)。将 `HARBOR_CANDIDATE_DIR` 指向暂存父目录，给 `apps/system/build-system-hpkgs.sh` 传入既有签名密钥路径与空的输出目录，追加 `--only ai-runtime`。不要将测试密钥或测试归档用于生产。
 
-使用[开发启动脚本](../../../scripts/dev/start-harbor-os.sh)联调时，工厂目录为 `.runtime/bin/system-packages`。首次启动前应放入包括本包在内的完整开发系统包集合，并确保开发实例信任相应的发布者。只放一个系统包会使桌面停止使用旧的回退目录。常规迭代直接在软件中心安装下一版本即可。
+使用[开发启动脚本](../../../scripts/dev/start-mistyberry.sh)联调时，工厂目录为 `.runtime/bin/system-packages`。首次启动前应放入包括本包在内的完整开发系统包集合，并确保开发实例信任相应的发布者。只放一个系统包会使桌面停止使用旧的回退目录。常规迭代直接在软件中心安装下一版本即可。

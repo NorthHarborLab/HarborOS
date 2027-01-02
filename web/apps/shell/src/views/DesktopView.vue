@@ -1242,8 +1242,8 @@ const commandEntries = computed<CommandEntry[]>(() => {
       <template v-else>
         <img
           class="small-screen-mark"
-          src="/login-assets/harbor-mark.png"
-          alt="Harbor Desktop Logo"
+          src="/login-assets/mistyberry-mark.png"
+          alt="MistyBerry Desktop Logo"
         />
         <h2>{{ shareApp ? shareApp.name : t("desktopOnly") }}</h2>
         <button

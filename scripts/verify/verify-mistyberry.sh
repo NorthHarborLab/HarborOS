@@ -17,9 +17,9 @@ done
 bash scripts/verify/test-guards.sh
 
 echo "==> 锁定还原并验证内核和 SDK"
-dotnet restore HarborOS.slnx --locked-mode
-dotnet build HarborOS.slnx -c Release --no-restore
-dotnet test HarborOS.slnx -c Release --no-build
+dotnet restore MistyBerry.slnx --locked-mode
+dotnet build MistyBerry.slnx -c Release --no-restore
+dotnet test MistyBerry.slnx -c Release --no-build
 for project in kernel/Harbor.Kernel kernel/Harbor.HostAgent sdk/Harbor.Packager sdk/Harbor.Ark; do
   dotnet publish "$project" -c Release -r linux-x64 --no-restore
 done

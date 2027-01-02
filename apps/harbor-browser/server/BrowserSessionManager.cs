@@ -355,7 +355,7 @@ internal sealed partial class BrowserSessionManager : IAsyncDisposable
             }
             if (scout is not null)
             {
-                ChangeTakeover(session, true, "Harbor Scout Pod");
+                ChangeTakeover(session, true, "MistyBerry Scout Pod");
             }
             else
             {

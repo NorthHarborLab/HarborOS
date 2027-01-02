@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Harbor Ladder schema 1 -> sing-box 1.14, local mixed listener only."""
+"""MistyBerry Ladder schema 1 -> sing-box 1.14, local mixed listener only."""
 import ipaddress
 import json
 import os

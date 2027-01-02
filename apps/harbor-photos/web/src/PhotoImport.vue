@@ -174,8 +174,8 @@ async function run() {
         <p>
           {{
             t(
-              "将此设备的照片或视频复制到 HarborOS。逐个选择相册目录中的新文件名，单项上限 128 MiB。保留设备原件。",
-              "Copy photos and videos to HarborOS. Pick a new file in a photo folder for each item, up to 128 MiB. Originals stay on this device.",
+              "将此设备的照片或视频复制到 MistyBerry。逐个选择相册目录中的新文件名，单项上限 128 MiB。保留设备原件。",
+              "Copy photos and videos to MistyBerry. Pick a new file in a photo folder for each item, up to 128 MiB. Originals stay on this device.",
             )
           }}
         </p>

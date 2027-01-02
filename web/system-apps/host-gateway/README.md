@@ -1,6 +1,6 @@
-# Harbor Gateway
+# MistyBerry Gateway
 
-[`@harbor/host-gateway@1.1.3`](package.json) 是 Harbor 宿主机分类下的独立桌面应用。菜单入口为 `host.gateway`，通过 [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) 的 `hostGateway` 能力访问当前宿主机。运行界面需要桌面 Shell 的启动参数和消息桥接。
+[`@harbor/host-gateway@1.1.3`](package.json) 是 MistyBerry 宿主机分类下的独立桌面应用。菜单入口为 `host.gateway`，通过 [harbor-desktop-sdk-1.0.221.tgz](vendor/harbor-desktop-sdk-1.0.221.tgz) 的 `hostGateway` 能力访问当前宿主机。运行界面需要桌面 Shell 的启动参数和消息桥接。
 
 ## 操作
 

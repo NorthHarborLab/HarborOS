@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { modulePort } from "./helpers/session";
 
 for (const width of [1320, 920]) {
-  test("Harbor Ladder layout and shared selection " + width, async ({ page }, testInfo) => {
+  test("MistyBerry Ladder layout and shared selection " + width, async ({ page }, testInfo) => {
     test.setTimeout(60000);
     await page.setViewportSize({ width, height: width === 920 ? 600 : 860 });
     const errors: string[] = [];
@@ -50,7 +50,7 @@ for (const width of [1320, 920]) {
     expect(errors).toEqual([]);
   });
 }
-test("Harbor Ladder draft editing, DNS and offline result panels", async ({ page }, testInfo) => {
+test("MistyBerry Ladder draft editing, DNS and offline result panels", async ({ page }, testInfo) => {
   await page.goto("http://127.0.0.1:" + modulePort(5894) + "/");
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -95,7 +95,7 @@ test("Harbor Ladder draft editing, DNS and offline result panels", async ({ page
   expect(errors).toEqual([]);
 });
 
-test("Harbor Ladder layout shows skipped subscription nodes after import and refresh", async ({
+test("MistyBerry Ladder layout shows skipped subscription nodes after import and refresh", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 920, height: 600 });
@@ -123,7 +123,7 @@ test("Harbor Ladder layout shows skipped subscription nodes after import and ref
   await expect(report).toContainText("已导入 1 个节点，跳过 2 个");
 });
 
-test("Harbor Ladder layout identifies VLESS Reality nodes", async ({ page }) => {
+test("MistyBerry Ladder layout identifies VLESS Reality nodes", async ({ page }) => {
   await page.goto("http://127.0.0.1:" + modulePort(5894) + "/");
   await page.getByRole("button", { name: "代理节点", exact: true }).click();
   await expect(page.locator(".grid-wrap")).toContainText("VLESS + REALITY · node0.example.org");

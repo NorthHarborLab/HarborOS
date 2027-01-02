@@ -37,7 +37,7 @@ export interface NavigationHistoryController<T> {
 
 /**
  * Tracks a reactive UI view/tab/path state into back/forward stacks and optionally binds it to
- * HarborOS desktop navigation events (mouse side buttons and Alt+Arrow shortcuts).
+ * MistyBerry desktop navigation events (mouse side buttons and Alt+Arrow shortcuts).
  */
 export function useNavigationHistory<T>(
   options: UseNavigationHistoryOptions<T>,

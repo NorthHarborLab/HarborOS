@@ -405,7 +405,7 @@ internal sealed class HostOpsDispatcher(HostRpcRequest request)
     }
 
     /// <summary>
-    /// 通过读取 /proc 检查目标 PID 是否命中核心系统或 Harbor 守护进程防误杀规则
+    /// 通过读取 /proc 检查目标 PID 是否命中核心系统或 MistyBerry 守护进程防误杀规则
     /// </summary>
     /// <param name="pid">目标进程号</param>
     /// <returns>受保护进程时返回 true</returns>

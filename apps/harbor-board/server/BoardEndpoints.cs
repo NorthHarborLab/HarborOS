@@ -38,7 +38,7 @@ internal static class BoardEndpoints
                 var caller = ctx.GetHarborCaller();
                 if (caller.AccountId <= 0)
                 {
-                    throw new UnauthorizedAccessException("Missing positive Harbor caller account id");
+                    throw new UnauthorizedAccessException("Missing positive MistyBerry caller account id");
                 }
 
                 var isDelegated = ctx.Request.Headers.ContainsKey(HarborAppHost.HeaderDelegatedTaskToken);
@@ -74,7 +74,7 @@ internal static class BoardEndpoints
     /// <summary>
     /// 绑定个人白板全部前台 REST, 附件二进制与 SSE 路由端点
     /// </summary>
-    /// <param name="app">已挂载 Harbor 网关的 WebApplication</param>
+    /// <param name="app">已挂载 MistyBerry 网关的 WebApplication</param>
     /// <param name="store">账号隔离数据存储层</param>
     /// <param name="events">实时 SSE 广播中心</param>
     /// <param name="shutdown">进程优雅停机协调器</param>

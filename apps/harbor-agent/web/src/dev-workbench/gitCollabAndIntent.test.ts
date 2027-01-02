@@ -155,7 +155,7 @@ describe("Cross-app Intent matching, prefill derivation, and Git sync parameter 
   const sampleProjects: DesktopDevProject[] = [
     {
       id: "proj-1",
-      name: "Harbor Workbench",
+      name: "MistyBerry",
       rootPath: "/srv/repos/harbor",
       defaultEngine: "agy",
       defaultModel: null,
@@ -172,7 +172,7 @@ describe("Cross-app Intent matching, prefill derivation, and Git sync parameter 
     },
     {
       id: "proj-2",
-      name: "Harbor Submodule",
+      name: "MistyBerry Submodule",
       rootPath: "/srv/repos/harbor/packages/sub",
       defaultEngine: "codex",
       defaultModel: null,

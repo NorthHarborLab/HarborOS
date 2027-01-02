@@ -418,9 +418,9 @@ describe("exposure semantics, protection tooltips & port sorting", () => {
     });
   });
 
-  it("explains Harbor self-protection and UDP restrictions in action tooltips", () => {
+  it("explains MistyBerry self-protection and UDP restrictions in action tooltips", () => {
     expect(describePreviewDisabledReason(samplePorts[0]!, true)).toContain(
-      "Harbor 自身核心服务端口",
+      "MistyBerry 自身核心服务端口",
     );
     expect(describePreviewDisabledReason(samplePorts[2]!, true)).toContain("仅 TCP");
     expect(describeTerminateDisabledReason(samplePorts[0]!, true)).toContain("防自杀保护");
@@ -475,8 +475,8 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
   });
 });
 
-describe("Harbor Net package metadata & compact action column layout", () => {
-  it("keeps Harbor Net desktop and web versions in sync with the hpkg manifest", () => {
+describe("MistyBerry Net package metadata & compact action column layout", () => {
+  it("keeps MistyBerry Net desktop and web versions in sync with the hpkg manifest", () => {
     const appRoot = fileURLToPath(new URL("..", import.meta.url));
     const manifest = JSON.parse(readFileSync(resolve(appRoot, "desktop-package.jsonc"), "utf8"));
     const hpkgManifest = JSON.parse(readFileSync(resolve(appRoot, "../manifest.json"), "utf8"));
@@ -484,11 +484,11 @@ describe("Harbor Net package metadata & compact action column layout", () => {
     const indexHtml = readFileSync(resolve(appRoot, "index.html"), "utf8");
 
     expect(manifest.id).toBe("host-ports");
-    expect(manifest.name).toBe("Harbor Net");
+    expect(manifest.name).toBe("MistyBerry Net");
     expect(hpkgManifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(manifest.version).toBe(hpkgManifest.version);
     expect(pkg.version).toBe(hpkgManifest.version);
-    expect(indexHtml).toContain("<title>Harbor Net</title>");
+    expect(indexHtml).toContain("<title>MistyBerry Net</title>");
   });
 
   it("omits the layout mode switcher from the top toolbar and renders preview as a right-side modal drawer", () => {

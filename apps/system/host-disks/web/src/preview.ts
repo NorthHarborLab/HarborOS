@@ -16,7 +16,7 @@ function disk(name: string, gib: number, parent?: string): Device {
   const devicePath = "/dev/" + name,
     capacityBytes = gib * GiB,
     parentDevicePath = parent ? "/dev/" + parent : null;
-  const model = name.startsWith("nvme") ? "Harbor N900" : "Atlas S6",
+  const model = name.startsWith("nvme") ? "MistyBerry N900" : "Atlas S6",
     serial = "PREVIEW-" + name;
   return {
     name,

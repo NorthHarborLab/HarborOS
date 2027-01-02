@@ -14,7 +14,7 @@ const manage = "host.monitor/manage";
 
 const app: AppManifest = {
   id: "host-monitor",
-  name: "Harbor Resources",
+  name: "MistyBerry Resources",
   description: "宿主机实时资源与进程任务监控",
   icon: "lucide:activity",
   version: "1.0.0",

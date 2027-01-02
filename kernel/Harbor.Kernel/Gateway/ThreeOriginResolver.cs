@@ -107,7 +107,7 @@ public static class ThreeOriginResolver
             : FormatOrigin(scheme, hostOnly, options.DevPreviewPort);
 
         return new DesktopConfigResponse(
-            OsName: "HarborOS",
+            OsName: "MistyBerry",
             Version: version,
             ShellOrigin: shellOrigin,
             PackageOrigin: packageOrigin,

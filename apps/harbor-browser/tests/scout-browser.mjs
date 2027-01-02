@@ -364,7 +364,7 @@ try {
   await click("开启人工浏览");
   await click("返回探索舱");
   await click("交还并提取文字");
-  await expect(f.locator(".scout article pre")).toHaveText("Harbor Isolated Workspace");
+  await expect(f.locator(".scout article pre")).toHaveText("MistyBerry Isolated Workspace");
   await click("撤权并清除");
   await expect(f.locator(".scout article")).toHaveCount(0);
   await page.setViewportSize({ width: 760, height: 520 });
@@ -459,7 +459,7 @@ try {
   await expect(bar.getByRole("button",{name:"内网访问授权"})).toHaveAttribute("aria-pressed","false");
   emitSession({...desktop,pickerId:"a".repeat(32),pickerMultiple:true});
   const chooser = f.getByRole("dialog").filter({hasText:"选择上传文件"});
-  await chooser.getByRole("button",{name:"HarborOS 文件"}).click();
+  await chooser.getByRole("button",{name:"MistyBerry 文件"}).click();
   await expect.poll(()=>picked.length).toBe(3);
   assert.deepEqual(picked,[
     ["/grant",{fileGrantToken:"file-1"}],

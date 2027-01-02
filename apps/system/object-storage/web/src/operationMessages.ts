@@ -50,8 +50,8 @@ const messages = {
     "en-US": "Storage Providers",
   },
   mountHint: {
-    "zh-CN": "在 Harbor File 中挂载逻辑桶即可浏览文件",
-    "en-US": "Mount buckets in Harbor File to browse files",
+    "zh-CN": "在 MistyBerry File 中挂载逻辑桶即可浏览文件",
+    "en-US": "Mount buckets in MistyBerry File to browse files",
   },
   settingsLabel: {
     "zh-CN": "缓存与清理设置",

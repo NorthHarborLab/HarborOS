@@ -325,7 +325,7 @@ public sealed partial class AiCliService
     /// <summary>
     /// 探测本机 agy 与 codex CLI 的可用状态与版本号
     /// </summary>
-    /// <param name="accountId">调用者 HarborOS 账号标识</param>
+    /// <param name="accountId">调用者 MistyBerry 账号标识</param>
     /// <param name="linuxUid">可选调用者 Linux UID</param>
     /// <param name="sudoActive">是否处于短时 sudo 状态</param>
     /// <param name="refresh">是否忽略当日缓存强制重探</param>
@@ -366,7 +366,7 @@ public sealed partial class AiCliService
     /// <summary>
     /// 发现指定 CLI 引擎的可用模型, 执行模式, 命令技能与订阅配额窗口
     /// </summary>
-    /// <param name="accountId">调用者 HarborOS 账号标识</param>
+    /// <param name="accountId">调用者 MistyBerry 账号标识</param>
     /// <param name="linuxUid">可选调用者 Linux UID</param>
     /// <param name="sudoActive">是否处于短时 sudo 状态</param>
     /// <param name="engine">引擎代码</param>
@@ -447,7 +447,7 @@ public sealed partial class AiCliService
     /// <summary>
     /// 并行查询本机 CLI 余量, 成功缓存 45 秒, 短暂失败时返回带原始采样时间的最近有效窗口
     /// </summary>
-    /// <param name="accountId">调用者 HarborOS 账号标识</param>
+    /// <param name="accountId">调用者 MistyBerry 账号标识</param>
     /// <param name="linuxUid">可选调用者 Linux UID</param>
     /// <param name="sudoActive">是否处于短时 sudo 状态</param>
     /// <param name="engineFilter">可选引擎代码筛选</param>
@@ -2077,9 +2077,9 @@ public sealed partial class AiCliService
     }
 
     /// <summary>
-    /// 将 HarborOS 账号解析为目标 Linux 用户身份
+    /// 将 MistyBerry 账号解析为目标 Linux 用户身份
     /// </summary>
-    /// <param name="accountId">HarborOS 账号雪花标识</param>
+    /// <param name="accountId">MistyBerry 账号雪花标识</param>
     /// <param name="explicitUid">调用方显式携带的 Linux UID</param>
     /// <param name="sudoActive">是否处于短时 sudo 提权态</param>
     /// <param name="ct">取消令牌</param>

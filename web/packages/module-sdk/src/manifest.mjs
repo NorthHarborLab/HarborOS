@@ -166,7 +166,7 @@ export function validateManifest(value) {
   if (value.hostMonitor !== undefined && typeof value.hostMonitor !== "boolean")
     fail("hostMonitor 无效");
   if (value.hostMonitor === true && !value.permissions.includes("host.monitor/read"))
-    fail("Harbor Resources 应用必须声明 host.monitor/read 权限");
+    fail("MistyBerry Resources 应用必须声明 host.monitor/read 权限");
   if (value.hostPorts !== undefined && typeof value.hostPorts !== "boolean") fail("hostPorts 无效");
   if (value.hostGateway !== undefined && typeof value.hostGateway !== "boolean")
     fail("hostGateway 无效");

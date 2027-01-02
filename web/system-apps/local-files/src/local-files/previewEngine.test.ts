@@ -481,7 +481,7 @@ describe("structuredTree JSON/JSONC and XML formatter, validator & tree builder"
 describe("markdownAst zero-XSS block & inline parser", () => {
   it("parses headings, GitHub alerts, GFM tables, task lists, and syntax-highlighted code blocks", () => {
     const md = [
-      "# Harbor 本机文件引擎",
+      "# MistyBerry 本机文件引擎",
       "",
       "> [!WARNING]",
       "> 特权操作必须通过 **Harbor.HostAgent** 审计执行。",

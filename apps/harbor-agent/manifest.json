@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "harbor-agent",
-  "name": "Harbor Agent",
+  "name": "MistyBerry Agent",
   "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "icon": "harbor:dev-workbench",
   "webEntry": "index.html",
   "defaultSize": { "width": 1360, "height": 860 },
@@ -50,10 +50,10 @@
     { "package": "nodejs", "minVersion": "18" }
   ],
   "fileHandlers": [{
-    "id": "open-in-agent", "name": "用 Harbor Agent 打开", "supportsDirectories": true, "extensions": [],
+    "id": "open-in-agent", "name": "用 MistyBerry Agent 打开", "supportsDirectories": true, "extensions": [],
     "locales": {
-      "zh-CN": { "name": "用 Harbor Agent 打开", "description": "将目录作为共享工作区打开" },
-      "en-US": { "name": "Open in Harbor Agent", "description": "Open a directory as a shared workspace" }
+      "zh-CN": { "name": "用 MistyBerry Agent 打开", "description": "将目录作为共享工作区打开" },
+      "en-US": { "name": "Open in MistyBerry Agent", "description": "Open a directory as a shared workspace" }
     }
   }],
   "intents": [
@@ -88,7 +88,7 @@
     }
   }],
   "locales": {
-    "zh-CN": { "name": "Harbor Agent", "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端" },
-    "en-US": { "name": "Harbor Agent", "description": "Code with AI, review changes and use Git and terminals in shared workspaces" }
+    "zh-CN": { "name": "MistyBerry Agent", "description": "在共享工作区中使用 AI 编程, 审阅变更并管理 Git 和终端" },
+    "en-US": { "name": "MistyBerry Agent", "description": "Code with AI, review changes and use Git and terminals in shared workspaces" }
   }
 }

@@ -13,7 +13,7 @@
 
 ## 发布一个静态仓库
 
-只在发布机使用 Python 3 标准库。运行 HarborOS 的主机无需安装 Python 或额外的软件仓库服务。准备独立的发布目录，只放计划上架且已按[发布流程](packaging.md)验签的包和公开图标。签名私钥、内部构建目录和未发布文件均放在仓库之外。
+只在发布机使用 Python 3 标准库。运行 MistyBerry 的主机无需安装 Python 或额外的软件仓库服务。准备独立的发布目录，只放计划上架且已按[发布流程](packaging.md)验签的包和公开图标。签名私钥、内部构建目录和未发布文件均放在仓库之外。
 
 从源码根目录执行以下命令。将 `REPO` 设为已准备好的发布目录。若已有手工维护的索引，先备份，生成器会整体替换该目录的 `index.json`。
 
@@ -21,7 +21,7 @@
 REPO=/srv/harbor/repo
 (cd web && pnpm run build:shell)
 python3 scripts/packaging/build-index.py "$REPO" \
-  --name "Harbor 稳定版" --description "已发布的桌面应用" \
+  --name "MistyBerry 稳定版" --description "已发布的桌面应用" \
   --icons-dir web/apps/shell/dist/store-icons
 ```
 
@@ -65,7 +65,7 @@ python3 scripts/packaging/mirror-index.py "$REPO" /srv/harbor/offline-01 \
 ```json
 {
   "schemaVersion": 1,
-  "name": "Harbor 稳定版",
+  "name": "MistyBerry 稳定版",
   "description": "桌面应用",
   "updatedAtMs": 1798400000000,
   "expiresAtMs": 1800992000000,

@@ -41,13 +41,13 @@
 - [0034 洁净室 MCP 桥接, 跨包受限子委托, 本地文本嵌入与 Forge 无网构建](0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)
 - [0035 主脑前置能力收口 Wave 2: AI 预算配额脉冲, 受控派工工作树, 端侧中文 ONNX 向量与 Forge 沙箱外签名治理](0035-mind-prerequisites-wave2-pulse-worktree-onnx-forge.md)
 - [0036 前后端 SDK 中间版本升级、标准布局与动效体系及全量应用重构](0036-sdk-layout-motion-and-ecosystem-v2.md)
-- [0037 Harbor Ladder 宿主机网络速率历史](0037-ladder-rate-history.md)
-- [0038 Harbor Browser 瞬态沙箱隔离与主脑受控治理](0038-harbor-browser-sandbox-and-mind-governance.md)
+- [0037 MistyBerry Ladder 宿主机网络速率历史](0037-ladder-rate-history.md)
+- [0038 MistyBerry Browser 瞬态沙箱隔离与主脑受控治理](0038-harbor-browser-sandbox-and-mind-governance.md)
 - [0039 内置零依赖合成层动效引擎替代 GSAP](0039-zero-dependency-motion-engine.md)
 - [0040 宿主机物理网卡持久化管理、30 秒防失联回滚与内置 WireGuard 虚拟组网](0040-host-network-and-wireguard.md)
-- [0041 Harbor Browser 自适应画面与单向视频](0041-browser-video.md)
-- [0042 Harbor Board 个人白板状态泳道与受控静态 MCP 服务](0042-harbor-board-whiteboard-and-mcp.md)
-- [0043 Harbor Mind 主脑一期: Soma 四层神经门控, 多模态文字语音共生与桌面双态栖息](0043-harbor-mind-phase1-and-voice-symbiosis.md)
+- [0041 MistyBerry Browser 自适应画面与单向视频](0041-browser-video.md)
+- [0042 MistyBerry Board 个人白板状态泳道与受控静态 MCP 服务](0042-harbor-board-whiteboard-and-mcp.md)
+- [0043 MistyBerry Mind 主脑一期: Soma 四层神经门控, 多模态文字语音共生与桌面双态栖息](0043-harbor-mind-phase1-and-voice-symbiosis.md)
 - [0044 打包预检与系统包权限基线](0044-packager-system-policy.md)
 - [0045 主脑事件恢复与只读交付](0045-mind-reliable-delivery.md)
 - [0046 按能力选择 AI 渠道与核算调用](0046-ai-capability-routing.md)
@@ -59,12 +59,12 @@
 - [0052 主脑受控执行与离线传承](0052-mind-local-workflows.md)
 - [0053 主脑成长、资料整理和提醒审批](0053-mind-evolution.md)
 - [0054 工作区 Codex 双向交互](0054-codex-interactions.md)
-- [0055 独立的 Harbor AI Runtime 系统服务](0055-ai-runtime.md)
+- [0055 独立的 MistyBerry AI Runtime 系统服务](0055-ai-runtime.md)
 - [0056 引擎适配、手动激活与本机配置同步](0056-runtime-engine-adapters.md)
 - [0057 在 AI 配置中管理本机引擎](0057-ai-settings-management.md)
 - [0058 在 Agent 中分开模型直连和编程助手](0058-agent-api-modes.md)
 - [0059 统一轮次与显式上下文](0059-ai-input-and-turns.md)
-- [0060 Harbor Browser 双运行引擎](0060-browser-selkies.md)
+- [0060 MistyBerry Browser 双运行引擎](0060-browser-selkies.md)
 
 - [0061 在独立浏览器沙箱验证工作区页面](0061-agent-browser-verification.md)
 - [0062 在 Browser 选择容器引擎时准备镜像](0062-browser-image-build.md)
@@ -77,6 +77,8 @@
 - [0069 编程助手审阅与目标协作](0069-agent-harness.md)
 - [0070 浏览器桌面环境和会话诊断](0070-browser-desktop-diagnostics.md)
 - [0071 浏览器扩展与多设备协作](0071-browser-connect.md)
+
+- [0072 MistyBerry 品牌迁移](0072-mistyberry-brand-migration.md)
 
 ## 新建记录
 

@@ -5,7 +5,7 @@ using Harbor.AppSdk;
 namespace Harbor.Kernel.Packages;
 
 /// <summary>
-/// 绑定经核验的跨应用 Harbor Agent 受控派工请求元数据, 防止通用代理越权透传
+/// 绑定经核验的跨应用 MistyBerry Agent 受控派工请求元数据, 防止通用代理越权透传
 /// </summary>
 /// <param name="Account">归属账号标识</param>
 /// <param name="Method">允许的 HTTP 方法</param>
@@ -13,7 +13,7 @@ namespace Harbor.Kernel.Packages;
 internal sealed record AgentTaskDispatchBinding(long Account, string Method, string SubPath);
 
 /// <summary>
-/// 经内核服务总线向 Harbor Agent 受控派工服务分发任务创建, 状态查询与取消请求
+/// 经内核服务总线向 MistyBerry Agent 受控派工服务分发任务创建, 状态查询与取消请求
 /// </summary>
 public sealed partial class KernelSdkSocketHost
 {

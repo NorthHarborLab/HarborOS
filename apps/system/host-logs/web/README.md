@@ -38,4 +38,4 @@ corepack pnpm build
 corepack pnpm package
 ```
 
-打包生成 `host-logs-1.2.4.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 Harbor 桌面中打开。
+打包生成 `host-logs-1.2.4.zip`，构建产物不随源码提交。开发服务器通过 `corepack pnpm dev` 启动，默认端口 5758，可用 `HARBOR_MODULE_PORT` 覆盖。直接打开仅启动 SDK 本地预览，默认没有宿主权限。真实数据与跨应用联动需要在提供对应能力的 MistyBerry 桌面中打开。

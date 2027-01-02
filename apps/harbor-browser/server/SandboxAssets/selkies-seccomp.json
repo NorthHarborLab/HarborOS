@@ -1254,7 +1254,7 @@
         "chroot"
       ],
       "action": "SCMP_ACT_ALLOW",
-      "comment": "Harbor Browser: allow Chrome's inner namespace sandbox without container capabilities, based on moby/profiles 8c7b0d245fcc96dcb12ded02e1c2a976933cda90"
+      "comment": "MistyBerry Browser: allow Chrome's inner namespace sandbox without container capabilities, based on moby/profiles 8c7b0d245fcc96dcb12ded02e1c2a976933cda90"
     }
   ]
 }

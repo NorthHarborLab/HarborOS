@@ -9,7 +9,7 @@ async function start() {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "host-disks",
-      appName: "Harbor Disks",
+      appName: "MistyBerry Disks",
       permissions: ["host.disk/read"],
       handlers,
     });

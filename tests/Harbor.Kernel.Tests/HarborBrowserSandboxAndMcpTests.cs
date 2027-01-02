@@ -19,7 +19,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证 Harbor Browser 通用 systemd 瞬态隔离单元原语, 只读绑定防越界, 能力门禁与静态 MCP 治理规则
+/// 验证 MistyBerry Browser 通用 systemd 瞬态隔离单元原语, 只读绑定防越界, 能力门禁与静态 MCP 治理规则
 /// </summary>
 public sealed class HarborBrowserSandboxAndMcpTests : IAsyncLifetime
 {
@@ -1110,7 +1110,7 @@ public sealed class HarborBrowserSandboxAndMcpTests : IAsyncLifetime
                             "profileId": body.get("profileId"),
                             "profileKind": body.get("profileKind"),
                             "url": body.get("url") or "https://docs.harbor.test/",
-                            "title": "Harbor Docs",
+                            "title": "MistyBerry Docs",
                             "snapshot": "<untrusted_web_data nonce=\"n1\">[ref=e1] button</untrusted_web_data>",
                             "nonce": "n1",
                             "privateInternalField": "must-be-stripped"
@@ -1165,7 +1165,7 @@ public sealed class HarborBrowserSandboxAndMcpTests : IAsyncLifetime
         var manifest = new HarborPackageManifest(
             SchemaVersion: 1,
             Id: appId,
-            Name: "Harbor Browser",
+            Name: "MistyBerry Browser",
             Description: "Controlled browser service stub",
             Version: "0.1.0",
             Icon: "lucide:Globe",
@@ -1187,7 +1187,7 @@ public sealed class HarborBrowserSandboxAndMcpTests : IAsyncLifetime
 
         await coreDb.ExecuteWriteAsync("""
             INSERT INTO installed_apps(app_id, name, active_version, enabled, has_backend, publisher_key_id, manifest_json, installed_at_ms, updated_at_ms)
-            VALUES($id, 'Harbor Browser', '0.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
+            VALUES($id, 'MistyBerry Browser', '0.1.0', 1, 1, 'test-pub', $manifest, $now, $now);
             INSERT INTO app_versions(app_id, version, public_web_dir, private_server_dir, manifest_json, installed_at_ms)
             VALUES($id, '0.1.0', $pub, $srv, $manifest, $now);
             """, p =>

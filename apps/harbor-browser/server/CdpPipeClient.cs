@@ -1606,7 +1606,7 @@ internal sealed class SimulatedCdpSessionController : ICdpSessionController
     /// </summary>
     private IReadOnlyList<RawAxNodeInput> _simulatedAxNodes =
     [
-        new RawAxNodeInput("ax-1", "heading", "Harbor Isolated Workspace", null, 24, 24, 420, 36, false, false, false, 101),
+        new RawAxNodeInput("ax-1", "heading", "MistyBerry Isolated Workspace", null, 24, 24, 420, 36, false, false, false, 101),
         new RawAxNodeInput("ax-2", "textbox", "Search query", "", 24, 80, 360, 34, false, false, false, 102),
         new RawAxNodeInput("ax-3", "button", "Search", null, 396, 80, 96, 34, false, false, false, 103),
     ];

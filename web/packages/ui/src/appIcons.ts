@@ -79,7 +79,7 @@ export function isPackageIconAssetPath(icon?: string | null): boolean {
 }
 
 /**
- * Resolve one of the dedicated Harbor graphic app icons.
+ * Resolve one of the dedicated MistyBerry graphic app icons.
  * Explicit custom icon names chosen by administrators are preserved untouched.
  */
 export function resolveHarborIconId(

@@ -14,6 +14,6 @@
 
 ## 接入与升级
 
-相册提供手工授权的 `photos`。Harbor Code 和 Harbor Agent 共同提供当前账号登记的共享工作区 `development`。Agent 还用 `work` 提供本账号创建的 Git 工作树。应用不交换媒体索引、向量或会话数据。
+相册提供手工授权的 `photos`。MistyBerry Code 和 MistyBerry Agent 共同提供当前账号登记的共享工作区 `development`。Agent 还用 `work` 提供本账号创建的 Git 工作树。应用不交换媒体索引、向量或会话数据。
 
 同步更新内核、系统包能力策略和提供方清单，无数据迁移。回退提供方后相应库退出发现，原件不变。验证见[应用联调](../testing.md#相册原生双进程验收)。

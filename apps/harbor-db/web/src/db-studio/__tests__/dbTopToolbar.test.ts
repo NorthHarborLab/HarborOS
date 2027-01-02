@@ -62,7 +62,7 @@ const sampleAdhoc: AdhocSqliteEntry[] = [
   },
 ];
 
-describe("Harbor DB 2.1.1 顶部上下文工具栏 Fluent 视觉与连接快速切换器", () => {
+describe("MistyBerry DB 2.1.1 顶部上下文工具栏 Fluent 视觉与连接快速切换器", () => {
   it("db-studio.css 彻底清除整栏环境染色与顶部刺眼色线，100% 使用双模 CSS Token", () => {
     const css = readFileSync(resolve(studioDir, "db-studio.css"), "utf8");
 

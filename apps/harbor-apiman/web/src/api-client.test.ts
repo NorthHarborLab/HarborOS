@@ -387,7 +387,7 @@ it("keeps desktop and web package versions in sync", () => {
   const manifest = JSON.parse(readFileSync(path.join(appRoot, "../manifest.json"), "utf8"));
   const pkg = JSON.parse(readFileSync(path.join(appRoot, "package.json"), "utf8"));
   expect(manifest.id).toBe("harbor-apiman");
-  expect(manifest.name).toBe("Harbor ApiMan");
+  expect(manifest.name).toBe("MistyBerry ApiMan");
   expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
   expect(pkg.version).toBe(manifest.version);
   const sdk = JSON.parse(
@@ -397,7 +397,7 @@ it("keeps desktop and web package versions in sync", () => {
     `file:vendor/harbor-desktop-sdk-${sdk.version}.tgz`,
   );
   expect(readFileSync(path.join(appRoot, "index.html"), "utf8")).toContain(
-    "<title>Harbor ApiMan</title>",
+    "<title>MistyBerry ApiMan</title>",
   );
 });
 

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "harbor-browser",
-  "name": "Harbor Browser",
+  "name": "MistyBerry Browser",
   "description": "面向人机同屏协同与主脑受控自动化的零信任沙箱浏览器，支持断网出站代理守卫、隐私幕布与加密会话仓",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "icon": "harbor:harbor-browser",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 800 },
@@ -77,15 +77,15 @@
     },
     {
       "id": "open-url",
-      "name": "在 Harbor Browser 中打开网址",
+      "name": "在 MistyBerry Browser 中打开网址",
       "description": "在受控隔离浏览器会话中打开指定 HTTP 或 HTTPS 链接",
       "locales": {
         "zh-CN": {
-          "name": "在 Harbor Browser 中打开网址",
+          "name": "在 MistyBerry Browser 中打开网址",
           "description": "在受控隔离浏览器会话中打开指定 HTTP 或 HTTPS 链接"
         },
         "en-US": {
-          "name": "Open URL in Harbor Browser",
+          "name": "Open URL in MistyBerry Browser",
           "description": "Open an HTTP or HTTPS URL inside an isolated browser session"
         }
       }
@@ -94,17 +94,17 @@
   "fileHandlers": [
     {
       "id": "open-web-document",
-      "name": "用 Harbor Browser 打开",
+      "name": "用 MistyBerry Browser 打开",
       "icon": "lucide:Globe",
       "extensions": [".html", ".htm", ".url"],
       "supportsDirectories": false,
       "locales": {
         "zh-CN": {
-          "name": "用 Harbor Browser 打开",
+          "name": "用 MistyBerry Browser 打开",
           "description": "在隔离沙箱会话中解析互联网快捷方式或受控查看网页文档"
         },
         "en-US": {
-          "name": "Open with Harbor Browser",
+          "name": "Open with MistyBerry Browser",
           "description": "Open an internet shortcut or inspect an HTML document in an isolated session"
         }
       }
@@ -144,11 +144,11 @@
   ],
   "locales": {
     "zh-CN": {
-      "name": "Harbor Browser",
+      "name": "MistyBerry Browser",
       "description": "面向人机同屏协同与主脑受控自动化的零信任沙箱浏览器，支持断网出站代理守卫、隐私幕布与加密会话仓"
     },
     "en-US": {
-      "name": "Harbor Browser",
+      "name": "MistyBerry Browser",
       "description": "Zero-trust sandboxed co-browsing workspace with airgapped egress SSRF guard, Privacy Curtain, and encrypted profile vaults"
     }
   }

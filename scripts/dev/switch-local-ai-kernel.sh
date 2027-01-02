@@ -80,4 +80,4 @@ systemctl is-active --quiet harbor-host-agent.service
 test "$(sqlite3 -readonly "$data/system/os_core.db" "SELECT count(*) FROM installed_apps WHERE app_id='ai-runtime'")" = 0
 trap - EXIT
 rmdir "$stage"
-echo "内核已切换，Runtime 尚未安装。请先在软件中心安装 Harbor AI Runtime，然后升级 Harbor Agent。恢复目录 $backup"
+echo "内核已切换，Runtime 尚未安装。请先在软件中心安装 MistyBerry AI Runtime，然后升级 MistyBerry Agent。恢复目录 $backup"

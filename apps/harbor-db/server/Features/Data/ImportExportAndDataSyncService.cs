@@ -1669,7 +1669,7 @@ internal sealed class ImportExportAndDataSyncService(
         };
 
         var sb = new StringBuilder(4096);
-        sb.AppendLine($"-- Harbor DB 2.0 SQL Dump ({settings.Engine})");
+        sb.AppendLine($"-- MistyBerry DB 2.0 SQL Dump ({settings.Engine})");
         sb.AppendLine($"-- Generated at {DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)}");
         sb.AppendLine();
 

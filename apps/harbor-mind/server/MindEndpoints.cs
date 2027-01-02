@@ -76,7 +76,7 @@ internal static class MindEndpoints
  /// <summary>
  /// 绑定主脑工作台总览, 文字与语音多模态对话, Soma 调质去皮, 透明记忆墙, 性格底色与语音桥接端点
  /// </summary>
- /// <param name="app">已启用 Harbor 网关的 WebApplication</param>
+ /// <param name="app">已启用 MistyBerry 网关的 WebApplication</param>
  /// <param name="store">私有 mind.db 存储门控</param>
  /// <param name="cortex">主脑统帅与脑核调度服务</param>
  /// <param name="speech">受控语音桥接服务</param>

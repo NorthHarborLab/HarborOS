@@ -333,7 +333,7 @@ export function parseCatalog(
     if (entry.hostDocker === true && !entry.permissions.includes("host.docker/read"))
       throw new Error("容器管理应用必须声明容器读取权限");
     if (entry.hostMonitor === true && !entry.permissions.includes("host.monitor/read"))
-      throw new Error("Harbor Resources 应用必须声明监控读取权限");
+      throw new Error("MistyBerry Resources 应用必须声明监控读取权限");
     if (entry.hostPorts === true && !entry.permissions.includes("host.ports/read"))
       throw new Error("端口与本地预览应用必须声明端口读取权限");
     if (entry.hostGateway === true && !entry.permissions.includes("host.gateway/read"))

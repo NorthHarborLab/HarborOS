@@ -1,4 +1,4 @@
-# HarborOS 工程开发与运维手册
+# MistyBerry 工程开发与运维手册
 
 本手册是 [AGENT.md](../AGENT.md) 的配套操作指南，面向 AI 代理与开发者提供可直接执行的架构索引、编码规范、`.hpkg`/SDK 锁文件流程、安全防线清单、前端兼容性规范与生产部署步骤。
 
@@ -23,15 +23,15 @@ pnpm --version
 
 | 目录 | 定位与职责 | 构建/隔离约束 |
 | --- | --- | --- |
-| `kernel/Harbor.Kernel` | Native AOT 主微内核宿主（`:81` / `:82` / `:83`、Minimal APIs、SDK UDS 服务、事件总线、MCP 网关、包管理） | `<PublishAot>true</PublishAot>`，位于 `HarborOS.slnx` |
+| `kernel/Harbor.Kernel` | Native AOT 主微内核宿主（`:81` / `:82` / `:83`、Minimal APIs、SDK UDS 服务、事件总线、MCP 网关、包管理） | `<PublishAot>true</PublishAot>`，位于 `MistyBerry.slnx` |
 | `kernel/Harbor.HostAgent` | root 特权宿主机守护进程（`/run/harbor/host-agent.sock`） | `<PublishAot>true</PublishAot>`，**仅允许引用 `Harbor.HostBridge`** |
 | `kernel/Harbor.HostBridge` | 零反射宿主机受控原语库（进程、PTY、磁盘、防火墙、网络、APT） | 基础库零内部反向引用，**严禁混入应用业务代码** |
 | `kernel/Harbor.Sqlite` | 统一嵌入式 SQLite（WAL）访问层与写门控 | 唯一允许直接实例化 `SqliteConnection` / `SqliteCommand` 的工程 |
 | `kernel/Harbor.Crypto` | 密码学原语库（Shamir 秘密分片、分区信封加密、节点身份密钥） | 基础库零内部反向引用 |
 | `sdk/Harbor.AppSdk` | 对外应用后端 SDK 与 `manifest.json` 契约 | **零内核实现引用**，打包导出至 `.artifacts/sdk/nuget/` |
 | `sdk/Harbor.Packager` | `.hpkg` 脚手架、开发会话与 ECDSA P-256 / SHA-256 签名打包工具 | Native AOT 独立 CLI |
-| `apps/system/` | 24 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `HarborOS.slnx` 与 `web/pnpm-workspace.yaml` |
-| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [Harbor Browser](../apps/harbor-browser/README.md) 与 Harbor Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
+| `apps/system/` | 24 项受保护系统 `.hpkg` 软件包源码与 `build-system-hpkgs.sh` | **禁止**加入 `MistyBerry.slnx` 与 `web/pnpm-workspace.yaml` |
+| `apps/harbor-*` | 10 款[独立应用](../README.md#内置套件与官方-hpkg-生态)，含 [MistyBerry Browser](../apps/harbor-browser/README.md) 与 MistyBerry Board | **禁止** `<ProjectReference>` 引用 `kernel/*` 或 `sdk/*` |
 | `web/apps/shell` | Vue 3 桌面外壳、开始菜单、窗口管理与系统设置 | pnpm 工作区 |
 | `web/packages/` | `ui`、`sdk`、`module-sdk`、`contracts`、`core`、`storage` | pnpm 工作区 |
 | `tests/Harbor.Kernel.Tests` | 内核与基础库单元测试 | `IsTestProject=true` |
@@ -45,7 +45,7 @@ pnpm --version
 - 统一目标框架：`net11.0`，RID：`linux-x64`。
 - 默认开启：`Nullable=enable`、`TreatWarningsAsErrors=true`、`EnforceCodeStyleInBuild=true`、`Deterministic=true`、`RestorePackagesWithLockFile=true`、`GenerateDocumentationFile=true`、`InvariantGlobalization=false`。
 - 非测试工程默认开启：`IsAotCompatible=true`、`EnableTrimAnalyzer=true`、`EnableSingleFileAnalyzer=true`、`EnableAotAnalyzer=true`。
-- `EnforceHarborOsArchitectureBoundaries` MSBuild 目标在 `ResolveProjectReferences` 前对非测试项目执行检查。当前 [MSBuild 条件](../Directory.Build.targets)枚举部分包名，仍须复核包名前缀、传递依赖与源码引用。下列行为均被禁止。
+- `EnforceMistyBerryArchitectureBoundaries` MSBuild 目标在 `ResolveProjectReferences` 前对非测试项目执行检查。当前 [MSBuild 条件](../Directory.Build.targets)枚举部分包名，仍须复核包名前缀、传递依赖与源码引用。下列行为均被禁止。
   - `kernel/` 与 `sdk/` 引入 `Microsoft.EntityFrameworkCore*` 或 `Quartz`；
   - `Harbor.Sqlite` / `Harbor.Crypto` / `Harbor.HostBridge` 反向引用其他内部工程；
   - `Harbor.HostAgent` 引用 `Harbor.HostBridge` 以外的工程；
@@ -95,7 +95,7 @@ private static string? NormalizeMinVersion(string? versionText)
 
 ### 2.3 显式花括号与 Roslyn 静态门禁
 
-所有控制流（`if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed`）必须使用显式花括号 `{}`，文件统一使用文件级命名空间，并遵守根目录 `HarborOS.slnx.DotSettings`。
+所有控制流（`if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed`）必须使用显式花括号 `{}`，文件统一使用文件级命名空间，并遵守根目录 `MistyBerry.slnx.DotSettings`。
 
 每次修改 C# 代码后运行：
 
@@ -119,14 +119,14 @@ bash scripts/verify/aot-boundary.sh
 按 [SDK 版本规则](sdk.md)确定版本和消费者。首次运行需要安装 Web 工作区依赖、锁定还原根解决方案。SDK 变更后必须导出并验证制品。仅在隔离的开发环境运行现有导出脚本。
 
 ```bash
-dotnet restore HarborOS.slnx --locked-mode
+dotnet restore MistyBerry.slnx --locked-mode
 (cd web && pnpm install --frozen-lockfile)
 bash scripts/sdk/export-sdk-artifacts.sh
 ```
 
-[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 Harbor Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
+[导出脚本](../scripts/sdk/export-sdk-artifacts.sh)从项目版本构建 Harbor.AppSdk、Harbor.Sqlite、Harbor.Vector、Harbor.Inference、[Runtime 管理库](sdk.md#ai-服务兼容性)与桌面 SDK，保留已有包源与用户缓存。管理库位于独立应用内，脚本单独锁定还原，再导出供 AI 配置与 MistyBerry Agent 后端使用。NuGet 在未签名阶段规范化归档条目和时间。仅需后端时可追加 `--nuget-only`。同名制品仅接受字节一致的结果，内容变更须升级版本并核验消费者锁。版本取自各自的 csproj 与桌面 SDK 的 package.json。归档与签名必须分阶段执行。
 
-Harbor.AppSdk 当前版为 0.6.0。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
+Harbor.AppSdk 当前版为 0.6.1。对仍锁定 0.3.0、0.4.0 或 0.5.0 的应用，导出脚本先核对本地源，再查 NuGet 缓存。缺失时按[脚本中的版本与提交映射](../scripts/sdk/export-sdk-artifacts.sh)在临时目录重建。三条路径均校验发布时的 SHA-512。浅克隆或无 Git 目录时应在 `.artifacts/sdk/nuget/` 或 NuGet 缓存预置相应原版归档。只更新选择升级的应用锁文件。
 
 **仅在有意升级依赖时重算锁文件。** 先将已核验的制品放到消费方配置的本地源，并更新明确版本。以下以系统备份后端为例，其他应用替换项目路径。日常验证只执行最后的锁定还原。遇到 `NU1403` 先比对来源、版本和内容哈希，未查明原因前不得刷新锁。
 
@@ -229,7 +229,7 @@ Forge 检查归档路径、链接、部分源码引用、能力差异和适用�
 里程碑提交前必须在隔离构建环境执行以下脚本。运行前阅读第 3 节缓存与产物替换说明。
 
 ```bash
-bash scripts/verify/verify-harbor-os.sh
+bash scripts/verify/verify-mistyberry.sh
 ```
 
 1. 对照[测试矩阵](testing.md)补查独立应用、系统包及前端 lint。记录实际测试数量和所有跳过项。旧目录前端构建不等于已生成正式签名系统包。

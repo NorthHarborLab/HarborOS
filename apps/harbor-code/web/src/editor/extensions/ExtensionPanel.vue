@@ -282,7 +282,7 @@ const replacing = computed(() => library.value.installed.some((x) => x.id === pe
             @change="choose($event, 'icons')"
           >
             <option :value="builtinIcons">Material Icon Theme</option>
-            <option value="">Harbor 默认</option>
+            <option value="">MistyBerry 默认</option>
             <option v-for="x in iconThemes" :key="x.id" :value="x.id">{{ x.title }}</option>
           </select></label
         >

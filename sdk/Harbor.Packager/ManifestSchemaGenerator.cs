@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Harbor.Packager;
 
 /// <summary>
-/// 提供零反射的 HarborOS .hpkg 安装清单 Draft 2020-12 JSON Schema 生成器
+/// 提供零反射的 MistyBerry .hpkg 安装清单 Draft 2020-12 JSON Schema 生成器
 /// </summary>
 public static class ManifestSchemaGenerator
 {
@@ -15,7 +15,7 @@ public static class ManifestSchemaGenerator
     public const string Draft202012Dialect = "https://json-schema.org/draft/2020-12/schema";
 
     /// <summary>
-    /// HarborOS 软件包清单 Schema 规范标识地址
+    /// MistyBerry 软件包清单 Schema 规范标识地址
     /// </summary>
     public const string ManifestSchemaId = "https://harboros.local/schemas/manifest.schema.json";
 
@@ -125,7 +125,7 @@ public static class ManifestSchemaGenerator
             ["fileHandlers"] = NullableArrayOf("#/$defs/fileHandlerDefinition", "Optional file extension or folder context-menu open handlers"),
             ["intents"] = NullableArrayOf("#/$defs/intentDefinition", "Optional cross-app desktop intent receivers"),
             ["commands"] = NullableArrayOf("#/$defs/commandDefinition", "Optional command palette action declarations"),
-            ["backup"] = NullableRef("#/$defs/backupSpec", "Optional Harbor Backup data paths and consistency hook endpoints"),
+            ["backup"] = NullableRef("#/$defs/backupSpec", "Optional MistyBerry Backup data paths and consistency hook endpoints"),
             ["services"] = NullableArrayOf("#/$defs/serviceDefinition", "Optional kernel-mediated cross-app service endpoints"),
             ["headless"] = new JsonObject
             {
@@ -168,8 +168,8 @@ public static class ManifestSchemaGenerator
         {
             ["$schema"] = Draft202012Dialect,
             ["$id"] = ManifestSchemaId,
-            ["title"] = "HarborOS Package Manifest",
-            ["description"] = "Authoritative installation manifest contract (manifest.json) for HarborOS .hpkg packages",
+            ["title"] = "MistyBerry Package Manifest",
+            ["description"] = "Authoritative installation manifest contract (manifest.json) for MistyBerry .hpkg packages",
             ["type"] = "object",
             ["additionalProperties"] = false,
             ["required"] = new JsonArray("schemaVersion", "id", "name", "description", "version", "icon", "capabilities"),
@@ -377,7 +377,7 @@ public static class ManifestSchemaGenerator
                 ["additionalProperties"] = false,
                 ["properties"] = new JsonObject
                 {
-                    ["includePaths"] = NullableArrayOfType("string", "Relative data paths included in Harbor Backup"),
+                    ["includePaths"] = NullableArrayOfType("string", "Relative data paths included in MistyBerry Backup"),
                     ["preBackupEndpoint"] = NullableStringSchema(),
                     ["postRestoreEndpoint"] = NullableStringSchema(),
                 },

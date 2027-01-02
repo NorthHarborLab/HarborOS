@@ -138,7 +138,7 @@ function onGitAuthModeChange(event: Event): void {
           :disabled="busy"
           :value="draft.name"
           :aria-invalid="Boolean(errors.name)"
-          placeholder="例如：Harbor 核心服务端"
+          placeholder="例如：MistyBerry 核心服务端"
           data-testid="project-name-input"
           @input="updateField('name', ($event.target as HTMLInputElement).value)"
         />

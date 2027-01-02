@@ -180,7 +180,7 @@ internal sealed partial class MindStore
                 ? "Silicon Corona studio online. You can type directly below, drag files or windows in as context chips, or hold Space / click the microphone for full-duplex voice conversation."
                 : "硅基星冕中枢已就绪。你可以直接在下方输入框打字交流、拖入桌面文件或窗口作为精确上下文芯片，也可以按住语音键与我直接对话。";
             var greetSpoken = prefersEnglish
-                ? "Harbor Mind is online. Ready for text or voice."
+                ? "MistyBerry Mind is online. Ready for text or voice."
                 : "主脑已就绪，随时支持文字或语音交流。";
 
             await tx.ExecuteAsync("""

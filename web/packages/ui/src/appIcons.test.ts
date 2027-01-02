@@ -9,7 +9,7 @@ import {
   resolveHarborIconId,
 } from "./appIcons";
 
-describe("dedicated Harbor flat app icons", () => {
+describe("dedicated MistyBerry flat app icons", () => {
   it("defines 38 unique flat geometric vector icons with zero gradients", async () => {
     expect(harborIconDefinitions).toHaveLength(38);
     expect(new Set(harborIconDefinitions.map((item) => item.id)).size).toBe(38);
@@ -40,7 +40,7 @@ describe("dedicated Harbor flat app icons", () => {
     expect(renderedMarkups.size).toBe(38);
   });
 
-  it("resolves dedicated Harbor icons and package assets while preserving custom overrides", () => {
+  it("resolves dedicated MistyBerry icons and package assets while preserving custom overrides", () => {
     expect(resolveHarborIconId("harbor:host-network", "host-network")).toBe("harbor:host-network");
     expect(resolveHarborIconId(undefined, "host-network")).toBe("harbor:host-network");
     expect(resolveHarborIconId(undefined, "host.network")).toBe("harbor:host-network");

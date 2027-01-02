@@ -17,7 +17,7 @@ function fixture(elevated = false) {
   return { api, appBackend, sudo };
 }
 
-describe("Harbor Docker backend bridge", () => {
+describe("MistyBerry Docker backend bridge", () => {
   it("opens log streams without prompting and elevates before connecting a terminal", async () => {
     const { api, appBackend, sudo } = fixture();
     await api.followLogs("abc", { tail: 200 });

@@ -471,7 +471,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             Assert.Contains("MODE=stdio-only", cliRun.Stdout, StringComparison.Ordinal);
             Assert.Contains("HOME=/cleanroom/home", cliRun.Stdout, StringComparison.Ordinal);
             Assert.Contains("NO_REAL_HOME", cliRun.Stdout, StringComparison.Ordinal);
-            Assert.True(AiCliService.EstimateTokenCount("Hello HarborOS 中文测试") > 4);
+            Assert.True(AiCliService.EstimateTokenCount("Hello MistyBerry 中文测试") > 4);
         }
         finally
         {
@@ -817,7 +817,7 @@ public sealed class IsolationCgroupAndCleanroomTests
                 {
                   "schemaVersion": 1,
                   "id": "harbor-store",
-                  "name": "Harbor Store",
+                  "name": "MistyBerry Store",
                   "description": "系统软件中心测试包",
                   "version": "9.9.9",
                   "icon": "harbor:app-store",
@@ -1079,7 +1079,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var manifest = new HarborPackageManifest(
                 SchemaVersion: 1,
                 Id: "harbor-code",
-                Name: "Harbor Code",
+                Name: "MistyBerry Code",
                 Description: "IDE",
                 Version: "1.1.0",
                 Icon: "harbor:code-studio",
@@ -1399,7 +1399,7 @@ public sealed class IsolationCgroupAndCleanroomTests
             var manifest = new HarborPackageManifest(
                 SchemaVersion: 1,
                 Id: "harbor-code",
-                Name: "Harbor Code",
+                Name: "MistyBerry Code",
                 Description: "IDE",
                 Version: "1.1.0",
                 Icon: "harbor:code-studio",

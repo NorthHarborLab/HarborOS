@@ -4,7 +4,7 @@ namespace Harbor.HostBridge.Network;
 /// 描述采样宿主机网络接口, 路由, DNS 与挂起回滚状态的可选查询参数
 /// </summary>
 /// <param name="ClientIp">可选当前管理会话的客户端源 IP 地址, 用于精准识别承载管理流量的物理网卡</param>
-/// <param name="ManagementPorts">可选管理端口集合, 默认自动纳入 SSH 与 Harbor 管理端口 22, 81, 82, 83</param>
+/// <param name="ManagementPorts">可选管理端口集合, 默认自动纳入 SSH 与 MistyBerry 管理端口 22, 81, 82, 83</param>
 public sealed record HostNetSnapshotQuery(
     string? ClientIp = null,
     int[]? ManagementPorts = null);
@@ -69,7 +69,7 @@ public sealed record HostWireGuardRuntimeSnapshot(
 /// <param name="TxDropped">累计发送丢包数</param>
 /// <param name="PersistenceBackend">检测到的持久化配置后端, 取值为 network-manager, systemd-networkd, netplan, ifupdown 或 unmanaged</param>
 /// <param name="Ipv4Mode">IPv4 地址获取模式, 取值为 dhcp, static 或 unknown</param>
-/// <param name="IsManagementInterface">当前网卡是否承载 Harbor 管理端口或管理客户端会话路由</param>
+/// <param name="IsManagementInterface">当前网卡是否承载 MistyBerry 管理端口或管理客户端会话路由</param>
 /// <param name="WireGuard">当 Kind 为 wireguard 时的内核实时隧道运行快照</param>
 /// <param name="Ipv6Mode">IPv6 地址获取模式, 取值为 auto, static, disabled 或 unknown</param>
 public sealed record HostNetInterfaceSnapshot(

@@ -1,4 +1,4 @@
-# Harbor Terminal
+# MistyBerry Terminal
 
 提供支持自定义初始工作目录 `cwd` 的本机 Linux `openpty` 交互式伪终端、短时 Sudo `root` 特权伪终端、受控远程 Linux 主机资产纳管、非交互 SSH 连通性与 TOFU（Trust On First Use）公钥指纹核验、跨应用目录/主机唤醒联动以及多标签 `@xterm/xterm` SSH 终端工作台。归属 `Harbor.Host` 服务，以独立前端工程构建，通过固定版本 SDK 与桌面 Shell 通信。
 
@@ -40,7 +40,7 @@
 - [src/components/ProbeResultModal.vue](src/components/ProbeResultModal.vue)：远程主机 SSH 连通性、系统内核指标与指纹探测快照弹窗
 - [src/definitions/terminalProtocol.ts](src/definitions/terminalProtocol.ts)：前后端 WebSocket JSON 帧编解码器、会话状态机与 TOFU 指纹提取规则
 - [src/definitions/hostHelpers.ts](src/definitions/hostHelpers.ts)：主机分组/关键字筛选、自定义 `cwd` 标签页标题与票据构造、Intent 解析、表单校验与 Sudo 自动提权辅助逻辑
-- [src/definitions/terminalTheme.ts](src/definitions/terminalTheme.ts)：随 Harbor 明暗主题实时切换的 Fluent Light / Charcoal Dark 终端 ANSI 16 色调色板适配器
+- [src/definitions/terminalTheme.ts](src/definitions/terminalTheme.ts)：随 MistyBerry 明暗主题实时切换的 Fluent Light / Charcoal Dark 终端 ANSI 16 色调色板适配器
 
 ## 命令
 

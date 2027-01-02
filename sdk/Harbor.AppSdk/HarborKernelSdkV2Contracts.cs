@@ -1,7 +1,7 @@
 namespace Harbor.AppSdk;
 
 /// <summary>
-/// 描述软件包对可被 Harbor Backup 纳管的数据路径与备份钩子声明
+/// 描述软件包对可被 MistyBerry Backup 纳管的数据路径与备份钩子声明
 /// </summary>
 /// <param name="IncludePaths">相对于私有数据目录的备份子路径列表</param>
 /// <param name="PreBackupEndpoint">可选备份前一致性检查点回调路径</param>

@@ -3,7 +3,7 @@
   "id": "harbor-board",
   "name": "个人白板",
   "description": "面向个人任务规划与主脑协同的交互式状态泳道白板，支持拖拽流转状态、图片附件、时间提醒与受控 MCP 任务编排",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "icon": "lucide:kanban",
   "webEntry": "index.html",
   "defaultSize": { "width": 1280, "height": 820 },
@@ -33,7 +33,7 @@
           "description": "面向内核静态 MCP 网关的工作空间语义匹配、任务检索、幂等创建更新与依赖连线受控接口"
         },
         "en-US": {
-          "name": "Harbor Board Controlled Task Service",
+          "name": "MistyBerry Board Controlled Task Service",
           "description": "Controlled workspace matching, task search, idempotent task mutations, and dependency linking for the kernel static MCP gateway"
         }
       }
@@ -51,7 +51,7 @@
         },
         "en-US": {
           "name": "Open Board Workspace",
-          "description": "Switch to and focus the specified workspace canvas in Harbor Board"
+          "description": "Switch to and focus the specified workspace canvas in MistyBerry Board"
         }
       }
     },
@@ -103,7 +103,7 @@
         },
         "en-US": {
           "name": "New Board Task",
-          "description": "Quickly create a new task card in the active Harbor Board workspace"
+          "description": "Quickly create a new task card in the active MistyBerry Board workspace"
         }
       }
     },
@@ -118,7 +118,7 @@
         },
         "en-US": {
           "name": "New Board Workspace",
-          "description": "Create a new Harbor Board workspace with default status swimlanes"
+          "description": "Create a new MistyBerry Board workspace with default status swimlanes"
         }
       }
     }
@@ -129,7 +129,7 @@
       "description": "面向个人任务规划与主脑协同的交互式状态泳道白板，支持拖拽流转状态、图片附件、时间提醒与受控 MCP 任务编排"
     },
     "en-US": {
-      "name": "Harbor Board",
+      "name": "MistyBerry Board",
       "description": "Interactive status-swimlane personal whiteboard for human-AI task planning with drag-to-status transitions, image attachments, reminders, and controlled MCP orchestration"
     }
   }

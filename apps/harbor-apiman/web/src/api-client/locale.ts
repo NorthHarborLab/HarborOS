@@ -3,7 +3,7 @@ import { ref } from "vue";
 export const locale = ref("zh-CN");
 const english: Record<string, string> = {
   选择密钥失败: "Unable to select secret",
-  "加载 Harbor ApiMan 工作区失败": "Failed to load the Harbor ApiMan workspace",
+  "加载 MistyBerry ApiMan 工作区失败": "Failed to load the MistyBerry ApiMan workspace",
   读取历史请求与响应快照失败: "Could not load the request and response snapshot",
   "服务端代发 HTTP 请求失败": "HTTP request failed",
   "已更新请求集合“{0}”": "Updated collection “{0}”",
@@ -19,7 +19,7 @@ const english: Record<string, string> = {
   "确定要从集合中删除请求模板“{0}”吗？": "Remove “{0}” from the collection?",
   删除请求: "Delete request",
   "已删除请求“{0}”": "Deleted request “{0}”",
-  "清空 Harbor ApiMan 历史": "Clear Harbor ApiMan history",
+  "清空 MistyBerry ApiMan 历史": "Clear MistyBerry ApiMan history",
   "确定要清空当前账号最近 {0} 条服务端代发历史记录吗？":
     "Clear the {0} most recent requests for this account?",
   清空历史: "Clear history",
@@ -91,7 +91,7 @@ const english: Record<string, string> = {
   清空当前账户历史记录: "Clear history for this account",
   没有匹配的历史记录: "No matching history",
   尚无代发请求历史: "No request history yet",
-  "Harbor ApiMan 上下文工具栏": "Harbor ApiMan toolbar",
+  "MistyBerry ApiMan 上下文工具栏": "MistyBerry ApiMan toolbar",
   展开导航栏: "Show sidebar",
   收起导航栏: "Hide sidebar",
   "新建 HTTP 请求": "New HTTP request",
@@ -123,7 +123,7 @@ const english: Record<string, string> = {
     "This change will be saved and audited. It cannot be undone.",
   环境名称不能为空: "Enter an environment name",
   '变量 "{0}" 选择了密钥库引用，请指定密钥记录路径': "Select a secret for “{0}”",
-  "管理 Harbor ApiMan 环境变量与密钥绑定": "Manage environments and secrets",
+  "管理 MistyBerry ApiMan 环境变量与密钥绑定": "Manage environments and secrets",
   保存环境变更: "Save environment",
   创建新环境: "Create environment",
   新建环境: "New environment",
@@ -168,7 +168,7 @@ const english: Record<string, string> = {
   "复制 .http": "Copy .http",
   "JSON 格式校验通过并已完成缩进美化": "Validated and formatted JSON",
   "已复制掩码后的 cURL 命令": "Copied masked cURL command",
-  "Harbor ApiMan HTTP 工作区": "Harbor ApiMan HTTP workspace",
+  "MistyBerry ApiMan HTTP 工作区": "MistyBerry ApiMan HTTP workspace",
   "HTTP 请求方法": "HTTP method",
   "输入目标地址，例如 https://api.example.com/api/items 或 {{baseUrl}}/users":
     "Enter a URL such as https://api.example.com/items or {{baseUrl}}/users",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "harbor-docker",
-  "version": "1.1.4",
-  "name": "Harbor Docker",
+  "version": "1.1.5",
+  "name": "MistyBerry Docker",
   "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端",
   "icon": "harbor:host-docker",
   "webEntry": "index.html",
@@ -13,13 +13,13 @@
   "aptDependencies": [{ "package": "ca-certificates" }],
   "fileHandlers": [{
     "id": "open-compose",
-    "name": "用 Harbor Docker 打开",
+    "name": "用 MistyBerry Docker 打开",
     "icon": "lucide:Container",
     "extensions": [".yml", ".yaml"],
     "supportsDirectories": false,
     "locales": {
-      "zh-CN": { "name": "用 Harbor Docker 打开", "description": "导入 compose.yaml、compose.yml 或其他 YAML 编排文件" },
-      "en-US": { "name": "Open in Harbor Docker", "description": "Import compose.yaml, compose.yml or another YAML stack file" }
+      "zh-CN": { "name": "用 MistyBerry Docker 打开", "description": "导入 compose.yaml、compose.yml 或其他 YAML 编排文件" },
+      "en-US": { "name": "Open in MistyBerry Docker", "description": "Import compose.yaml, compose.yml or another YAML stack file" }
     }
   }],
   "widgets": [{
@@ -44,7 +44,7 @@
     }
   }],
   "locales": {
-    "zh-CN": { "name": "Harbor Docker", "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端" },
-    "en-US": { "name": "Harbor Docker", "description": "Manage containers, images, networks, volumes and Compose projects, stream logs and open interactive terminals" }
+    "zh-CN": { "name": "MistyBerry Docker", "description": "管理 Docker 容器、镜像、网络、数据卷与 Compose 项目，查看实时日志并打开交互终端" },
+    "en-US": { "name": "MistyBerry Docker", "description": "Manage containers, images, networks, volumes and Compose projects, stream logs and open interactive terminals" }
   }
 }

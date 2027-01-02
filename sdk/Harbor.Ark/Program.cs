@@ -87,7 +87,7 @@ internal static class Program
             return 0;
         }
         await output.WriteLineAsync("""
-            Harbor Ark · 离线交接 / Offline handover
+            MistyBerry Ark · 离线交接 / Offline handover
             seal    SELECTION NEW.harbor-ark SHARE1 SHARE2 SHARE3
             verify  ARK SHARE1 SHARE2 ID
             find    ARK SHARE1 SHARE2 ID TERM

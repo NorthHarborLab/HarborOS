@@ -159,7 +159,7 @@ export const t = createTranslator({
   everyMinutes: { "zh-CN": "每 {count} 分钟", "en-US": "Every {count}m" },
   everySeconds: { "zh-CN": "每 {count} 秒", "en-US": "Every {count}s" },
   appHostLogs: { "zh-CN": "系统日志", "en-US": "System Logs" },
-  appHostLadder: { "zh-CN": "Ladder 分流", "en-US": "Harbor Ladder" },
+  appHostLadder: { "zh-CN": "Ladder 分流", "en-US": "MistyBerry Ladder" },
   appObjectStorage: { "zh-CN": "对象存储", "en-US": "Object Storage" },
   appSystemAudit: { "zh-CN": "系统审计", "en-US": "System Audit" },
   appSystemParameters: { "zh-CN": "系统参数", "en-US": "System Parameters" },

@@ -13,7 +13,7 @@ import { setBackupLocale, t } from "./backupMessages";
 import { formatBytes, getBackupColumns, getPlanColumns } from "./definitions/columns";
 import { initialDraft, initialPlanDraft, prepareBackup, preparePlan } from "./definitions/fields";
 
-describe("创建 Harbor Backup 备份包", () => {
+describe("创建 MistyBerry Backup 备份包", () => {
   afterEach(() => setBackupLocale("zh-CN"));
 
   it("默认备份全部数据库，不加密并存放在本地仓库", () => {

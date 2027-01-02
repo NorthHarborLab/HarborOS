@@ -7,7 +7,7 @@ using Harbor.Sqlite;
 namespace Harbor.Kernel;
 
 /// <summary>
-/// HarborOS Native AOT 微内核可执行程序启动入口
+/// MistyBerry Native AOT 微内核可执行程序启动入口
 /// </summary>
 public static class Program
 {

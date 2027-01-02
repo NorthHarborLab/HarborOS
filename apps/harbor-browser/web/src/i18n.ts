@@ -17,9 +17,9 @@ export const BROWSER_MESSAGES = {
   pairToken: { "zh-CN": "粘贴扩展配对码", "en-US": "Paste pairing code" },
   pairHelp: {
     "zh-CN":
-      "下载并解压，在本机 Chrome 扩展程序页开启开发者模式，选择「加载已解压的扩展程序」。点击 Harbor Connect 获取配对码。Docker 已内置，无需配对。",
+      "下载并解压，在本机 Chrome 扩展程序页开启开发者模式，选择「加载已解压的扩展程序」。点击 MistyBerry Connect 获取配对码。Docker 已内置，无需配对。",
     "en-US":
-      "Unzip the download. In Chrome Extensions, enable Developer mode and load the unpacked folder. Get a code from Harbor Connect. Docker connects automatically.",
+      "Unzip the download. In Chrome Extensions, enable Developer mode and load the unpacked folder. Get a code from MistyBerry Connect. Docker connects automatically.",
   },
   pairWarning: {
     "zh-CN":
@@ -137,21 +137,21 @@ export const BROWSER_MESSAGES = {
   },
   networkDisabled: { "zh-CN": "已撤销内网访问", "en-US": "Intranet access revoked" },
   chooseUpload: { "zh-CN": "选择上传文件", "en-US": "Choose files to upload" },
-  fromHarbor: { "zh-CN": "HarborOS 文件", "en-US": "HarborOS files" },
+  fromHarbor: { "zh-CN": "MistyBerry 文件", "en-US": "MistyBerry files" },
   fromDevice: { "zh-CN": "此设备", "en-US": "This device" },
   uploadOne: {
-    "zh-CN": "从 HarborOS 文件管理器或此设备选择一个文件交给当前网页。",
-    "en-US": "Choose a file from HarborOS or this device to share with the current page.",
+    "zh-CN": "从 MistyBerry 文件管理器或此设备选择一个文件交给当前网页。",
+    "en-US": "Choose a file from MistyBerry or this device to share with the current page.",
   },
   uploadMany: {
-    "zh-CN": "从 HarborOS 文件管理器或此设备选择文件交给当前网页，每次最多 16 个。",
-    "en-US": "Share up to 16 files from HarborOS or this device with the current page.",
+    "zh-CN": "从 MistyBerry 文件管理器或此设备选择文件交给当前网页，每次最多 16 个。",
+    "en-US": "Share up to 16 files from MistyBerry or this device with the current page.",
   },
   selectionLimit: {
     "zh-CN": "每次最多选择 16 个文件，单个文件不超过 128 MiB，每个会话累计不超过 256 MiB。",
     "en-US": "Select up to 16 files, 128 MiB per file and 256 MiB per session.",
   },
-  managerName: { "zh-CN": "Harbor Browser", "en-US": "Harbor Browser" },
+  managerName: { "zh-CN": "MistyBerry Browser", "en-US": "MistyBerry Browser" },
   manageShort: { "zh-CN": "管理", "en-US": "Manage" },
   openManager: { "zh-CN": "展开管理窗口", "en-US": "Open browser manager" },
   sessionHome: { "zh-CN": "浏览器", "en-US": "Browser" },
@@ -663,9 +663,9 @@ export const BROWSER_MESSAGES = {
   },
   securityTierAuthDesc: {
     "zh-CN":
-      "物理绑定当前 Harbor 账号，后台无人值守委托硬阻断；会话休眠后使用内核密钥库 AES-256-GCM 加密封存。",
+      "物理绑定当前 MistyBerry 账号，后台无人值守委托硬阻断；会话休眠后使用内核密钥库 AES-256-GCM 加密封存。",
     "en-US":
-      "Strictly bound to your Harbor account, blocked from background delegation, and sealed with AES-256-GCM at rest.",
+      "Strictly bound to your MistyBerry account, blocked from background delegation, and sealed with AES-256-GCM at rest.",
   },
   nativeEngine: { "zh-CN": "系统沙箱（默认）", "en-US": "System sandbox (default)" },
   selkiesEngine: { "zh-CN": "Docker + Selkies", "en-US": "Docker + Selkies" },
@@ -751,9 +751,9 @@ export const BROWSER_MESSAGES = {
   },
   profilesEmptyDesc: {
     "zh-CN":
-      "创建匿名无状态公开仓或加密个人仓，并可选绑定 Harbor Ladder SOCKS5/HTTP 洁净出口代理。",
+      "创建匿名无状态公开仓或加密个人仓，并可选绑定 MistyBerry Ladder SOCKS5/HTTP 洁净出口代理。",
     "en-US":
-      "Create an anonymous ephemeral vault or an encrypted authenticated vault, optionally chained to a Harbor Ladder proxy.",
+      "Create an anonymous ephemeral vault or an encrypted authenticated vault, optionally chained to a MistyBerry Ladder proxy.",
   },
   colProfileName: {
     "zh-CN": "会话仓名称",
@@ -828,8 +828,8 @@ export const BROWSER_MESSAGES = {
     "en-US": "Vault Isolation Tier",
   },
   fieldBindProxySwitch: {
-    "zh-CN": "绑定上游代理（如 Harbor Ladder 本地洁净出口）",
-    "en-US": "Chain through upstream proxy (e.g., Harbor Ladder local clean exit)",
+    "zh-CN": "绑定上游代理（如 MistyBerry Ladder 本地洁净出口）",
+    "en-US": "Chain through upstream proxy (e.g., MistyBerry Ladder local clean exit)",
   },
   fieldProxyUrl: {
     "zh-CN": "上游代理地址（HTTP / SOCKS5）",
@@ -973,8 +973,8 @@ export const BROWSER_MESSAGES = {
     "en-US": "Bookmark Title",
   },
   fieldBookmarkTitlePlaceholder: {
-    "zh-CN": "例如：HarborOS 官方文档",
-    "en-US": "e.g., HarborOS Documentation",
+    "zh-CN": "例如：MistyBerry 官方文档",
+    "en-US": "e.g., MistyBerry Documentation",
   },
   fieldBookmarkUrl: {
     "zh-CN": "网址（HTTP / HTTPS）",

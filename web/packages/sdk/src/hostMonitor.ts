@@ -21,7 +21,7 @@ const validSortFields = new Set<DesktopHostProcessSortField>([
 const validSortOrders = new Set<DesktopHostProcessSortOrder>(["asc", "desc"]);
 
 function invalid(): Error {
-  return Object.assign(new Error("Harbor Resources 监控请求参数无效"), {
+  return Object.assign(new Error("MistyBerry Resources 监控请求参数无效"), {
     code: "INVALID_ARGUMENT",
     status: 400,
   });
@@ -141,7 +141,7 @@ export async function dispatchHostMonitor(
   capability?: DesktopHostMonitor,
 ): Promise<unknown> {
   if (!capability)
-    throw Object.assign(new Error("模块未声明 Harbor Resources 监控能力"), {
+    throw Object.assign(new Error("模块未声明 MistyBerry Resources 监控能力"), {
       code: "FORBIDDEN",
       status: 403,
     });

@@ -1,5 +1,5 @@
 [Unit]
-Description=Harbor Ladder host traffic accounting
+Description=MistyBerry Ladder host traffic accounting
 After=harbor-ladder.service
 
 [Service]

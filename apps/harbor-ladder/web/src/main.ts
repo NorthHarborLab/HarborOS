@@ -10,7 +10,7 @@ async function mount(): Promise<void> {
       ...(await import("./preview")).previewData(),
       enabled: import.meta.env.DEV,
       appId: "host-ladder",
-      appName: "Harbor Ladder",
+      appName: "MistyBerry Ladder",
     });
     import.meta.hot?.dispose(() => preview.dispose());
   }

@@ -2057,7 +2057,7 @@ export function bindEditorEnhancements(
   }
 
   const inlayProviderDisposable = api.languages.registerInlayHintsProvider("*", {
-    displayName: "Harbor LSP Inlay Hints",
+    displayName: "MistyBerry LSP Inlay Hints",
     onDidChangeInlayHints: inlayHintsEmitter.event,
     async provideInlayHints(model, range, token) {
       if (disposed || !isInlayHintsEnabled() || token.isCancellationRequested) {

@@ -169,7 +169,7 @@ internal sealed partial class BrowserSessionManager
             var state = session.Update(s => s with { MindActive = true, MindSummary = request.Action });
             var sdk = _sdk.WithCallerTrace(caller.TraceId);
             await TryNotifyAsync(() => sdk.SetCompanionStateAsync(
-                new HarborSdkCompanionStateRequest("working", $"Harbor Browser · {request.Action}"), ct: ct));
+                new HarborSdkCompanionStateRequest("working", $"MistyBerry Browser · {request.Action}"), ct: ct));
             return new McpObserveResponseDto(session.Id, session.Profile.Id, session.Profile.Kind, state.CurrentUrl,
                 state.Title, snapshot?.WrappedSnapshot, image, mime, snapshot?.Nonce,
                 snapshot?.Entries.Select(n => new McpObserveNodeRefDto(n.RefId, n.Role, n.CleanName, n.NodeDigest,
@@ -236,7 +236,7 @@ internal sealed partial class BrowserSessionManager
         {
             await sdk.SubmitCompanionProposalAsync(new HarborSdkCompanionProposalRequest(
                 DedupeKey: $"browser-sensitive:{request.OperationId}", Kind: "warning",
-                Title: "Harbor Browser 敏感操作待确认", Summary: $"{reason} ({IpSecurityGuard.SanitizeUrlForAudit(url)})",
+                Title: "MistyBerry Browser 敏感操作待确认", Summary: $"{reason} ({IpSecurityGuard.SanitizeUrlForAudit(url)})",
                 TtlSeconds: 900), ct: ct);
         }
         catch (HarborSdkException ex) when (!_runtime.IsKernelHosted && ex.StatusCode is 403 or 404 or 501)
@@ -355,7 +355,7 @@ internal sealed partial class BrowserSessionManager
             var state = ChangeTakeover(session, true, request.Reason);
             var reason = state.TakeoverReason!;
             var sdk = _sdk.WithCallerTrace(caller.TraceId);
-            var title = "Harbor Browser 请求人工接管";
+            var title = "MistyBerry Browser 请求人工接管";
             await TryNotifyAsync(() => sdk.SubmitCompanionProposalAsync(
                 new HarborSdkCompanionProposalRequest($"browser-takeover:{session.Id}", "warning", title, reason, 900), ct: ct));
             await TryNotifyAsync(() => sdk.SendNotificationAsync(new HarborSdkNotificationRequest(title, reason), ct));

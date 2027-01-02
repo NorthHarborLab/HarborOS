@@ -81,7 +81,7 @@ public sealed partial class KernelSdkSocketHost
     }
 
     /// <summary>
-    /// 判断目标路径是否指向 HarborOS 内核或个人索引受保护数据库
+    /// 判断目标路径是否指向 MistyBerry 内核或个人索引受保护数据库
     /// </summary>
     /// <param name="targetPath">规范化目标路径</param>
     /// <returns>命中受保护系统库时返回 true</returns>
@@ -892,7 +892,7 @@ public sealed partial class KernelSdkSocketHost
 
         items.Add(new HarborSdkAiCliEngineInfo(
             "custom",
-            "HarborOS AI",
+            "MistyBerry AI",
             modelCount > 0,
             null,
             "v1",

@@ -66,7 +66,7 @@ it("formats source, owning app labels, and once schedule descriptions", () => {
   expect(sourceLabel(makeTask({ managementMode: "app", ownerAppId: "builtin-memos" }))).toBe(
     "备忘提醒",
   );
-  expect(ownerAppLabel(makeTask({ ownerAppId: "host-gateway" }))).toBe("Harbor Gateway");
+  expect(ownerAppLabel(makeTask({ ownerAppId: "host-gateway" }))).toBe("MistyBerry Gateway");
   expect(ownerAppLabel(makeTask({ ownerAppId: "builtin-memos" }))).toBe("桌面备忘录");
   expect(ownerAppLabel(makeTask({ ownerService: "harbor-custom" }))).toBe("harbor-custom");
   expect(ownerAppLabel(makeTask())).toBe("手动任务");

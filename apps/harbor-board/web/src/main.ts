@@ -38,7 +38,7 @@ async function bootstrap(): Promise<void> {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "harbor-board",
-      appName: "Harbor Board",
+      appName: "MistyBerry Board",
       theme: initialTheme,
       locale: initialLocale,
       mode: initialMode,

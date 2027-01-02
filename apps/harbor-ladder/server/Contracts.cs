@@ -572,7 +572,7 @@ public sealed record LadderErrorDto(
     string Message);
 
 /// <summary>
-/// 提供 Harbor Ladder Native AOT 零反射 JSON 源生成上下文
+/// 提供 MistyBerry Ladder Native AOT 零反射 JSON 源生成上下文
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

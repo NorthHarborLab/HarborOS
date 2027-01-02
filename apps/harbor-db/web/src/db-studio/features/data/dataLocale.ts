@@ -1,7 +1,7 @@
 import { t } from "../../locale";
 
 /**
- * Complete zh-CN -> en-US dictionary for Harbor DB 2.1 Data Workbench, Navicat Token Filter Bar,
+ * Complete zh-CN -> en-US dictionary for MistyBerry DB 2.1 Data Workbench, Navicat Token Filter Bar,
  * Cell Editor Dock, Data Analysis Drawer, Transaction Bar, and Enhanced SQL Query Workbench.
  */
 export const DATA_EN_MESSAGES: Record<string, string> = {

@@ -306,7 +306,7 @@ async function handleManualSudo(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await api.requestElevation("Harbor Resources：管理宿主机进程与开机自启服务");
+    const next = await api.requestElevation("MistyBerry Resources：管理宿主机进程与开机自启服务");
     applySudoStatus(next);
     notify("已开启短时 Sudo 管理员提权");
   } catch (error) {
@@ -510,7 +510,7 @@ async function handleToggleStartup(item: HostStartupItem, enabled: boolean): Pro
       isCurrentlyElevated: () => isSudoElevated.value,
       requestElevation: (reason) => api.requestElevation(reason),
       onElevated: applySudoStatus,
-      reason: `Harbor Resources：${verb} systemd 服务 ${item.unitName}`,
+      reason: `MistyBerry Resources：${verb} systemd 服务 ${item.unitName}`,
       operation: () => api.toggleStartup(item.unitName, { enabled }),
     });
     notify(`服务 ${item.unitName} 已${verb}`);
@@ -691,7 +691,7 @@ onBeforeUnmount(() => {
     </template>
 
     <section v-else class="hm-empty-state" role="status">
-      {{ ready ? "当前账号没有 Harbor Resources 查看权限 (host.monitor/read)" : "正在连接工作台…" }}
+      {{ ready ? "当前账号没有 MistyBerry Resources 查看权限 (host.monitor/read)" : "正在连接工作台…" }}
     </section>
 
     <ProcessDetailDrawer

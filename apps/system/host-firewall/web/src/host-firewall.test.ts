@@ -647,7 +647,7 @@ describe("跨应用 prefill-firewall-port Intent 预填与 UI 设计规范守卫
   });
 });
 
-describe("Harbor FW 规则命中流量", () => {
+describe("MistyBerry FW 规则命中流量", () => {
   it("按真实时间差换算速率，合计 DROP / REJECT 并排除跳转和默认策略", () => {
     const before = createSampleServerState().chains[0]!;
     const blocked = before.rules[2]!;

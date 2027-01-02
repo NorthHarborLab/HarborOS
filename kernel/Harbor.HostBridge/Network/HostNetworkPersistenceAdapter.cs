@@ -58,7 +58,7 @@ public sealed class HostNetworkPersistenceAdapter
     {
         var spec = NormalizeRequest(request);
         var sb = new StringBuilder();
-        sb.AppendLine("# Managed by HarborOS HostBridge");
+        sb.AppendLine("# Managed by MistyBerry HostBridge");
         sb.AppendLine("[Match]");
         sb.AppendLine($"Name={spec.InterfaceName}");
         sb.AppendLine();
@@ -132,7 +132,7 @@ public sealed class HostNetworkPersistenceAdapter
     {
         var spec = NormalizeRequest(request);
         var sb = new StringBuilder();
-        sb.AppendLine("# Managed by HarborOS HostBridge");
+        sb.AppendLine("# Managed by MistyBerry HostBridge");
         sb.AppendLine("network:");
         sb.AppendLine("  version: 2");
         sb.AppendLine("  ethernets:");
@@ -217,7 +217,7 @@ public sealed class HostNetworkPersistenceAdapter
     {
         var spec = NormalizeRequest(request);
         var sb = new StringBuilder();
-        sb.AppendLine("# Managed by HarborOS HostBridge");
+        sb.AppendLine("# Managed by MistyBerry HostBridge");
         if (spec.IsUp)
         {
             sb.AppendLine($"auto {spec.InterfaceName}");
@@ -701,7 +701,7 @@ public sealed class HostNetworkPersistenceAdapter
         }
         else
         {
-            _env.WriteAllText(mainInterfacesPath, "# Managed by HarborOS HostBridge\nsource /etc/network/interfaces.d/*\n", StandardConfigFileMode);
+            _env.WriteAllText(mainInterfacesPath, "# Managed by MistyBerry HostBridge\nsource /etc/network/interfaces.d/*\n", StandardConfigFileMode);
         }
 
         var cfgContent = BuildIfupdownConfigContent(spec.ToRequest());

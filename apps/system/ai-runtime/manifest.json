@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "ai-runtime",
-  "name": "Harbor AI Runtime",
+  "name": "MistyBerry AI Runtime",
   "description": "托管模型协议和编程引擎会话的系统后台服务",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "icon": "harbor:ai-settings",
   "headless": true,
   "webEntry": "",
@@ -12,7 +12,7 @@
   "backend": { "entrypoint": "harbor-ai-runtime", "headless": true, "lifecycle": "daemon" },
   "capabilities": [],
   "locales": {
-    "zh-CN": { "name": "Harbor AI 运行时", "description": "托管模型协议和编程引擎会话的系统后台服务" },
-    "en-US": { "name": "Harbor AI Runtime", "description": "Model protocols and coding agent sessions" }
+    "zh-CN": { "name": "MistyBerry AI 运行时", "description": "托管模型协议和编程引擎会话的系统后台服务" },
+    "en-US": { "name": "MistyBerry AI Runtime", "description": "Model protocols and coding agent sessions" }
   }
 }

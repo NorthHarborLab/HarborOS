@@ -60,7 +60,7 @@ describe("hostSftp shell bridge and download ticket URL validation", () => {
     const terminalApp: AppManifest = {
       ...app,
       id: "host-terminal",
-      name: "Harbor Terminal",
+      name: "MistyBerry Terminal",
       entryUrl: "http://10.99.0.5:8081/packages/host-terminal/1.2.0/index.html",
       permissions: ["host.terminal/read"],
       optionalPermissions: ["host.terminal/connect", read, write, transfer],

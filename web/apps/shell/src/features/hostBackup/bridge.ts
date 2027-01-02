@@ -99,7 +99,7 @@ export function createHostBackupBridge(options: HostAccess): DesktopHostBackup {
       if (i.encryptionMode === "password" && !i.password) throw new Error("passphrase_required");
       return item(
         await api.write<Backup>(root, {
-          name: i.name?.trim() || "HarborOS " + new Date().toISOString(),
+          name: i.name?.trim() || "MistyBerry " + new Date().toISOString(),
           includeDatabases: i.includeDatabases ?? true,
           includeWorkspace:
             i.extraPaths === undefined || i.extraPaths.length > 0 || i.includeDatabases === false,

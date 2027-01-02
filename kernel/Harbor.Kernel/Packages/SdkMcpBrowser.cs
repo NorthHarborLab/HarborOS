@@ -13,7 +13,7 @@ namespace Harbor.Kernel.Packages;
 internal sealed class BrowserMcpDispatch;
 
 /// <summary>
-/// 执行 Harbor Browser 静态 MCP 工具的会话仓副作用隔离, 票据域名漂移拦截, 敏感审批核销与受控跨应用转发
+/// 执行 MistyBerry Browser 静态 MCP 工具的会话仓副作用隔离, 票据域名漂移拦截, 敏感审批核销与受控跨应用转发
 /// </summary>
 public sealed partial class KernelSdkSocketHost
 {
@@ -28,7 +28,7 @@ public sealed partial class KernelSdkSocketHost
     private const string BrowserMcpServiceId = "browser-mcp";
 
     /// <summary>
-    /// 调用 Harbor Browser 受控自动化服务所需的显式能力名称
+    /// 调用 MistyBerry Browser 受控自动化服务所需的显式能力名称
     /// </summary>
     private const string BrowserMcpCapability = "service.harbor-browser.browser-mcp";
 
@@ -534,7 +534,7 @@ public sealed partial class KernelSdkSocketHost
 
         if (!row.HasBackend || string.IsNullOrWhiteSpace(row.ManifestJson))
         {
-            throw new FileNotFoundException("Harbor Browser package is not installed or has no backend.");
+            throw new FileNotFoundException("MistyBerry Browser package is not installed or has no backend.");
         }
 
         HarborPackageManifest? manifest;
@@ -553,7 +553,7 @@ public sealed partial class KernelSdkSocketHost
             !string.Equals(ResolveServiceCapability(BrowserProviderAppId, service), BrowserMcpCapability, StringComparison.Ordinal) ||
             !TryRewriteServicePath(service.PathPrefix, subPath, out var rewrittenPath))
         {
-            throw new FileNotFoundException("Harbor Browser browser-mcp service declaration is missing or invalid.");
+            throw new FileNotFoundException("MistyBerry Browser browser-mcp service declaration is missing or invalid.");
         }
 
         var payloadBytes = Encoding.UTF8.GetBytes(forwardBody.ToJsonString());
@@ -600,16 +600,16 @@ public sealed partial class KernelSdkSocketHost
             throw new SentinelProxyException(
                 proxyCtx.Response.StatusCode,
                 upstreamCode,
-                "Harbor Browser MCP service rejected the request.");
+                "MistyBerry Browser MCP service rejected the request.");
         }
 
         if (replyStream.Length == 0 || replyStream.Length > 245760)
         {
-            throw new InvalidDataException("Harbor Browser MCP response size is invalid.");
+            throw new InvalidDataException("MistyBerry Browser MCP response size is invalid.");
         }
 
         return JsonNode.Parse(replyStream.ToArray()) as JsonObject
-            ?? throw new InvalidDataException("Harbor Browser MCP response must be a JSON object.");
+            ?? throw new InvalidDataException("MistyBerry Browser MCP response must be a JSON object.");
     }
 
     /// <summary>

@@ -77,9 +77,9 @@ test("about desktop layout displays the existing desktop logo", async ({ page })
   await page.goto("/");
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
   await page.getByRole("button", { name: "关于桌面", exact: true }).click();
-  const about = page.getByRole("dialog", { name: "关于 Harbor Desktop", exact: true });
-  const logo = about.getByRole("img", { name: "Harbor Desktop Logo", exact: true });
+  const about = page.getByRole("dialog", { name: "关于 MistyBerry Desktop", exact: true });
+  const logo = about.getByRole("img", { name: "MistyBerry Desktop Logo", exact: true });
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveAttribute("src", "/login-assets/harbor-mark.png");
+  await expect(logo).toHaveAttribute("src", "/login-assets/mistyberry-mark.png");
   await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(512);
 });

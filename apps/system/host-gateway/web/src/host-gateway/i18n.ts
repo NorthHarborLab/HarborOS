@@ -2,8 +2,8 @@ import { createTranslator } from "@harbor/desktop-sdk";
 
 export const t = createTranslator({
   navAriaLabel: {
-    "zh-CN": "Harbor Gateway 功能导航",
-    "en-US": "Harbor Gateway navigation",
+    "zh-CN": "MistyBerry Gateway 功能导航",
+    "en-US": "MistyBerry Gateway navigation",
   },
   tabSites: {
     "zh-CN": "反向代理站点",
@@ -34,8 +34,8 @@ export const t = createTranslator({
     "en-US": "Certificate auto-renewal schedule",
   },
   loadingGateway: {
-    "zh-CN": "正在加载 Harbor Gateway…",
-    "en-US": "Loading Harbor Gateway…",
+    "zh-CN": "正在加载 MistyBerry Gateway…",
+    "en-US": "Loading MistyBerry Gateway…",
   },
   loadFailedTitle: {
     "zh-CN": "无法加载网关状态",
@@ -90,8 +90,8 @@ export const t = createTranslator({
     "en-US": "Current account does not have permission to create sites",
   },
   noReadPermission: {
-    "zh-CN": "当前账号没有 Harbor Gateway 查看权限",
-    "en-US": "Current account does not have permission to view Harbor Gateway",
+    "zh-CN": "当前账号没有 MistyBerry Gateway 查看权限",
+    "en-US": "Current account does not have permission to view MistyBerry Gateway",
   },
   siteSavedWithAcme: {
     "zh-CN": "ACME 证书已申请并绑定，站点已保存，请应用 {engine} 生效",
@@ -196,8 +196,8 @@ export const t = createTranslator({
     "en-US": "Domain or alias and listen port are already used by another site",
   },
   errReservedPort: {
-    "zh-CN": "不能使用 Harbor 宿主自身保留端口（8080/8081/8082）",
-    "en-US": "Cannot use Harbor reserved host ports (8080/8081/8082)",
+    "zh-CN": "不能使用 MistyBerry 宿主自身保留端口（8080/8081/8082）",
+    "en-US": "Cannot use MistyBerry reserved host ports (8080/8081/8082)",
   },
   errPortProtocolConflict: {
     "zh-CN": "同一监听端口不能混用 HTTP 与 TLS 站点",
@@ -240,8 +240,8 @@ export const t = createTranslator({
     "en-US": "Configuration applied and reloaded",
   },
   engineBuiltin: {
-    "zh-CN": "Harbor 内置 (.NET)",
-    "en-US": "Harbor Built-in (.NET)",
+    "zh-CN": "MistyBerry 内置 (.NET)",
+    "en-US": "MistyBerry Built-in (.NET)",
   },
   engineBuiltinShort: {
     "zh-CN": "内置 (.NET)",
@@ -582,9 +582,9 @@ export const t = createTranslator({
   },
   hintHttp01: {
     "zh-CN":
-      "HTTP-01 需要公网 80 端口可达 Harbor Gateway 并正确响应 /.well-known/acme-challenge/。",
+      "HTTP-01 需要公网 80 端口可达 MistyBerry Gateway 并正确响应 /.well-known/acme-challenge/。",
     "en-US":
-      "HTTP-01 requires public port 80 access to Harbor Gateway for /.well-known/acme-challenge/.",
+      "HTTP-01 requires public port 80 access to MistyBerry Gateway for /.well-known/acme-challenge/.",
   },
   fieldCertPem: {
     "zh-CN": "证书 PEM",

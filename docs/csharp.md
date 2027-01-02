@@ -98,7 +98,7 @@ public sealed class BatchTests
 
 ## 代码布局与扩展
 
-- 使用文件级命名空间。遵循 [.editorconfig](../.editorconfig) 和 [Rider 共享配置](../HarborOS.slnx.DotSettings)，C# 缩进 4 个空格。所有 `if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed` 执行体必须使用显式 `{}`，单条语句同样适用。`using var` 资源声明的释放范围必须清晰。
+- 使用文件级命名空间。遵循 [.editorconfig](../.editorconfig) 和 [Rider 共享配置](../MistyBerry.slnx.DotSettings)，C# 缩进 4 个空格。所有 `if`、`else`、`for`、`foreach`、`while`、`do`、`using`、`lock`、`fixed` 执行体必须使用显式 `{}`，单条语句同样适用。`using var` 资源声明的释放范围必须清晰。
 - 类型、方法和公开成员采用 PascalCase，局部变量和参数采用 camelCase。异步方法按现有契约使用 `Async` 后缀并传递取消令牌。异步释放资源用 `await using`。不得吞掉取消或把失败转成假成功。
 - 新增内核功能优先放入 `Contracts/<Feature>Contracts.cs`、`SystemTools/<Feature>Endpoints.cs` 或 `Core/` 和 `Migrations/<Db>/`。保持 `KernelJsonContext`、`CoreApi` 为 `partial`，新增 DTO 注册 `[JsonSerializable]`，覆盖实际使用的容器类型。JSON、路由和 MCP 均不得依赖运行时反射发现。
 - 以 [Directory.Build.props](../Directory.Build.props) 的可空分析、文档输出、锁文件和警告即错误为基线。禁止以覆盖属性、批量 `NoWarn`、跳过目录或删除测试消除失败。Native AOT 限制参阅 [Microsoft 指南](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot)。

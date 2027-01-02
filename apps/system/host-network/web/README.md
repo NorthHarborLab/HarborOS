@@ -1,4 +1,4 @@
-# Harbor NIC (`@harbor/host-network`)
+# MistyBerry NIC (`@harbor/host-network`)
 
 Vue 3 + TypeScript Windows 11 Fluent Design frontend for the protected `host-network` system `.hpkg` package:
 

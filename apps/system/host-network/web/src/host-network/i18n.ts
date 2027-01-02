@@ -526,8 +526,8 @@ export const NETWORK_DICTIONARY = {
     "en-US": "Ephemeral",
   },
   wgOpenFirewallIntentBtn: {
-    "zh-CN": "去 Harbor FW 放行 UDP {port}",
-    "en-US": "Allow UDP {port} in Harbor FW",
+    "zh-CN": "去 MistyBerry FW 放行 UDP {port}",
+    "en-US": "Allow UDP {port} in MistyBerry FW",
   },
   wgAddressesLabel: {
     "zh-CN": "隧道内网地址",

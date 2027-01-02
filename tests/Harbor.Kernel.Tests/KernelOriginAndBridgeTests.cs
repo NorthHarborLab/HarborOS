@@ -107,7 +107,7 @@ public sealed class KernelOriginAndBridgeTests
             var manifest = new HarborPackageManifest(
                 SchemaVersion: 1,
                 Id: "harbor-apiman",
-                Name: "Harbor ApiMan",
+                Name: "MistyBerry ApiMan",
                 Description: "全栈接口调试软件",
                 Version: "1.0.0",
                 Icon: "harbor:api-client",
@@ -122,7 +122,7 @@ public sealed class KernelOriginAndBridgeTests
                 JsonSerializer.SerializeToUtf8Bytes(manifest, HarborAppSdkJsonContext.Default.HarborPackageManifest));
             await File.WriteAllTextAsync(
                 Path.Combine(srcDir, "web", "index.html"),
-                "<!doctype html><title>Harbor ApiMan</title>");
+                "<!doctype html><title>MistyBerry ApiMan</title>");
             await File.WriteAllTextAsync(
                 Path.Combine(srcDir, "server", "linux-x64", "harbor-apiman"),
                 "ELF-FAKE-NATIVE-AOT-BINARY");
@@ -163,7 +163,7 @@ public sealed class KernelOriginAndBridgeTests
             using var pkgResp = await client.SendAsync(pkgReq);
             Assert.Equal(HttpStatusCode.OK, pkgResp.StatusCode);
             Assert.False(pkgResp.Headers.Contains("Set-Cookie"));
-            Assert.Contains("Harbor ApiMan", await pkgResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.Contains("MistyBerry ApiMan", await pkgResp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
             using var backendAttempt = await client.GetAsync(
                 "http://192.168.31.88:82/packages/harbor-apiman/1.0.0/linux-x64/harbor-apiman");

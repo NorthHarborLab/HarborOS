@@ -1043,7 +1043,7 @@ onBeforeUnmount(() => {
         />
 
         <section ref="stage" class="ht-main-stage">
-          <header class="ht-strip" aria-label="Harbor Terminal">
+          <header class="ht-strip" aria-label="MistyBerry Terminal">
             <button
               type="button"
               class="ht-overview-tab"

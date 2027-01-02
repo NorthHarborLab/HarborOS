@@ -44,7 +44,7 @@ afterEach(() => {
 it("enforces hostDisks capability, entry read permission and granular action permissions", async () => {
   const app = {
     id: "host-disks",
-    name: "Harbor Disks",
+    name: "MistyBerry Disks",
     description: "",
     icon: "harbor:host-disks",
     protocolVersion: 1 as const,

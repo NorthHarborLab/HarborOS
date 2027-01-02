@@ -32,7 +32,7 @@ internal sealed partial class SampleJsonContext : JsonSerializerContext
 internal static class Program
 {
     /// <summary>
-    /// 初始化私有 SQLite 嵌入式迁移并启动 Harbor 网关服务
+    /// 初始化私有 SQLite 嵌入式迁移并启动 MistyBerry 网关服务
     /// </summary>
     /// <param name="args">命令行参数</param>
     /// <returns>异步宿主运行任务</returns>

@@ -52,7 +52,7 @@ export function routeName(route?: EngineRoute): string {
     case "direct":
       return tAgent("API 直连", "Direct API");
     case "assistant":
-      return tAgent("Harbor 编程助手", "Harbor coding assistant");
+      return tAgent("MistyBerry 编程助手", "MistyBerry coding assistant");
     case "codex":
       return "Codex";
     case "opencode":

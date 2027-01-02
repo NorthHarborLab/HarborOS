@@ -382,7 +382,7 @@ async function loadWorkspace(silent = false): Promise<void> {
       if (status === 401 || status === 403) history.value = [];
       widgetState.value = "error";
     } else if (!silent) {
-      notifyFailure(error, t("加载 Harbor ApiMan 工作区失败"));
+      notifyFailure(error, t("加载 MistyBerry ApiMan 工作区失败"));
     }
   } finally {
     if (!silent || widget.value) refreshBusy.value = false;
@@ -561,7 +561,7 @@ function requestDeleteSavedRequest(request: DesktopApiRequest): void {
 
 function requestClearHistory(): void {
   askConfirm({
-    title: t("清空 Harbor ApiMan 历史"),
+    title: t("清空 MistyBerry ApiMan 历史"),
     description: t("确定要清空当前账号最近 {0} 条服务端代发历史记录吗？", history.value.length),
     confirmText: t("清空历史"),
     run: async () => {

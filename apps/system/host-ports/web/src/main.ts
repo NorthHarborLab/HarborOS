@@ -10,7 +10,7 @@ async function mount(): Promise<void> {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "host-ports",
-      appName: "Harbor Net",
+      appName: "MistyBerry Net",
       permissions: ["host.ports/read", "host.ports/preview", "host.ports/manage"],
       handlers: {
         "sudo.status": () => ({

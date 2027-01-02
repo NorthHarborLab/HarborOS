@@ -140,7 +140,7 @@ internal sealed partial class Agent
         await started;
         await Task.WhenAll(
             Report(t => sdk.UpsertTaskAsync(new(taskId, title, status == "interrupted" ? "cancelled" : status, 100, error), t)),
-            Report(t => sdk.SendNotificationAsync(new("Harbor Agent", title + " · " + status, error is null ? "info" : "error"), t)),
+            Report(t => sdk.SendNotificationAsync(new("MistyBerry Agent", title + " · " + status, error is null ? "info" : "error"), t)),
             Report(t => sdk.WriteAuditAsync(new("agent", engine, id, status == "completed" ? "success" : "failed", workspace.Id), t)));
     }
 

@@ -189,7 +189,7 @@ export const t = createTranslator({
   unknownVersion: { "zh-CN": "版本未知", "en-US": "Unknown version" },
   noExecutablePath: { "zh-CN": "未返回可执行路径", "en-US": "No executable path" },
   copyPathBtn: { "zh-CN": "复制路径", "en-US": "Copy path" },
-  openPackagesBtn: { "zh-CN": "前往软件包管理", "en-US": "Open Harbor Apt" },
+  openPackagesBtn: { "zh-CN": "前往软件包管理", "en-US": "Open MistyBerry Apt" },
   openTerminalBtn: { "zh-CN": "打开终端", "en-US": "Open Terminal" },
   registriesHeading: { "zh-CN": "包源配置", "en-US": "Package Registries" },
   registriesSub: { "zh-CN": "只读 · npm / pip / NuGet", "en-US": "Read-only · npm / pip / NuGet" },

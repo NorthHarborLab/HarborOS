@@ -99,7 +99,7 @@ watch(
     if (!filePath) return;
     void feedback.tip({
       type: "info",
-      content: `来自 Harbor File 的软件包：${filePath}（请在本地安装弹窗中选择上传）`,
+      content: `来自 MistyBerry File 的软件包：${filePath}（请在本地安装弹窗中选择上传）`,
     });
   },
   { immediate: true },

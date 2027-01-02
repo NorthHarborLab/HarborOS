@@ -317,9 +317,9 @@ export const t = createTranslator({
   cliExtTabHook: { "zh-CN": "生命周期钩子", "en-US": "Lifecycle Hooks" },
   cliExtensionsDesc: {
     "zh-CN":
-      "管理当前宿主机账号下的全局 CLI MCP 服务、插件与钩子；Harbor Agent 与 Harbor Code 通过内部协议共享此配置与当日缓存。",
+      "管理当前宿主机账号下的全局 CLI MCP 服务、插件与钩子；MistyBerry Agent 与 MistyBerry Code 通过内部协议共享此配置与当日缓存。",
     "en-US":
-      "Manage global CLI MCP servers, plugins, and hooks for the current host account; shared by Harbor Agent and Harbor Code.",
+      "Manage global CLI MCP servers, plugins, and hooks for the current host account; shared by MistyBerry Agent and MistyBerry Code.",
   },
   loadingCliExtensions: { "zh-CN": "正在读取扩展目录…", "en-US": "Loading extension catalog…" },
   noCliExtensionsTitle: {
@@ -354,9 +354,9 @@ export const t = createTranslator({
       "When blank, locates binary via user PATH and standard directories while verifying ownership.",
   },
   cliEnableSwitchLabel: {
-    "zh-CN": "启用该本机 CLI 引擎（停用后 Harbor Agent 与 Harbor Code 将禁止调用）",
+    "zh-CN": "启用该本机 CLI 引擎（停用后 MistyBerry Agent 与 MistyBerry Code 将禁止调用）",
     "en-US":
-      "Enable this local CLI engine (disabling blocks invocation from Harbor Agent and Harbor Code)",
+      "Enable this local CLI engine (disabling blocks invocation from MistyBerry Agent and MistyBerry Code)",
   },
   cliConfirmInstallTitle: {
     "zh-CN": "确认安装 CLI 扩展",

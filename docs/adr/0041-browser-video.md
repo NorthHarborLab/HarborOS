@@ -1,4 +1,4 @@
-# 0041 Harbor Browser 自适应画面与单向视频
+# 0041 MistyBerry Browser 自适应画面与单向视频
 
 状态为采纳，补充 [0038 浏览器隔离](0038-harbor-browser-sandbox-and-mind-governance.md)。
 

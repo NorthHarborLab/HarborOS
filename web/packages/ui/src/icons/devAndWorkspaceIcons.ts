@@ -2,11 +2,11 @@ import { h } from "vue";
 import type { HarborIconDefinition } from "./harborIconFactory";
 
 export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
-  // 1. Harbor Code (code-studio)
+  // 1. MistyBerry Code (code-studio)
   {
     id: "harbor:code-studio",
     appId: "code-studio",
-    label: "Harbor Code",
+    label: "MistyBerry Code",
     menuKey: "dev.editor",
     palette: ["#2563EB", "#2563EB"],
     renderArtwork: () => [
@@ -25,11 +25,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 2. Harbor Agent (dev-workbench)
+  // 2. MistyBerry Agent (dev-workbench)
   {
     id: "harbor:dev-workbench",
     appId: "dev-workbench",
-    label: "Harbor Agent",
+    label: "MistyBerry Agent",
     menuKey: "dev.project",
     palette: ["#7C3AED", "#7C3AED"],
     renderArtwork: () => [
@@ -48,11 +48,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 3. Harbor DB (db-studio)
+  // 3. MistyBerry DB (db-studio)
   {
     id: "harbor:db-studio",
     appId: "db-studio",
-    label: "Harbor DB",
+    label: "MistyBerry DB",
     menuKey: "dev.database",
     palette: ["#0D9488", "#0D9488"],
     renderArtwork: () => [
@@ -76,11 +76,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 4. Harbor ApiMan (api-client)
+  // 4. MistyBerry ApiMan (api-client)
   {
     id: "harbor:api-client",
     appId: "api-client",
-    label: "Harbor ApiMan",
+    label: "MistyBerry ApiMan",
     menuKey: "dev.api",
     palette: ["#F97316", "#F97316"],
     renderArtwork: () => [
@@ -108,11 +108,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 5. Harbor File (local-files)
+  // 5. MistyBerry File (local-files)
   {
     id: "harbor:local-files",
     appId: "local-files",
-    label: "Harbor File",
+    label: "MistyBerry File",
     menuKey: "storage.local-file",
     palette: ["#F59E0B", "#F59E0B"],
     renderArtwork: () => [
@@ -151,11 +151,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 7. Harbor Chat (harbor-chat)
+  // 7. MistyBerry Chat (harbor-chat)
   {
     id: "harbor:harbor-chat",
     appId: "harbor-chat",
-    label: "Harbor Chat",
+    label: "MistyBerry Chat",
     palette: ["#3B82F6", "#3B82F6"],
     renderArtwork: () => [
       h("path", {
@@ -440,11 +440,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 33. Harbor Browser (harbor-browser)
+  // 33. MistyBerry Browser (harbor-browser)
   {
     id: "harbor:harbor-browser",
     appId: "harbor-browser",
-    label: "Harbor Browser",
+    label: "MistyBerry Browser",
     palette: ["#0E7490", "#0E7490"],
     renderArtwork: () => [
       // Outer compass dial ring
@@ -496,11 +496,11 @@ export const devAndWorkspaceIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 35. Harbor DevKit (harbor-devkit)
+  // 35. MistyBerry DevKit (harbor-devkit)
   {
     id: "harbor:harbor-devkit",
     appId: "harbor-devkit",
-    label: "Harbor DevKit",
+    label: "MistyBerry DevKit",
     palette: ["#4338CA", "#4338CA"],
     renderArtwork: () => [
       // Base SDK foundation block

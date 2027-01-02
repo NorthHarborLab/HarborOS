@@ -8,7 +8,7 @@ const stage = process.env.HARBOR_BROWSER_STAGE;
 const app = {
   ...fixtureCatalog.apps[0]!,
   id: "harbor-browser",
-  name: "Harbor Browser",
+  name: "MistyBerry Browser",
   hpkgBackend: true,
   intents: [{ id: "mobile-share", name: "分享到探索舱" }],
 };

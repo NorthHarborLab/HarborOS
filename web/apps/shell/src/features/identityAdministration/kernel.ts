@@ -9,7 +9,7 @@ type AppAccess = (
   permission: string,
 ) => boolean;
 
-// The host still passes an action name. HarborOS grants access to the whole app.
+// The host still passes an action name. MistyBerry grants access to the whole app.
 export function appAccess(flag: (app: AppManifest) => boolean): AppAccess {
   return (running, installed, permissions) =>
     !!installed &&

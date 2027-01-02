@@ -564,7 +564,7 @@ describe("schemaApi /v2 接口契约适配与 HTTP 428 透传", () => {
   });
 });
 
-describe("Harbor DB 2.1.0 双模式密码录入与 Harbor Code 分区工作台组件", () => {
+describe("MistyBerry DB 2.1.0 双模式密码录入与 MistyBerry Code 分区工作台组件", () => {
   it("支持直接输入密码托管入库、编辑留空保持原绑定密钥、以及引用 personal: 个人密钥", () => {
     expect(ACTIVITY_RAIL_WIDTH).toBe(44);
     expect(isAutoManagedDbSecretKey("harbor-db-0123456789abcdef0123456789abcdef")).toBe(true);

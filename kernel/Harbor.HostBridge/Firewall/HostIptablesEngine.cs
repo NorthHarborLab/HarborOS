@@ -666,7 +666,7 @@ public static class HostIptablesEngine
             }
         }
 
-        // 4. 当前 Harbor 管理工作台与独立包资源端口 (如 81/82/83) 必须对当前管理连接放行
+        // 4. 当前 MistyBerry 管理工作台与独立包资源端口 (如 81/82/83) 必须对当前管理连接放行
         foreach (var mgmtPort in protection.ManagementPorts)
         {
             var mgmtProbe = new SimulatedPacket(
@@ -679,7 +679,7 @@ public static class HostIptablesEngine
             if (!SimulatesToAccept(inputPolicy, inputRules, mgmtProbe))
             {
                 var clientHint = protection.ClientIp is not null ? $" (当前管理源 IP {protection.ClientIp})" : string.Empty;
-                violations.Add($"防自锁死拦截: Harbor 管理台服务端口 TCP {mgmtPort}{clientHint} 在当前 INPUT 链下将被阻断, 将导致无法发送 30 秒确认信号");
+                violations.Add($"防自锁死拦截: MistyBerry 管理台服务端口 TCP {mgmtPort}{clientHint} 在当前 INPUT 链下将被阻断, 将导致无法发送 30 秒确认信号");
             }
         }
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Check and activate verified Harbor Ladder GeoIP and GeoSite releases
+Description=Check and activate verified MistyBerry Ladder GeoIP and GeoSite releases
 After=network-online.target harbor-ladder.service
 ConditionPathExists=/var/lib/harbor-ladder/config.json
 ConditionPathExists=/var/lib/harbor-os/app-data/harbor-ladder/ladder.db

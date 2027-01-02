@@ -318,7 +318,7 @@ export class DapSessionClient {
 
     const capabilities = await this.sendRequest("initialize", {
       clientID: "harbor-workbench",
-      clientName: "HarborWorkbench",
+      clientName: "MistyBerry",
       adapterID: this.adapterId,
       locale: (typeof document !== "undefined" && document.documentElement.lang) || "zh-CN",
       linesStartAt1: true,
@@ -342,7 +342,7 @@ export class DapSessionClient {
     const launchPromise = this.sendRequest("launch", {
       type: this.adapterId,
       request: "launch",
-      name: `Harbor Debug (${this.adapterId})`,
+      name: `MistyBerry Debug (${this.adapterId})`,
       program,
       args: config.args ?? [],
       cwd,

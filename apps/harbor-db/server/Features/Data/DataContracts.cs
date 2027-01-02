@@ -1174,7 +1174,7 @@ internal sealed record DataSyncDeployResult(
     long DurationMs);
 
 /// <summary>
-/// 为 Harbor DB 2.0 数据工作台, 事务, 筛选树与流式导入导出同步契约补充零反射 JSON 源生成注册
+/// 为 MistyBerry DB 2.0 数据工作台, 事务, 筛选树与流式导入导出同步契约补充零反射 JSON 源生成注册
 /// </summary>
 [JsonSerializable(typeof(TransactionBeginInput))]
 [JsonSerializable(typeof(TransactionSessionInfo))]

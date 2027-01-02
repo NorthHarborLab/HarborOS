@@ -1,6 +1,6 @@
-# Harbor Browser
+# MistyBerry Browser
 
-`harbor-browser` 是 HarborOS 的独立全栈零信任沙箱浏览器软件包（`.hpkg`），提供人机同屏协同浏览、主脑受控自动化（`browser-mcp`）、物理断网出站代理守卫、隐私幕布硬锁与加密会话仓。
+`harbor-browser` 是 MistyBerry 的独立全栈零信任沙箱浏览器软件包（`.hpkg`），提供人机同屏协同浏览、主脑受控自动化（`browser-mcp`）、物理断网出站代理守卫、隐私幕布硬锁与加密会话仓。
 
 [界面对照与验收](design-qa.md) · [升级与回退](../../docs/deployment.md#升级到-browser-0214-与-mind-0113) · [权限和工具边界](#运行与接口边界)
 
@@ -12,14 +12,14 @@
 
 ### 本机 Chrome
 
-1. 在要共享网页的电脑上，用 Chrome 打开可信的 HarborOS 桌面。在「Harbor Browser → 浏览器 → 连接扩展」下载 ZIP 并解压。进入 Chrome 的扩展程序管理页，开启开发者模式，点击「加载已解压的扩展程序」，选择含有 `manifest.json` 的目录。可将 Harbor Connect 固定在工具栏。
-2. 点击扩展生成配对码。在同一 Chrome 用户资料的 Harbor Browser 里填写便于识别的设备名称，粘贴配对码并点「连接」。配对码两分钟有效，只能用一次。请勿发给他人或粘贴到其他网站。公网必须使用 HTTPS。
-3. 保持管理窗口在线，在**另一个 Chrome 窗口**打开普通网页。点击扩展，核对连接来源，选择「只读共享此页」或「允许读取和滚动」。一份 Chrome 用户资料同时只共享一个文档。要使用多台设备，在各自浏览器重复配对，登录同一 HarborOS 账号。
-4. 切换该窗口的活动标签、刷新、导航或点「停止共享」会撤销当前文档。管理窗口断连、关闭或达到八小时上限后需要重新配对。本地网页由所在设备联网，不经过 Harbor Browser 的容器出站代理。扩展不会导出 Cookie、密码库或浏览历史。可见正文可能含有私密信息，请先停止共享再输入敏感信息。
+1. 在要共享网页的电脑上，用 Chrome 打开可信的 MistyBerry 桌面。在「MistyBerry Browser → 浏览器 → 连接扩展」下载 ZIP 并解压。进入 Chrome 的扩展程序管理页，开启开发者模式，点击「加载已解压的扩展程序」，选择含有 `manifest.json` 的目录。可将 MistyBerry Connect 固定在工具栏。
+2. 点击扩展生成配对码。在同一 Chrome 用户资料的 MistyBerry Browser 里填写便于识别的设备名称，粘贴配对码并点「连接」。配对码两分钟有效，只能用一次。请勿发给他人或粘贴到其他网站。公网必须使用 HTTPS。
+3. 保持管理窗口在线，在**另一个 Chrome 窗口**打开普通网页。点击扩展，核对连接来源，选择「只读共享此页」或「允许读取和滚动」。一份 Chrome 用户资料同时只共享一个文档。要使用多台设备，在各自浏览器重复配对，登录同一 MistyBerry 账号。
+4. 切换该窗口的活动标签、刷新、导航或点「停止共享」会撤销当前文档。管理窗口断连、关闭或达到八小时上限后需要重新配对。本地网页由所在设备联网，不经过 MistyBerry Browser 的容器出站代理。扩展不会导出 Cookie、密码库或浏览历史。可见正文可能含有私密信息，请先停止共享再输入敏感信息。
 
 ### Docker 中的扩展
 
-Docker + Selkies 镜像 `0.2.4` 预装 Harbor Connect。新建「主脑协作」会话后直接在主脑选择窗口，不需要输入配对码。点击 Chrome 工具栏里的扩展可检查状态、转为人工接管。只能在浏览器悬浮条交还控制。个人窗口只显示未共享，系统沙箱保持原有的扩展禁用策略。
+Docker + Selkies 镜像 `0.2.4` 预装 MistyBerry Connect。新建「主脑协作」会话后直接在主脑选择窗口，不需要输入配对码。点击 Chrome 工具栏里的扩展可检查状态、转为人工接管。只能在浏览器悬浮条交还控制。个人窗口只显示未共享，系统沙箱保持原有的扩展禁用策略。
 
 要安装多个其他扩展，请在「浏览器 → 会话仓与代理」选择 Docker + Selkies，勾选「允许在新容器中安装其他 Chrome 扩展」，保存并授权。关闭当前容器再新建，在容器内打开 [Chrome 应用商店](https://chromewebstore.google.com/) 逐个安装。通过 Chrome 的扩展程序菜单管理。设置同时影响此账号后续的个人与协作容器。第三方扩展可根据安装权限读取或改变网页，建议使用独立登录仓测试。登录仓分别封存自己的扩展，匿名仓关闭后清空。取消勾选并重新授权会阻止新容器使用额外扩展，卸载请先在 Chrome 内操作。
 
@@ -52,18 +52,18 @@ Docker + Selkies 的浮动条由桌面绘制，只随所属窗口显示，不占
 - 拖动左端六点手柄可将浮动条移到桌面可用位置，包括浏览器窗口外。双击复位，也可聚焦手柄后用方向键微调。按住 Shift 拖动手柄可移动普通窗口。
 - 点击声音左侧的网络图标，核对会话仓名称并确认提权，即可为当前会话打开内网访问。再次点击可撤销并断开内网连接。关闭会话自动失效，重新打开或同仓的其他会话均不继承。收起管理窗口或最小化不会结束会话。探索舱保持独立限制。
 - **该会话内所有网页均获得内网访问权**，包括新标签页。覆盖内网地址和全部可用端口，仍阻断回环、链路本地、云元数据和高风险协议端口。建议只在访问可信站点时开启。切换会话请点「管理」后在「浏览器」页选「继续浏览」。
-- 拖动原生标签栏的空白处可移动外窗。Chrome 原生的最小化、最大化和还原按钮直接控制 HarborOS 外窗。最小化后点任务栏图标恢复。关闭单个标签页不影响其他标签，关闭最后一个 Chrome 窗口时自动回收对应会话。
+- 拖动原生标签栏的空白处可移动外窗。Chrome 原生的最小化、最大化和还原按钮直接控制 MistyBerry 外窗。最小化后点任务栏图标恢复。关闭单个标签页不影响其他标签，关闭最后一个 Chrome 窗口时自动回收对应会话。
 - 点击容器画面取得焦点后，用 **Ctrl+C / Ctrl+X / Ctrl+V** 复制、剪切和粘贴纯文本，每次最多 8 KiB。支持地址栏及网页选区。只在用户按键时传递本次文本，不持续读取本机剪贴板。图片、文件和已标记为敏感的内容不通过此通道传递。鼠标前进、后退侧键控制当前远程标签页。
 - 在 Chrome 点击星标或按 **Ctrl+D** 并保存，HTTP(S) 书签会同步到当前账号的「书签收藏」。原生重命名、网址修改和删除只影响对应的同步项，独立添加的同址收藏会保留。只同步运行中的变更，不导入旧书签。工具栏的复制图标可复制当前网址。
-- 在网页上点上传，选 **HarborOS 文件** 打开系统文件管理器，选 **此设备** 打开当前电脑或手机的文件选择器。按网页要求单选或多选，取消不交付。每次最多 16 个文件，单文件不超过 128 MiB，当前会话累计最多 256 MiB。仅支持文件，暂不支持整个目录。临时副本随会话销毁。
-- 浮动条的 **×** 为「关闭浏览器」，确认后结束当前会话。其他会话继续运行，最后一个会话结束后回到管理窗口。要关闭外窗并保留会话，可右键点击任务栏里的 Harbor Browser 恢复系统标题栏，再关闭窗口。后台会话仍受空闲回收策略约束。
+- 在网页上点上传，选 **MistyBerry 文件** 打开系统文件管理器，选 **此设备** 打开当前电脑或手机的文件选择器。按网页要求单选或多选，取消不交付。每次最多 16 个文件，单文件不超过 128 MiB，当前会话累计最多 256 MiB。仅支持文件，暂不支持整个目录。临时副本随会话销毁。
+- 浮动条的 **×** 为「关闭浏览器」，确认后结束当前会话。其他会话继续运行，最后一个会话结束后回到管理窗口。要关闭外窗并保留会话，可右键点击任务栏里的 MistyBerry Browser 恢复系统标题栏，再关闭窗口。后台会话仍受空闲回收策略约束。
 - 系统沙箱使用应用内工具栏，保留标签、地址栏、窗口按钮和结束会话的电源按钮。旧版 Shell 使用应用内工具栏。
 
 ## Selkies
 
 ### 切换浏览器引擎
 
-1. 打开 Harbor Browser，点左侧的 **浏览器**，展开 **会话仓与代理**，或直接点击「新建会话」右侧的引擎名称。浏览中先点浮动条的 **管理**。
+1. 打开 MistyBerry Browser，点左侧的 **浏览器**，展开 **会话仓与代理**，或直接点击「新建会话」右侧的引擎名称。浏览中先点浮动条的 **管理**。
 2. 在 **新会话的浏览器引擎** 下拉框中，将 **系统沙箱（默认）** 改为 **Docker + Selkies**。Browser 0.2.4 起会先检查本机镜像。已有镜像时直接按提示授权。缺少时，确认 **构建并授权** 并完成一次短时提权，保持窗口打开，等候构建和自检。也可点击 **检查容器镜像** 单独查看状态。
 3. 关闭要切换的旧会话，再从桌面或主脑新建。在管理窗口的「浏览器」页查看运行中的会话，核对引擎是否为 **Docker + Selkies**。已有会话保持原引擎，主脑也可能复用已有的匿名协作会话。
 
@@ -113,7 +113,7 @@ Docker + Selkies 的浮动条由桌面绘制，只随所属窗口显示，不占
 
 #### 可选的管理员预置方式
 
-可在有网络的受信任主机构建并将核验后的镜像导入离线主机。准备已验证来源的 Google Chrome Stable amd64 Debian 安装包和 [Selkies 2.3.2 的 x86_64 wheel](https://pypi.org/project/selkies/2.3.2/#files)。镜像构建时校验 wheel 的 SHA-256。先在仓库根目录构建应用及其配套的 netbridge，再在运行 HarborOS 的 Docker 主机上预置固定标签的镜像。以下命令假设构建与运行在同一台机器，替换两个本地输入文件路径。
+可在有网络的受信任主机构建并将核验后的镜像导入离线主机。准备已验证来源的 Google Chrome Stable amd64 Debian 安装包和 [Selkies 2.3.2 的 x86_64 wheel](https://pypi.org/project/selkies/2.3.2/#files)。镜像构建时校验 wheel 的 SHA-256。先在仓库根目录构建应用及其配套的 netbridge，再在运行 MistyBerry 的 Docker 主机上预置固定标签的镜像。以下命令假设构建与运行在同一台机器，替换两个本地输入文件路径。
 
 ```bash
 bash apps/harbor-browser/build-hpkg.sh
@@ -123,7 +123,7 @@ bash apps/harbor-browser/selkies/build.sh \
 docker image inspect harbor-browser-selkies:0.2.4
 ```
 
-预置完成后，由有权限的账号在配置时授权固定的启动规格。普通会话通过内核代理创建和回收容器，启动时不下载镜像。容器使用 UID/GID 65534、只读根文件系统和独立无网环境，不发布端口。两种模式均挂载会话桥接目录和只读的文件选择与书签服务，个人模式额外只读挂载随包签名的窗口桥程序文件。串流、个人模式的窗口控制和协作模式的 CDP 分别走私有 Unix 套接字，出站流量沿用 Harbor 代理。配套 [seccomp 策略](server/SandboxAssets/selkies-seccomp.json) 以 [Moby 默认策略](https://github.com/moby/profiles/blob/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json) 为基础，补充 Chrome 内层沙箱所需的 clone、unshare 和 chroot，附带[上游许可证](server/SandboxAssets/moby-LICENSE.txt)。
+预置完成后，由有权限的账号在配置时授权固定的启动规格。普通会话通过内核代理创建和回收容器，启动时不下载镜像。容器使用 UID/GID 65534、只读根文件系统和独立无网环境，不发布端口。两种模式均挂载会话桥接目录和只读的文件选择与书签服务，个人模式额外只读挂载随包签名的窗口桥程序文件。串流、个人模式的窗口控制和协作模式的 CDP 分别走私有 Unix 套接字，出站流量沿用 MistyBerry 代理。配套 [seccomp 策略](server/SandboxAssets/selkies-seccomp.json) 以 [Moby 默认策略](https://github.com/moby/profiles/blob/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json) 为基础，补充 Chrome 内层沙箱所需的 clone、unshare 和 chroot，附带[上游许可证](server/SandboxAssets/moby-LICENSE.txt)。
 
 容器镜像额外写入 Chrome 的 [DeveloperToolsAvailabilityAllowlist](https://chromeenterprise.google/intl/en_au/policies/developer-tools-availability-allowlist/)，允许 `about://*`、`http://*` 和 `https://*`。协作模式需要先附加到空白页，再通过私有 CDP 管道操作网页。匹配的页面也允许本地开发者工具。其他页面沿用默认禁止策略，系统沙箱策略不变。旧测试镜像若缺少该配置，请重新构建并在浏览器设置中重新授权。
 
@@ -138,7 +138,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 ### 验证和回退
 
 - 本机已安装 Chrome、Xvfb 和 xauth 时，可在[构建](#构建与测试)后从仓库根目录执行 `bash apps/harbor-browser/tests/selkies-desktop.sh /path/to/selkies`，参数为 wheel 内的 `selkies-2.3.2.data/scripts/selkies` 可执行文件。此检查使用独立临时屏幕、真实图像与键鼠和模拟 Docker 接口，分别验证协作模式的 CDP 及个人模式的无调试管道启动和窗口控制。回环开发模式不启动容器。
-- 安装 [Harbor Mind 0.1.13](../harbor-mind/README.md#0112-浏览器指令) 并批准浏览器 MCP 服务能力。在已授权的真实主机上等待提权到期，关闭测试账号已有的匿名会话。在主脑文字输入框发送 `/browser open https://example.com/`，再用回执中的会话编号测试滚动与人工接管。会话运行时在仓库根目录运行 `bash apps/harbor-browser/tests/selkies-docker.sh` 核对镜像、进程、挂载与网络隔离。多个会话时追加容器 ID。关闭后用 `sudo docker ps -a --filter label=harbor.browser.unit` 核对该容器已回收。确认它直接启动 Selkies，无需前台再确认。分别验证匿名仓和测试个人仓。确认容器未发布端口，浏览、切换标签和断线重连正常，人工接管期间观察与交互均返回 423，交还后可重新观察。关闭后检查容器及桥接目录已回收，重新打开个人仓确认登录状态。跨引擎复用个人仓前请核对两个 Chrome 版本的配置目录兼容性。
+- 安装 [MistyBerry Mind 0.1.13](../harbor-mind/README.md#0112-浏览器指令) 并批准浏览器 MCP 服务能力。在已授权的真实主机上等待提权到期，关闭测试账号已有的匿名会话。在主脑文字输入框发送 `/browser open https://example.com/`，再用回执中的会话编号测试滚动与人工接管。会话运行时在仓库根目录运行 `bash apps/harbor-browser/tests/selkies-docker.sh` 核对镜像、进程、挂载与网络隔离。多个会话时追加容器 ID。关闭后用 `sudo docker ps -a --filter label=harbor.browser.unit` 核对该容器已回收。确认它直接启动 Selkies，无需前台再确认。分别验证匿名仓和测试个人仓。确认容器未发布端口，浏览、切换标签和断线重连正常，人工接管期间观察与交互均返回 423，交还后可重新观察。关闭后检查容器及桥接目录已回收，重新打开个人仓确认登录状态。跨引擎复用个人仓前请核对两个 Chrome 版本的配置目录兼容性。
 - 回退时请同步恢复升级前的私库与归档。0.2.11 及之前的版本使用旧的内网授权，0.2.10 及之前的版本还缺少个人与协作模式隔离。仅停用容器时先关闭容器会话，再切回系统沙箱，最后可撤销 `host.docker`。详见[双运行引擎决策](../../docs/adr/0060-browser-selkies.md)。
 
 ## 核心架构
@@ -154,11 +154,11 @@ docker image inspect harbor-browser-selkies:0.2.4
 - 与支持受控分派的内核一起更新。普通桌面代理会剥离所有外部 `X-Harbor-*` 头。只有静态 MCP 网关可以为 `/mcp-service/{observe,interact,takeover}` 注入 `X-Harbor-Browser-Mcp: 1`。敏感交互还需内核核销的 `consentVerified` 和对应的 `consentId`。
 - `GET /mcp-service/targets` 通过已有服务返回当前账号的共享目标。前台连接使用 SDK 票据打开 `/_stream/connect`。本机目标只接受显式编号的快照、已授权的滚动和停止共享，重新共享会更换编号。
 - `browser.observe` 可通过 `anon-ephemeral` 选择当前账号的默认匿名仓。其他会话仓按编号和类型严格匹配。主脑活跃时，人工按下鼠标、键盘输入、输入法提交或粘贴会先开启隐私幕布。解除后须重新观察才能使用节点引用。
-- 可选上游代理也经过地址和端口检查。回环、链路本地及元数据地址始终拒绝，内网访问按当前账号及会话核验，撤销后停止关联连接。文件由用户明确选择，HarborOS 文件使用单文件令牌，设备文件按 8 MiB 分块传输。列举和导出下载时检查 256 MiB 检疫区用量。
+- 可选上游代理也经过地址和端口检查。回环、链路本地及元数据地址始终拒绝，内网访问按当前账号及会话核验，撤销后停止关联连接。文件由用户明确选择，MistyBerry 文件使用单文件令牌，设备文件按 8 MiB 分块传输。列举和导出下载时检查 256 MiB 检疫区用量。
 
 ## 开发页面验证
 
-0.2.0 保留 0.1.12 的开发页面验证服务和 `workspaces.read`、`preview.ticket` 授权。Harbor Agent 经 `service.harbor-browser.dev-verify` 调用 `/dev-verify/review` 和 `/dev-verify/run`。验证仍使用独立的临时系统沙箱和只读预览通道，不复用个人会话，也不受普通会话的引擎设置影响。
+0.2.0 保留 0.1.12 的开发页面验证服务和 `workspaces.read`、`preview.ticket` 授权。MistyBerry Agent 经 `service.harbor-browser.dev-verify` 调用 `/dev-verify/review` 和 `/dev-verify/run`。验证仍使用独立的临时系统沙箱和只读预览通道，不复用个人会话，也不受普通会话的引擎设置影响。
 
 在[工作台](../harbor-agent/README.md#验证开发页面)发起。Browser 需要 `workspaces.read`、`preview.ticket` 及原有系统隔离、审计权限。调用方需要 `service.harbor-browser.dev-verify`。服务仅接受带前台用户的请求，未向 MCP 注册工具。
 
@@ -173,7 +173,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 
 截图解码按输入大小分配缓冲区，资料序列化在进入数据库写事务前完成。保存后重新打开探索舱，应能看到原有截图和文字。构建媒体组件时，依赖清单生成与编译均使用 `-buildvcs=false`，支持没有 Git 元数据的源码目录。
 
-## 0.1.10 探索舱（Harbor Scout Pod）
+## 0.1.10 探索舱（MistyBerry Scout Pod）
 
 在管理窗口左侧点「探索舱」。默认没有来源，不会自动访问网页或读取剪贴板。每个账号可在私有 SQLite 库中保存 8 个来源与 24 条主动分享，其中截图最多 4 张。应用权限、宿主依赖与 SDK 版本保持不变。
 
@@ -192,7 +192,7 @@ docker image inspect harbor-browser-selkies:0.2.4
 
 ### 主动分享
 
-电脑端从「探索舱 → 主动分享」进入。手机端通过浏览器登录同一 Harbor 桌面。窗口宽度小于 1024 像素或高度小于 640 像素时，点击小屏提示页的「分享到探索舱」。入口要求配套 Shell，以及账号可访问且声明了 `mobile-share` 意图的 Harbor Browser 0.1.10 或更高版本。旧版或未授权账号仍显示小屏提示。
+电脑端从「探索舱 → 主动分享」进入。手机端通过浏览器登录同一 MistyBerry 桌面。窗口宽度小于 1024 像素或高度小于 640 像素时，点击小屏提示页的「分享到探索舱」。入口要求配套 Shell，以及账号可访问且声明了 `mobile-share` 意图的 MistyBerry Browser 0.1.10 或更高版本。旧版或未授权账号仍显示小屏提示。
 
 小屏入口使用已有应用窗口和 SDK 身份校验，只提供投递表单，退出时关闭窗口。它不拉取收件记录。只有在预览并点击「保存到本机」后才调用 `POST /scout/share`，服务端只返回保存回执。没有公开上传地址或单独的手机凭据。
 

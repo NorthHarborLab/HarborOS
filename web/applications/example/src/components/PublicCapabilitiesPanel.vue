@@ -119,7 +119,7 @@ async function updateTask(): Promise<void> {
 async function completeTask(): Promise<void> {
   if (!task.value) return;
   await withTask(async () => {
-    const bytes = new TextEncoder().encode("Harbor desktop task sample\n");
+    const bytes = new TextEncoder().encode("MistyBerry desktop task sample\n");
     task.value = await props.client.tasks.complete(task.value!.id, {
       fileName: "desktop-task-sample.txt",
       mediaType: "text/plain",

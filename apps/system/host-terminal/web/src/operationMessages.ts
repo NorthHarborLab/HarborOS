@@ -130,8 +130,8 @@ const messages = {
     "en-US": "Save blocked. Another session changed the remote file (409 ETag conflict).",
   },
   loadingWorkspace: {
-    "zh-CN": "正在连接 Harbor 桌面工作台…",
-    "en-US": "Connecting to Harbor Desktop…",
+    "zh-CN": "正在连接 MistyBerry 桌面工作台…",
+    "en-US": "Connecting to MistyBerry Desktop…",
   },
   loadingHosts: {
     "zh-CN": "正在刷新主机资产目录…",
@@ -147,8 +147,8 @@ const messages = {
       "Your account lacks permission to view terminals and remote hosts (host.terminal/read)",
   },
   desktopConnectFailed: {
-    "zh-CN": "连接 Harbor 桌面宿主失败",
-    "en-US": "Failed to connect to Harbor Desktop",
+    "zh-CN": "连接 MistyBerry 桌面宿主失败",
+    "en-US": "Failed to connect to MistyBerry Desktop",
   },
   loadOverviewFailed: {
     "zh-CN": "加载远程 Linux 主机总览表失败",

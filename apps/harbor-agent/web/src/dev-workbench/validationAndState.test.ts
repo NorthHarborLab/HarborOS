@@ -166,7 +166,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
     }
     const custom = await renderPane(false, true, false, false, false, "custom", "agy");
     expect(custom).not.toContain("engine-extensions");
-    expect(custom).toContain("Harbor 编程助手");
+    expect(custom).toContain("MistyBerry 编程助手");
     expect(custom).toContain("最近最多 12 轮完整问答");
     const direct = await renderPane(false, true, false, true, false, "custom", undefined, "direct");
     expect(direct).toContain("API 直连");
@@ -230,7 +230,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
 
     const validDefaultDraft = {
       ...createDefaultProjectDraft(),
-      name: "  Harbor Backend  ",
+      name: "  MistyBerry Backend  ",
       rootPath: "  /srv/repos/harbor  ",
       defaultEngine: "codex" as const,
       defaultModel: "  gpt-5.4  ",
@@ -243,7 +243,7 @@ describe("Approval state judgment, form validation, and inline approval renderin
     };
     expect(validateProjectDraft(validDefaultDraft).valid).toBe(true);
     expect(buildCreateProjectPayload(validDefaultDraft)).toEqual({
-      name: "Harbor Backend",
+      name: "MistyBerry Backend",
       rootPath: "/srv/repos/harbor",
       defaultEngine: "codex",
       defaultModel: "gpt-5.4",

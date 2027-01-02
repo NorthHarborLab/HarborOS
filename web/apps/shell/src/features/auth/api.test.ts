@@ -6,7 +6,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("HarborOS authApi (HttpOnly cookie session)", () => {
+describe("MistyBerry authApi (HttpOnly cookie session)", () => {
   it("checks bootstrap status and logs in with cookie credentials", async () => {
     const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
       expect(init?.credentials).toBe("same-origin");

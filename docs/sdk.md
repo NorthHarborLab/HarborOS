@@ -4,7 +4,7 @@
 
 | 契约 | 定义位置 | 消费方 | 发布依据 |
 | --- | --- | --- | --- |
-| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.6.1`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.6.1.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
+| `@harbor/desktop-sdk` | [公开导出](../web/packages/module-sdk/package.json) | 独立前端 | 当前基线 `1.6.2`（`.artifacts/sdk/npm/harbor-desktop-sdk-1.6.2.tgz`，保留历史归档），复制到应用 `web/vendor/` 后由 `pnpm-lock.yaml` 锁定 |
 | `Harbor.AppSdk` | [SDK 工程](../sdk/Harbor.AppSdk/) | 独立后端 | 当前基线 `0.6.0`（`.artifacts/sdk/nuget/Harbor.AppSdk.0.6.0.nupkg`）及 `packages.lock.json` |
 | `Harbor.Sqlite` | [SQLite 访问层](../kernel/Harbor.Sqlite/) | 内核与带私库的独立后端 | 当前基线 `0.3.0`，唯一允许实例化 `SqliteConnection` / `SqliteCommand` 的写门控制品 |
 | `Harbor.Vector` | [向量计算](../sdk/Harbor.Vector/) | 相册等本机计算后端 | 当前基线 `0.2.0`，只提供定长小端 Float32 计算，持久化归应用 |
@@ -24,7 +24,7 @@
 
 ## 开发制品 0.2.0-dev.4
 
-Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent 本地缓存与仓库源码导出件摘要不同，旧缓存缺少 `ResponseDrainTimeout = TimeSpan.Zero`。新版本从当前源码重新导出并锁定，保留旧归档，公开 API 和线协议保持不变。其他独立应用沿用各自锁定版本。
+MistyBerry Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent 本地缓存与仓库源码导出件摘要不同，旧缓存缺少 `ResponseDrainTimeout = TimeSpan.Zero`。新版本从当前源码重新导出并锁定，保留旧归档，公开 API 和线协议保持不变。其他独立应用沿用各自锁定版本。
 
 ## 升级与验证
 
@@ -155,12 +155,12 @@ Harbor Agent 1.1.0 使用 `Harbor.AppSdk 0.2.0-dev.4`。旧 `dev.3` 的 Agent �
 
 相册 0.6.0 在查找与结果兑换时复查隐私可见性。已隔离、检查中和私密相册条目均不交付。客户端口令、密钥、检测类别和私密相册接口不进入 MCP 服务。应用另有权限读取的 Files 原件仍由文件服务自己的授权约束。见[隐私决策](adr/0009-photo-privacy.md)。
 
-从 Harbor Agent 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
+从 MistyBerry Agent 的「搜索相册」手动发起。调用方清单和管理员授权均需 `mcp.tickets`、`mcp.invoke`、`service.harbor-photos.media-search`。不向对话或模型发送查询及结果。提供方相册声明 `media-search` 服务和 `open-results` 意图。调用入口需有实际前台账号，不允许开发会话代替已安装应用。
 
 1. 在途后端申请只含目标工具的一次票据，最长使用窗口由本次请求的 120 秒及结果表期限共同限制。`scopeJson` 必须包含工具名 `purpose` 和规范参数的 SHA-256 小写十六进制摘要 `argumentDigest`，见[工具契约](adr/0026-mcp-tools.md)。通配票据和混合票据均被拒绝。
 2. 通过 `CallMcpToolAsync` 传入 `{"provider":"harbor-photos","query":"海港 落日"}`。非空查询最多 120 字符，按空格取交集。此 MCP 入口至多取 100 条文本候选，交付和兑换分别核权。相册内的画面与融合检索另外支持分批补足失效候选。只返回 `{"reference":"一次性引用"}`，不附命中数量、路径、特征或凭据。
 3. 用 `client.intents.send({ appId: "harbor-photos", intent: "open-results", payload: { reference } })` 打开相册。相册复核当前版本与目录，内核再检查发起方权限、账号、票据撤销和期限。引用一次性使用，进程重启、过期或容量淘汰后需要重查。未安装、禁用或失权时拒绝交付。
-4. [Harbor Agent 请求实现](../apps/harbor-agent/server/Photos.cs)、[内核代理](../kernel/Harbor.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/harbor-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
+4. [MistyBerry Agent 请求实现](../apps/harbor-agent/server/Photos.cs)、[内核代理](../kernel/Harbor.Kernel/Packages/SdkMediaSearch.cs)和[相册兑换](../apps/harbor-photos/server/Discovery.cs)构成同一调用链。不能以普通应用服务调用替代票据。
 
 所有工具的 `provider` 都是 `harbor-photos`，下表列出除此以外的必填参数。不接受其他参数。`media.*` 结果一律通过上述相册前台意图兑换，`models.*` 只返回当前账号的 `models` 数组，不提供安装、分析启用或写入操作。
 
@@ -216,7 +216,7 @@ Agent 1.3.0 的前台 `POST /checks/files.search`、`/checks/files.stat`、`/che
 | `files.*`、`media.*`、`models.*` | 各自的应用服务权限和提供方授权，字段与结果见上文 |
 | `secrets.proxy` | 同名能力，限一个 `allowedHosts` 目标和一个 `allowedMethods` 方法，显式列出 `allowedSecrets`。直接 SDK 代理限 GET 和 HEAD。外发写还需 `mcp.write`、操作号和人工批准 |
 | `approvals.request`、`approvals.status`、`audit.query`、`operations.receipt` | 只限当前账号和应用的 `operationId`。申请另传 `operationKind`、`targetVersion`、`inputDigest`、`costMicros`、`ttlSeconds`。工具不能替人批准 |
-| `agent.tasks.create`、`agent.tasks.status`、`agent.tasks.cancel` | `service.harbor-agent.tasks`，由 Harbor Agent 执行受控派工、状态查询和取消 |
+| `agent.tasks.create`、`agent.tasks.status`、`agent.tasks.cancel` | `service.harbor-agent.tasks`，由 MistyBerry Agent 执行受控派工、状态查询和取消 |
 | `ai.quota` | `ai.invoke`，只读当前账号与应用的预算及本机 CLI 配额摘要 |
 | `browser.observe`、`browser.interact`、`browser.takeover` | `service.harbor-browser.browser-mcp`，均使用单次票。后台委托仅允许在有效授权下观察匿名仓。人工接管期间拒绝观察与交互，敏感提交另需审批。见 [ADR 0038](adr/0038-harbor-browser-sandbox-and-mind-governance.md) |
 | `board.workspaces.match`、`board.workspaces.inspect`、`board.tasks.search`、`board.workspaces.create`、`board.tasks.create`、`board.tasks.update`、`board.tasks.link` | `service.harbor-board.board-mcp`，均使用单次票且不开放硬删除工具。前三项只读工具支持有效后台只读委托；后四项写工具仅限前台按 `operationId`（更新另校验 `expectedRevision`）幂等执行。见 [ADR 0042](adr/0042-harbor-board-whiteboard-and-mcp.md) |
@@ -280,13 +280,13 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 
 - **`GET /sdk/v1/ai/budget-summary`（`GetAiBudgetSummaryAsync`）**：需 `ai.invoke` 能力，返回 `HarborSdkAiBudgetSummaryResponse`（当日 UTC 已消费/预占/未核对金额、策略作用域与在途并发、以及非阻塞的本机 CLI 配额缓存快照 `CliQuotas`）。
 - **MCP 静态工具 `ai.quota`**：静态目录由 33 项增至 34 项；声明 `AllowBackgroundRead: true` 与 `Reusable: true`，严禁泄露私钥、token 或原始 prompt。
-- **Harbor Agent `1.5.0` `/dispatch/tasks` 闭环**：
+- **MistyBerry Agent `1.5.0` `/dispatch/tasks` 闭环**：
   - `POST /dispatch/tasks` 后台真实执行 `read-only-analysis`（`plan` 模式）或 `isolated-worktree`（创建 `harbor-dispatch/{taskId}` 分支工作树并登记为共享工作区，绝不写入主分支），采集 `baseCommit`、`worktreeBranch`、`changedFilesCount`、`insertions`、`deletions`、`diffStat` 与 `diffSummary`。
   - 新增 `GET /dispatch/tasks/{id}/rework` 对比基准提交与当前隔离工作树状态；`SdkMcpAgentDispatch.cs` 白名单投影同步返回上述遥测字段。
 
 ## 中间版本升级（`@harbor/desktop-sdk 1.2.1` 与 `Harbor.AppSdk 0.3.0`）
 
-22 个系统包与原有 8 款独立应用及新增的 [Harbor Browser](../apps/harbor-browser/README.md) 于 `1.2.0` / `0.3.0` 周期完成标准布局与 SDK 升级（设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。随后 `@harbor/desktop-sdk` 发布补丁版本 **`1.2.1`**，以内置零依赖合成层 rAF 动效引擎（`@desktop/ui/motionEngine`）替换专有许可依赖 `gsap`（见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），100% 保持既有公开 API、过渡时长与缓动语义兼容，同时严格保留已发布的 `1.2.0` 归档字节不变。前端应用按锁定版本消费 `@harbor/desktop-sdk` 归档，后端按实际引用锁定 NuGet 依赖；升级时核对归档摘要。
+22 个系统包与原有 8 款独立应用及新增的 [MistyBerry Browser](../apps/harbor-browser/README.md) 于 `1.2.0` / `0.3.0` 周期完成标准布局与 SDK 升级（设计决策见 [ADR 0036](adr/0036-sdk-layout-motion-and-ecosystem-v2.md)）。随后 `@harbor/desktop-sdk` 发布补丁版本 **`1.2.1`**，以内置零依赖合成层 rAF 动效引擎（`@desktop/ui/motionEngine`）替换专有许可依赖 `gsap`（见 [ADR 0039](adr/0039-zero-dependency-motion-engine.md)），100% 保持既有公开 API、过渡时长与缓动语义兼容，同时严格保留已发布的 `1.2.0` 归档字节不变。前端应用按锁定版本消费 `@harbor/desktop-sdk` 归档，后端按实际引用锁定 NuGet 依赖；升级时核对归档摘要。
 
 | 制品名称 | 该次升级版本 | 导出产物路径 | 核心增量摘要 |
 | --- | --- | --- | --- |
@@ -296,11 +296,11 @@ AI 库迁移 0005 持久记录向外部派发的边界。启动后仅释放确�
 | `Harbor.Vector` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Vector.0.2.0.nupkg` | 定长小端 Float32 向量计算语义化中间版本基线 |
 | `Harbor.Inference` | `0.2.0` | `.artifacts/sdk/nuget/Harbor.Inference.0.2.0.nupkg` | CPU 推理进程池、进程树 RSS 监控与端侧本地文本向量引擎中间版本基线 |
 
-### 前端 SDK `1.6.x` 公开 API 与示例（当前基线 `1.6.1`）
+### 前端 SDK `1.6.x` 公开 API 与示例（当前基线 `1.6.2`）
 
-AI 配置与 Harbor Agent 使用 1.6.1，其他前端沿用各自锁定的 1.5.0。[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)列出每个应用的确切版本和各版归档的 SHA-512。升级时按[工程手册](engineering.md)同步应用依赖、锁文件与归档。
+AI 配置与 MistyBerry Agent 使用 1.6.2，其他前端沿用各自锁定的 1.5.0。[桌面 SDK 发布记录](../web/desktop-sdk.lock.json)列出每个应用的确切版本和各版归档的 SHA-512。升级时按[工程手册](engineering.md)同步应用依赖、锁文件与归档。
 
-前端 1.6.1 保持握手协议版本 1。`desktopCliEngines` 和 `isDesktopCliEngine` 统一引擎标识校验。工作区目录保留 `loginRequired` 和 `off` 推理档位。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
+前端 1.6.2 保持握手协议版本 1。`desktopCliEngines` 和 `isDesktopCliEngine` 统一引擎标识校验。工作区目录保留 `loginRequired` 和 `off` 推理档位。应用只能调用当前 Shell 明确提供的可选能力。已归档的 1.5.0 包内 README 开头和构建示例仍写有 1.2.1，版本以 [package.json](../web/packages/module-sdk/package.json)、归档名和消费方锁文件为准。重新导出时保留归档原始内容。
 
 | Shell 握手字段 | 最早支持的桌面 SDK | 缺少该字段时的处理 |
 | --- | --- | --- |
@@ -490,7 +490,7 @@ internal sealed partial class DemoJsonContext : JsonSerializerContext
 public static class Program
 {
     /// <summary>
-    /// 构建并启动 Harbor 托管或本地回环开发应用宿主
+    /// 构建并启动 MistyBerry 托管或本地回环开发应用宿主
     /// </summary>
     /// <param name="args">命令行参数</param>
     public static void Main(string[] args)
@@ -544,9 +544,9 @@ public static class Program
 
 ## AI 服务兼容性
 
-[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.4.0`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置和 Harbor Agent 后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。仅调用模型且不使用能力目录的应用无需依赖此制品。
+[Runtime 管理库](../apps/system/ai-runtime/management/Harbor.AiRuntime.Management.csproj) 独立导出为 `Harbor.AiRuntime.Management 1.4.1`。在完整仓库完成根还原、构建后执行 `bash scripts/sdk/export-sdk-artifacts.sh --nuget-only`，再锁定还原 AI 配置和 MistyBerry Agent 后端。管理库使用与 CLI 相同的目标、所有权和预览算法。更新库需递增制品版本、消费方引用与锁文件，不覆盖旧包。桌面适配器使用 [ADR 0057](adr/0057-ai-settings-management.md) 所述的应用私有路由。仅调用模型且不使用能力目录的应用无需依赖此制品。
 
-仅调用 AI 的应用继续使用既有内核 SDK 路由和身份票据，无需新增能力或直连运行时。普通对话、流式输出、CLI 轮次和控制请求保持原有数据契约。宿主需随首次内核升级预置 [Harbor AI Runtime](../apps/system/ai-runtime/README.md)。服务断线时已派发的调用可能进入待核对状态，调用方应检查原调用回执，避免重复计费。
+仅调用 AI 的应用继续使用既有内核 SDK 路由和身份票据，无需新增能力或直连运行时。普通对话、流式输出、CLI 轮次和控制请求保持原有数据契约。宿主需随首次内核升级预置 [MistyBerry AI Runtime](../apps/system/ai-runtime/README.md)。服务断线时已派发的调用可能进入待核对状态，调用方应检查原调用回执，避免重复计费。
 
 AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../apps/system/ai-settings/server/Program.cs)。下表中的路径只在该应用的代理内有效。服务端按在途管理员和非 root Linux UID 隔离清单，拒绝委托任务。写操作还要求 `ai.settings/edit`、`audit.write` 和有效的短时提权。
 
@@ -559,11 +559,11 @@ AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 
 ### 工作区 CLI 引擎
 
-`Harbor.AppSdk 0.6.0` 的 `Engine` 接受 `codex`、`agy`、`opencode`、`deepseek-harness` 和 `cursor`。新增三项只可在有 `workspaces.read` 与 `workspaces.rw` 的前台工作区发起流式轮次，拒绝委托任务、洁净室和独立补全。历史和审批请求需传入原引擎。平台命令行参数与可执行文件由内核控制。
+`Harbor.AppSdk 0.6.1` 的 `Engine` 接受 `codex`、`agy`、`opencode`、`deepseek-harness` 和 `cursor`。新增三项只可在有 `workspaces.read` 与 `workspaces.rw` 的前台工作区发起流式轮次，拒绝委托任务、洁净室和独立补全。历史和审批请求需传入原引擎。平台命令行参数与可执行文件由内核控制。
 
 `SessionOperations`、`Modes`、模型输入和推理档位来自本次协商。原生模式 `default` 允许写入，`plan` 只在引擎声明时开放。保留模型 ID 原文，包括看似 JSON 的 DeepSeek Harness 标识。目录没有模型时先检查 `LoginRequired` 和警告。`canLoad=false` 的可续接记录可以关联，禁止伪造正文和分叉。用量估算不能当作厂商剩余额度。见[第六阶段验证范围](ai-roadmap.md#第六阶段的引擎接入)。
 
-## Harbor Agent 模型轮次
+## MistyBerry Agent 模型轮次
 
 [Agent 1.13.0](../apps/harbor-agent/README.md#选择会话引擎) 使用 Runtime 管理库读取能力，不读取用户目录。以下字段和路由由应用自身定义，见 [ADR 0058](adr/0058-agent-api-modes.md)。
 
@@ -589,7 +589,7 @@ AI 配置 1.4.0 通过 `client.appBackend.request` 调用[本应用后端](../ap
 
 ## 轮次事件、能力与上下文
 
-Harbor.AppSdk 0.6.0 的模型列表通过 `InputModalities` 返回输入类型。模型元数据 `capabilities` 中的 `Vision` 允许图片。原生目录使用 `InputModalities` 和 `SessionOperations`，ACP 按握手结果收敛。`HarborSdkAiMessage.Images` 和 `HarborSdkAiCliTurnRequest.Images` 使用 `HarborSdkAiImage(MimeType, Data)`，只接收带格式校验的 Base64 图片，拒绝远程地址。逻辑模型网关再核对路由，禁止非用户角色携带图片。
+Harbor.AppSdk 0.6.1 的模型列表通过 `InputModalities` 返回输入类型。模型元数据 `capabilities` 中的 `Vision` 允许图片。原生目录使用 `InputModalities` 和 `SessionOperations`，ACP 按握手结果收敛。`HarborSdkAiMessage.Images` 和 `HarborSdkAiCliTurnRequest.Images` 使用 `HarborSdkAiImage(MimeType, Data)`，只接收带格式校验的 Base64 图片，拒绝远程地址。逻辑模型网关再核对路由，禁止非用户角色携带图片。
 
 `HarborSdkAiStreamChunk` 在结束帧中提供可选的 `PromptTokens` 与 `CompletionTokens`。调用方必须收到结束帧并检查 `FinishReason`。Agent 在 `GET /sessions/{id}/events` 和事件流中提供相同的 `metadata`，`schema` 为 `harbor.turn.v1`。按会话和 `sequence` 增量读取，按 `turnId` 关联。`type` 包括 `turn.start`、`message.delta`、`reasoning.delta`、`tool.update`、`usage`、`plan`、`permission.request` 和 `turn.end`。工具用 `toolId`、`status` 关联。终态 `terminal=true`，`status` 取 `completed`、`interrupted` 或 `failed`。导入历史是对话摘录，不代表执行了一次新推理。
 
@@ -599,7 +599,7 @@ Harbor.AppSdk 0.6.0 的模型列表通过 `InputModalities` 返回输入类型�
 
 ## Codex 工作区交互
 
-[ADR 0054](adr/0054-codex-interactions.md) 与 [Harbor Agent 1.7.0](../apps/harbor-agent/README.md) 对应 Harbor.AppSdk 0.5.0。应用先用 `OpenAiCliTurnStreamAsync` 打开流，为前台 Codex 工作区提供新的 `ControlId`（每轮独立的 N 格式 GUID）。0.6.0 也允许前台 agy 工作区携带此字段。洁净室和委托任务不携带。自定义 `IHarborKernelSdkClient` 实现升级时需增加 `ControlCodexAsync`。
+[ADR 0054](adr/0054-codex-interactions.md) 与 [MistyBerry Agent 1.7.0](../apps/harbor-agent/README.md) 对应 Harbor.AppSdk 0.5.0。应用先用 `OpenAiCliTurnStreamAsync` 打开流，为前台 Codex 工作区提供新的 `ControlId`（每轮独立的 N 格式 GUID）。0.6.0 也允许前台 agy 工作区携带此字段。洁净室和委托任务不携带。自定义 `IHarborKernelSdkClient` 实现升级时需增加 `ControlCodexAsync`。
 
 `POST /sdk/v1/ai/cli/codex` 使用 `HarborSdkCodexRequest`，返回 `HarborSdkCodexResponse.Data`。每次必须有前台调用身份、`ai.invoke`、`workspaces.read` 及有效的当前账号工作区。应用不得传入宿主路径。
 

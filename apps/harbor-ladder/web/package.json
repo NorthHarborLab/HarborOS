@@ -1,6 +1,6 @@
 {
   "name": "@harbor/host-ladder",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.5.0.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
     "@iconify-icons/logos": "^2.0.8",
     "@iconify/vue": "^5.0.6",
     "echarts": "6.1.0",

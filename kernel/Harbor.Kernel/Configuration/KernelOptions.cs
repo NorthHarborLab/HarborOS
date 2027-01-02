@@ -71,7 +71,7 @@ public sealed class KernelOptions
     public string PrivateAppsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "private-apps");
 
     /// <summary>
-    /// 获取供 Harbor File 在线浏览与编辑的受控宿主机工作区根目录路径
+    /// 获取供 MistyBerry File 在线浏览与编辑的受控宿主机工作区根目录路径
     /// </summary>
     public string WorkspaceDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "workspace");
 

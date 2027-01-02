@@ -83,7 +83,7 @@ function cancelInFlight(): void {
 const modalTitle = computed(() => {
   const s = props.session;
   if (!s) {
-    return t("Harbor AI 智能动作", "Harbor AI actions");
+    return t("MistyBerry AI 智能动作", "MistyBerry AI actions");
   }
   if (s.kind === "implementations") {
     return t(
@@ -195,7 +195,7 @@ async function startAiGeneration(): Promise<void> {
   if (!props.invokeAi) {
     emit("notify", {
       kind: "error",
-      message: t("当前宿主未注入 Harbor AI 推理执行器", "Harbor AI is unavailable in this editor"),
+      message: t("当前宿主未注入 MistyBerry AI 推理执行器", "MistyBerry AI is unavailable in this editor"),
     });
     return;
   }
@@ -257,7 +257,7 @@ async function startAiGeneration(): Promise<void> {
       message:
         err instanceof Error
           ? err.message
-          : t("Harbor AI 生成失败，请稍后重试", "Harbor AI generation failed. Try again."),
+          : t("MistyBerry AI 生成失败，请稍后重试", "MistyBerry AI generation failed. Try again."),
     });
   } finally {
     if (seq === generationSeq) {
@@ -501,7 +501,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Modes A-D: Harbor AI Smart Code Actions -->
+    <!-- Modes A-D: MistyBerry AI Smart Code Actions -->
     <div v-else-if="aiAction" class="cs-ai-body">
       <!-- Context metadata bar -->
       <div class="cs-ai-meta-bar">
@@ -625,7 +625,7 @@ onBeforeUnmount(() => {
         <Loader2 :size="18" class="cs-ai-spinner" />
         <div class="cs-ai-loading-text">
           <strong>{{
-            t("Harbor AI 正在分析代码上下文并生成结果…", "Harbor AI is generating a response…")
+            t("MistyBerry AI 正在分析代码上下文并生成结果…", "MistyBerry AI is generating a response…")
           }}</strong>
           <span>{{
             t(
@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
         v-else-if="hasResult && !loading && !isPatchMode"
         class="cs-ai-explain-viewport"
         :source="explanationMarkdown"
-        :aria-label="t('Harbor AI 分析结果', 'Harbor AI response')"
+        :aria-label="t('MistyBerry AI 分析结果', 'MistyBerry AI response')"
       />
 
       <!-- Initial preview of selected code before refactor instruction is submitted -->

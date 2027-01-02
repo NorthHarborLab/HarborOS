@@ -3,7 +3,7 @@
   "id": "ai-settings",
   "name": "AI 配置",
   "description": "管理模型与编程引擎、技能、MCP、跨平台同步和认证",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "icon": "harbor:ai-settings",
   "webEntry": "index.html",
   "defaultSize": {

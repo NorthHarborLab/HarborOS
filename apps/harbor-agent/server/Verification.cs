@@ -14,7 +14,7 @@ internal sealed partial class Agent
     private const string PlanInstruction = """
 
 
-        Propose a Harbor Browser check for the requested local development page. Do not run it or claim success.
+        Propose a MistyBerry Browser check for the requested local development page. Do not run it or claim success.
         End with a fenced code block labelled harbor-browser containing JSON only. Example:
         {"port":5173,"path":"/","steps":[{"kind":"visible","target":"#app"},{"kind":"expect","target":"h1","value":"Hello"}]}
         Use a development port from the project or ask if unknown. Only GET resources on this port load.

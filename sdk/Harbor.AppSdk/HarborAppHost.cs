@@ -44,7 +44,7 @@ public sealed record HarborAppRuntime(
     string ResourceQuotaMode);
 
 /// <summary>
-/// 描述软件向 Harbor File 注册的文件库返回的单个前台授权根目录条目
+/// 描述软件向 MistyBerry File 注册的文件库返回的单个前台授权根目录条目
 /// </summary>
 /// <param name="Id">当前授权代次唯一标识, 续期或重选目录时必须轮换</param>
 /// <param name="Root">归属当前在途账号的宿主机目录绝对路径</param>
@@ -279,7 +279,7 @@ public static class HarborAppHost
     }
 
     /// <summary>
-    /// 挂载 Harbor 网关调用身份提取与双语结构化异常拦截中间件
+    /// 挂载 MistyBerry 网关调用身份提取与双语结构化异常拦截中间件
     /// </summary>
     /// <param name="app">已构建的 WebApplication 实例</param>
     /// <param name="options">可选网关行为配置</param>
@@ -305,7 +305,7 @@ public static class HarborAppHost
                 }
                 else if (effective.RequireCallerByDefault && !IsAnonymousRequestAllowed(context, effective))
                 {
-                    throw new UnauthorizedAccessException("缺少有效的 Harbor 内核网关身份头");
+                    throw new UnauthorizedAccessException("缺少有效的 MistyBerry 内核网关身份头");
                 }
 
                 await next(context).ConfigureAwait(false);
@@ -321,7 +321,7 @@ public static class HarborAppHost
                     context,
                     StatusCodes.Status401Unauthorized,
                     "caller_required",
-                    Localize(context, "缺少有效的 Harbor 调用方身份认证上下文", "Valid Harbor caller identity context is required"))
+                    Localize(context, "缺少有效的 MistyBerry 调用方身份认证上下文", "Valid MistyBerry caller identity context is required"))
                     .ConfigureAwait(false);
             }
             catch (HarborSdkException ex)
@@ -339,7 +339,7 @@ public static class HarborAppHost
                     : $"http_{statusCode}";
                 var message = !string.IsNullOrWhiteSpace(ex.Message)
                     ? ex.Message
-                    : Localize(context, "调用 Harbor 内核系统能力失败", "Harbor kernel SDK call failed");
+                    : Localize(context, "调用 MistyBerry 内核系统能力失败", "MistyBerry kernel SDK call failed");
                 await WriteErrorAsync(context, statusCode, errorCode, message).ConfigureAwait(false);
             }
             catch (HttpRequestException)
@@ -353,7 +353,7 @@ public static class HarborAppHost
                     context,
                     StatusCodes.Status502BadGateway,
                     "sdk_unavailable",
-                    Localize(context, "无法连接 Harbor 内核系统能力网关", "Harbor kernel SDK gateway is unavailable"))
+                    Localize(context, "无法连接 MistyBerry 内核系统能力网关", "MistyBerry kernel SDK gateway is unavailable"))
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
@@ -367,7 +367,7 @@ public static class HarborAppHost
                     context,
                     StatusCodes.Status504GatewayTimeout,
                     "sdk_timeout",
-                    Localize(context, "调用 Harbor 内核或下游服务超时", "Harbor kernel or upstream operation timed out"))
+                    Localize(context, "调用 MistyBerry 内核或下游服务超时", "MistyBerry kernel or upstream operation timed out"))
                     .ConfigureAwait(false);
             }
         });
@@ -376,7 +376,7 @@ public static class HarborAppHost
     }
 
     /// <summary>
-    /// 从当前 HTTP 请求上下文获取已缓存或即时核验的 Harbor 调用方身份快照
+    /// 从当前 HTTP 请求上下文获取已缓存或即时核验的 MistyBerry 调用方身份快照
     /// </summary>
     /// <param name="context">当前 HTTP 请求上下文</param>
     /// <returns>已认证的调用方身份快照</returns>
@@ -480,7 +480,7 @@ public static class HarborAppHost
     }
 
     /// <summary>
-    /// 按 Harbor File 文件库契约挂载 GET &lt;pathPrefix&gt;/roots 端点并强制核验前台在途调用身份与零反射序列化
+    /// 按 MistyBerry File 文件库契约挂载 GET &lt;pathPrefix&gt;/roots 端点并强制核验前台在途调用身份与零反射序列化
     /// </summary>
     /// <param name="endpoints">端点路由构建器</param>
     /// <param name="pathPrefix">与 manifest.json services.pathPrefix 一致的服务路径前缀</param>
@@ -542,7 +542,7 @@ public static class HarborAppHost
         ArgumentNullException.ThrowIfNull(context);
         if (!TryExtractCaller(context, out var caller))
         {
-            throw new UnauthorizedAccessException("缺少有效的 Harbor 内核网关身份头");
+            throw new UnauthorizedAccessException("缺少有效的 MistyBerry 内核网关身份头");
         }
 
         return caller;

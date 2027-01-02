@@ -20,7 +20,7 @@ export function storageManagementApp(kind: DesktopStorageAdminKind): AppManifest
       id: "local-files",
       packageName: "@harbor/local-files",
       menuId: "storage.local-file",
-      name: "Harbor File",
+      name: "MistyBerry File",
       description: "统一浏览与管理宿主机本地文件与逻辑桶",
       icon: "harbor:local-files",
       version: "1.1.0",

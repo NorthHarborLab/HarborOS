@@ -231,7 +231,7 @@ async function chooseSecret(): Promise<void> {
 <template>
   <section
     class="ac-http-pane"
-    :aria-label="t('Harbor ApiMan HTTP 工作区')"
+    :aria-label="t('MistyBerry ApiMan HTTP 工作区')"
     data-testid="http-workspace-pane"
   >
     <!-- Top HTTP Address Bar -->

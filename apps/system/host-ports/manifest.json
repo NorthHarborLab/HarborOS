@@ -3,7 +3,7 @@
   "id": "host-ports",
   "name": "网络端口",
   "description": "监听端口巡检与 :83 开发预览安全代理",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "icon": "harbor:host-ports",
   "webEntry": "index.html",
   "defaultSize": {
@@ -26,7 +26,7 @@
       "description": "监听端口巡检与 :83 开发预览安全代理"
     },
     "en-US": {
-      "name": "Harbor Net",
+      "name": "MistyBerry Net",
       "description": "Listening ports and secure dev preview proxy"
     }
   },

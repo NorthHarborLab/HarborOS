@@ -104,7 +104,7 @@ async function refresh() {
   try {
     const rights = await gatewayPermissions(client);
     if (request !== generation) return;
-    if (!rights.read) throw new Error("当前账号没有 Harbor Gateway 查看权限");
+    if (!rights.read) throw new Error("当前账号没有 MistyBerry Gateway 查看权限");
     const data = await api.overview();
     if (request !== generation) return;
     managePermission.value = rights.manage;
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
       <aside
         class="gateway-nav-rail"
         :class="{ collapsed: navCollapsed }"
-        aria-label="Harbor Gateway 功能导航"
+        aria-label="MistyBerry Gateway 功能导航"
       >
         <nav
           class="gateway-nav-list"
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
       />
     </template>
     <section v-else class="empty" role="status">
-      {{ pageError || "正在加载 Harbor Gateway…" }}
+      {{ pageError || "正在加载 MistyBerry Gateway…" }}
       <button v-if="pageError" type="button" class="button" @click="connect">重试</button>
     </section>
   </main>

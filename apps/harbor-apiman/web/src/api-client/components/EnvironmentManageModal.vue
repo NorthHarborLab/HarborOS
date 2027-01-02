@@ -206,7 +206,7 @@ async function chooseSecret(row: { secretReference: string }): Promise<void> {
   <FormModal
     class="ac-env-modal"
     :open="open"
-    :title="t('管理 Harbor ApiMan 环境变量与密钥绑定')"
+    :title="t('管理 MistyBerry ApiMan 环境变量与密钥绑定')"
     :busy="busy"
     :confirm-text="selectedId ? t('保存环境变更') : t('创建新环境')"
     @cancel="emit('cancel')"

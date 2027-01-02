@@ -28,7 +28,7 @@ public static partial class PackageProjectChecker
 
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (!File.Exists(Path.Combine(dir.FullName, "HarborOS.slnx")))
+            if (!File.Exists(Path.Combine(dir.FullName, "MistyBerry.slnx")))
             {
                 continue;
             }

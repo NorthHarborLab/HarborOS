@@ -1,4 +1,4 @@
-# 参与 HarborOS
+# 参与 MistyBerry
 
 开始前阅读 [LICENSE](LICENSE)、[行为准则](CODE_OF_CONDUCT.md) 和 [AGENT.md](AGENT.md)。本项目使用自定义许可。提交前确认你有权贡献代码、文档、素材和依赖。安全问题走[私下报告](SECURITY.md)，请勿创建公开复现工单。
 

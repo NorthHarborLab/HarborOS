@@ -27,13 +27,13 @@ import type {
 
 function asRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Harbor DB 响应格式无效");
+    throw new Error("MistyBerry DB 响应格式无效");
   }
   return value as Record<string, unknown>;
 }
 
 function asString(value: unknown): string {
-  if (typeof value !== "string") throw new Error("Harbor DB 响应字符串字段无效");
+  if (typeof value !== "string") throw new Error("MistyBerry DB 响应字符串字段无效");
   return value;
 }
 
@@ -45,7 +45,7 @@ function asNullableString(value: unknown): string | null {
 function asIdString(value: unknown): string {
   if (typeof value === "string" && value.length > 0) return value;
   if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
-  throw new Error("Harbor DB 响应标识字段无效");
+  throw new Error("MistyBerry DB 响应标识字段无效");
 }
 
 function asNullableIdString(value: unknown): string | null {
@@ -56,7 +56,7 @@ function asNullableIdString(value: unknown): string | null {
 function asNumber(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value)) return Number(value);
-  throw new Error("Harbor DB 响应数值字段无效");
+  throw new Error("MistyBerry DB 响应数值字段无效");
 }
 
 function asNullableNumber(value: unknown): number | null {
@@ -65,7 +65,7 @@ function asNullableNumber(value: unknown): number | null {
 }
 
 function asBool(value: unknown): boolean {
-  if (typeof value !== "boolean") throw new Error("Harbor DB 响应布尔字段无效");
+  if (typeof value !== "boolean") throw new Error("MistyBerry DB 响应布尔字段无效");
   return value;
 }
 

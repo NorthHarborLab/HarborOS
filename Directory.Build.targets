@@ -1,5 +1,5 @@
 <Project>
-  <Target Name="EnforceHarborOsArchitectureBoundaries" BeforeTargets="ResolveProjectReferences"
+  <Target Name="EnforceMistyBerryArchitectureBoundaries" BeforeTargets="ResolveProjectReferences"
           Condition="'$(IsTestProject)' != 'true'">
     <PropertyGroup>
       <_HarborKernelRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)kernel/'))</_HarborKernelRoot>
@@ -13,14 +13,14 @@
 
     <Error
       Condition="@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.EntityFrameworkCore')) or @(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.EntityFrameworkCore.Sqlite')) or @(PackageReference->AnyHaveMetadataValue('Identity', 'Npgsql.EntityFrameworkCore.PostgreSQL')) or @(PackageReference->AnyHaveMetadataValue('Identity', 'Quartz'))"
-      Text="HarborOS 架构门禁拦截: kernel/ 与 sdk/ 严禁引入 EntityFrameworkCore 或 Quartz.NET，必须保持 100% Native AOT 兼容。" />
+      Text="MistyBerry 架构门禁拦截: kernel/ 与 sdk/ 严禁引入 EntityFrameworkCore 或 Quartz.NET，必须保持 100% Native AOT 兼容。" />
 
     <!-- kernel 基础原语库 (Sqlite / Crypto / HostBridge) 不得反向引用 Kernel 主宿主、HostAgent、SDK 或 apps -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborKernelRoot)')) and !$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborKernelAppRoot)')) and !$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborHostAgentRoot)'))">
       <_HarborInvalidFoundationRef Include="@(ProjectReference)" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidFoundationRef)' != ''"
-           Text="HarborOS 架构门禁拦截: kernel 基础原语库 (Sqlite/Crypto/HostBridge) 保持零内部跨库耦合，禁止引用其他工程: @(_HarborInvalidFoundationRef)" />
+           Text="MistyBerry 架构门禁拦截: kernel 基础原语库 (Sqlite/Crypto/HostBridge) 保持零内部跨库耦合，禁止引用其他工程: @(_HarborInvalidFoundationRef)" />
 
     <!-- Harbor.HostAgent 特权守护进程仅允许引用零反射 Harbor.HostBridge -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborHostAgentRoot)'))">
@@ -28,14 +28,14 @@
                               Condition="'$([System.IO.Path]::GetFullPath(&quot;%(ProjectReference.FullPath)&quot;))' != '$(_HarborHostBridgeProj)'" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidAgentRef)' != ''"
-           Text="HarborOS 架构门禁拦截: Harbor.HostAgent 特权守护进程仅允许引用 Harbor.HostBridge，实际违规引用: @(_HarborInvalidAgentRef)" />
+           Text="MistyBerry 架构门禁拦截: Harbor.HostAgent 特权守护进程仅允许引用 Harbor.HostBridge，实际违规引用: @(_HarborInvalidAgentRef)" />
 
     <!-- Harbor.AppSdk 对外开发包不得反向引用内核实现工程 -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborAppSdkRoot)'))">
       <_HarborInvalidAppSdkRef Include="@(ProjectReference)" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidAppSdkRef)' != ''"
-           Text="HarborOS 架构门禁拦截: Harbor.AppSdk 必须保持独立契约闭合，禁止引用 kernel 内部工程: @(_HarborInvalidAppSdkRef)" />
+           Text="MistyBerry 架构门禁拦截: Harbor.AppSdk 必须保持独立契约闭合，禁止引用 kernel 内部工程: @(_HarborInvalidAppSdkRef)" />
 
     <!-- apps/* 全栈应用包严禁通过 ProjectReference 偷引 kernel/* 或 sdk/* 源码 -->
     <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_HarborAppsRoot)'))">
@@ -43,6 +43,6 @@
                                    Condition="$([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_HarborKernelRoot)')) or $([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_HarborSdkRoot)'))" />
     </ItemGroup>
     <Error Condition="'@(_HarborInvalidAppPackageRef)' != ''"
-           Text="HarborOS 架构门禁拦截: apps/* 全栈软件包严禁通过 ProjectReference 引用 kernel/* 或 sdk/* 源码，必须仅消费导出的 SDK 制品: @(_HarborInvalidAppPackageRef)" />
+           Text="MistyBerry 架构门禁拦截: apps/* 全栈软件包严禁通过 ProjectReference 引用 kernel/* 或 sdk/* 源码，必须仅消费导出的 SDK 制品: @(_HarborInvalidAppPackageRef)" />
   </Target>
 </Project>

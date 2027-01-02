@@ -294,7 +294,7 @@ function resourceLabel(resource: ServerTaskResource): string {
   return (
     {
       "ai.job": "AI 任务",
-      "storage.local-delete": "Harbor File",
+      "storage.local-delete": "MistyBerry File",
       "audit.event-export": "人员审计",
       "audit.system-export": "系统操作审计",
     } satisfies Record<ServerTaskResource, string>

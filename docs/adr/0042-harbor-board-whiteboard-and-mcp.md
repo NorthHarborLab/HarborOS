@@ -1,12 +1,12 @@
-# 0042 Harbor Board 个人白板状态泳道与受控静态 MCP 服务
+# 0042 MistyBerry Board 个人白板状态泳道与受控静态 MCP 服务
 
 状态: 采纳。补充 [0026 MCP 受控工具](0026-mcp-tools.md), [0028 操作审批与回执](0028-operation-receipts.md), [0033 统一桌面治理中心, 伴生浮层桥接与后台只读委托](0033-desktop-governance-and-companion-bridge.md) 与 [0036 前后端 SDK 中间版本升级、标准布局与动效体系及全量应用重构](0036-sdk-layout-motion-and-ecosystem-v2.md)。
 
 ## 背景和约束
 
-开发者与主脑需要一款兼具无限画布空间排布与结构化任务状态流转的个人白板软件 `Harbor Board` (`apps/harbor-board`), 同时允许受信任的编排端通过内核静态 MCP 网关检索工作空间、匹配泳道并幂等创建或更新任务卡片与依赖连线。设计必须同时遵守 [AGENT.md](../../AGENT.md) 的核心边界:
+开发者与主脑需要一款兼具无限画布空间排布与结构化任务状态流转的个人白板软件 `MistyBerry Board` (`apps/harbor-board`), 同时允许受信任的编排端通过内核静态 MCP 网关检索工作空间、匹配泳道并幂等创建或更新任务卡片与依赖连线。设计必须同时遵守 [AGENT.md](../../AGENT.md) 的核心边界:
 
-1. **同仓物理隔离与零隐式身份**: `apps/harbor-board` 不得加入 `HarborOS.slnx` 或 `web/pnpm-workspace.yaml`, 仅消费 `.artifacts/sdk/` 版本化制品; 后端所有工作空间、任务、便签、连线及图片附件均须严格按经内核网关核验的正整数 `accountId` 隔离, 并因其内置到期提醒周期任务显式声明 `backend.lifecycle: "daemon"`。
+1. **同仓物理隔离与零隐式身份**: `apps/harbor-board` 不得加入 `MistyBerry.slnx` 或 `web/pnpm-workspace.yaml`, 仅消费 `.artifacts/sdk/` 版本化制品; 后端所有工作空间、任务、便签、连线及图片附件均须严格按经内核网关核验的正整数 `accountId` 隔离, 并因其内置到期提醒周期任务显式声明 `backend.lifecycle: "daemon"`。
 2. **画布拖拽与任务状态一致性**: 若自由画布分组与任务 `status` 彼此脱节, 用户拖入“已完成”泳道或主脑通过 MCP 更新任务状态后会出现视觉位置与统计计数不一致的分裂状态。
 3. **二进制图片附件安全与防止主脑误删**: 允许上传伪装为图片的 SVG/HTML 会带来跨站脚本隐患; 向自动化工具暴露工作空间或任务硬删除接口则会造成不可逆的数据丢失风险, 且通用跨应用服务代理若不加绑定限制可能被调用方绕过单次 MCP 票据直接访问 `/mcp-service/*`。
 

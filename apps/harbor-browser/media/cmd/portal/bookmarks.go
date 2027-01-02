@@ -41,7 +41,7 @@ func watchBookmarks(dir string) (*bookmarks, error) {
 }
 
 // Chrome replaces Bookmarks atomically. Ignore partial writes and the initial
-// profile. A removed profile must not erase the user's saved Harbor bookmarks.
+// profile. A removed profile must not erase the user's saved MistyBerry bookmarks.
 func (b *bookmarks) scan(send func(event)) {
 	info, err := os.Lstat(b.path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {

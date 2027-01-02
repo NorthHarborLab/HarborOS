@@ -162,7 +162,7 @@ public sealed record HostFirewallRuleInput(
 /// 表示执行防自锁死校验所需的当前 SSH 端口与管理会话连接保护上下文
 /// </summary>
 /// <param name="SshPorts">必须放行的 SSH 监听端口集合, 为空时自动探测默认 22</param>
-/// <param name="ManagementPorts">必须放行的 Harbor 管理台与包应用端口集合如 8080 与 8081</param>
+/// <param name="ManagementPorts">必须放行的 MistyBerry 管理台与包应用端口集合如 8080 与 8081</param>
 /// <param name="CurrentClientIp">发起当前管理请求的客户端源 IP 地址</param>
 /// <param name="CurrentLocalManagementIp">当前管理请求命中的宿主机本机网卡 IP 地址</param>
 public sealed record HostFirewallProtectionContext(

@@ -136,7 +136,7 @@ test("resource widget layout, click details, resize, navigation and push-only mo
   await grid.click({ button: "right", position: { x: 300, y: 200 } });
   await page.getByRole("menuitem", { name: "添加小组件" }).click();
   const picker = page.getByRole("dialog", { name: "添加小组件" });
-  const thumbnail = picker.getByRole("radio", { name: /资源监控.*Harbor Resources/ });
+  const thumbnail = picker.getByRole("radio", { name: /资源监控.*MistyBerry Resources/ });
   await expect(thumbnail).toBeChecked();
   await expect(picker.getByText("CPU", { exact: true })).toBeVisible();
   await expect(picker.getByText(/3 × 2/)).toBeVisible();
@@ -225,7 +225,7 @@ test("resource widget layout, click details, resize, navigation and push-only mo
   });
   await card.screenshot({ path: test.info().outputPath("small-card.png") });
   await content.getByRole("button", { name: "查看网络性能" }).click();
-  const main = page.frameLocator('iframe[aria-label="Harbor Resources"]');
+  const main = page.frameLocator('iframe[aria-label="MistyBerry Resources"]');
   await expect(main.locator("html")).toHaveAttribute("data-theme", "dark", { timeout: 15000 });
   await expect(main.getByTestId("toolbar-badge-memory")).toContainText("37.5%", { timeout: 15000 });
   await expect(main.getByTestId("host-monitor-nav-performance")).toHaveAttribute(
@@ -293,7 +293,7 @@ test("resource widget layout, click details, resize, navigation and push-only mo
   await expect(card).toHaveCount(0);
   await expect.poll(() => subscriptions.at(-1)).toBe(0);
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await page.locator(".start-app").filter({ hasText: "Harbor Resources" }).click();
+  await page.locator(".start-app").filter({ hasText: "MistyBerry Resources" }).click();
   await main.getByRole("button", { name: "添加到桌面" }).click();
   await chooseDesktopMessage(page, "确认", "请确认");
   await expect(card).toHaveCount(1);

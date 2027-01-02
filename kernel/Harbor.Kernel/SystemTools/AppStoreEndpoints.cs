@@ -10,7 +10,7 @@ using Harbor.Sqlite;
 namespace Harbor.Kernel.Core;
 
 /// <summary>
-/// 承载 Harbor Store (.hpkg 软件中心) 签名与 APT 依赖预检, 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
+/// 承载 MistyBerry Store (.hpkg 软件中心) 签名与 APT 依赖预检, 安装管理, 能力开关, 发布者公钥信任及 /api/apps 按需唤醒 UDS 反向代理网关
 /// </summary>
 internal sealed partial class CoreApi
 {
@@ -238,7 +238,7 @@ internal sealed partial class CoreApi
         var useLegacyFallback = !SystemPackageWhitelist.HasBundledSystemHpkgs(options.SystemPackagesDirectory);
         var handledIds = new HashSet<string>(StringComparer.Ordinal);
         var list = new List<InstalledAppDto>(rows.Count + (useLegacyFallback ? 21 : 0));
-        var defaultPublisherName = locale == "en-US" ? "HarborOS System" : "HarborOS 系统";
+        var defaultPublisherName = locale == "en-US" ? "MistyBerry System" : "MistyBerry 系统";
 
         if (useLegacyFallback)
         {

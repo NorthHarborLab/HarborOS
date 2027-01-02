@@ -5,7 +5,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("HarborOS notificationApi", () => {
+describe("MistyBerry notificationApi", () => {
   it("parses SSE chunks", () => {
     const parsed = parseSseChunk("id: 1\ndata: hello\n\npartial");
     expect(parsed.events).toEqual([{ id: "1", data: "hello" }]);
@@ -25,7 +25,7 @@ describe("HarborOS notificationApi", () => {
                 severity: "info",
                 source: "system",
                 title: "Ready",
-                body: "HarborOS started",
+                body: "MistyBerry started",
                 isRead: false,
                 createdAtMs: 1_700_000_000_000,
               },

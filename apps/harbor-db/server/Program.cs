@@ -229,7 +229,7 @@ internal static class Program
         "script_invalid" => "Select a valid .sql script file",
         "script_too_large" => "SQL script file exceeds the size limit",
         "secret_invalid" => "Invalid secret reference",
-        "secret_not_accessible" => "Cannot access the selected secret. Authorize it for Harbor DB in Secret Vault or re-enter the password directly",
+        "secret_not_accessible" => "Cannot access the selected secret. Authorize it for MistyBerry DB in Secret Vault or re-enter the password directly",
         "sqlite_authorizer" => "Could not enable SQLite file sandbox protection",
         "sqlite_file_io_error" => "Could not read the SQLite database file",
         "sqlite_file_not_found" => "The specified SQLite file does not exist",

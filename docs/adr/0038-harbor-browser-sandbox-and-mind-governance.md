@@ -1,10 +1,10 @@
-# 0038 Harbor Browser 瞬态沙箱隔离与主脑受控治理
+# 0038 MistyBerry Browser 瞬态沙箱隔离与主脑受控治理
 
 状态: 采纳。补充 [0026 MCP 受控工具](0026-mcp-tools.md), [0028 操作审批与回执](0028-operation-receipts.md), [0032 后台活跃期抢占退让与进程树资源硬限制](0032-background-yielding-and-tree-limits.md), [0033 统一桌面治理中心, 伴生浮层桥接与后台只读委托](0033-desktop-governance-and-companion-bridge.md) 与 [0034 洁净室 MCP 桥接, 跨包受限子委托, 本地文本嵌入与 Forge 无网构建](0034-cleanroom-mcp-bridge-subdelegation-and-local-embeddings.md)。
 
 ## 背景和约束
 
-`Harbor Browser` (`apps/harbor-browser`) 需要以独立全栈 `.hpkg` 软件包形态提供人机同屏真实有头浏览器与面向主脑的受控网页自动化服务, 同时严格满足 `AGENT.md` 七项架构铁律:
+`MistyBerry Browser` (`apps/harbor-browser`) 需要以独立全栈 `.hpkg` 软件包形态提供人机同屏真实有头浏览器与面向主脑的受控网页自动化服务, 同时严格满足 `AGENT.md` 七项架构铁律:
 
 1. **Ubuntu AppArmor `bwrap` 与 Chromium 内置沙箱双重内核锁死**:
    - 在开启 `kernel.apparmor_restrict_unprivileged_userns = 1` 的 Ubuntu 26.04 LTS 宿主机上, 非 setuid 的 `/usr/bin/bwrap` 依赖 `/etc/apparmor.d/bwrap-userns-restrict` 获取创建用户命名空间权限, 并强制把全部子进程栈式叠加到 `&bwrap//&unpriv_bwrap`。

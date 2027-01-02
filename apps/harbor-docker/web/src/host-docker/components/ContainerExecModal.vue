@@ -286,7 +286,7 @@ async function connectSession(): Promise<void> {
       case "error":
         sessionState.value = "error";
         statusMessage.value = frame.message;
-        term?.writeln(t("\r\n[Harbor 错误] {0}", frame.message));
+        term?.writeln(t("\r\n[MistyBerry 错误] {0}", frame.message));
         void feedback.tip.error(
           `${frame.message} ${t("（若目标极简镜像未安装 `/bin/bash`，请切换至 `/bin/sh` 重试）")}`,
         );

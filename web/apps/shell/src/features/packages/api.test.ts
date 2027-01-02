@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { packageStoreApi } from "./api";
 
 describe("packageStoreApi", () => {
-  it("requests HarborOS /api/system/apps/overview", async () => {
+  it("requests MistyBerry /api/system/apps/overview", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ installed: [], catalog: [], publishers: [], sources: [] }), {
         status: 200,

@@ -436,7 +436,7 @@ describe("host-monitor heatmap tiers, unit formatters & memory composition", () 
   });
 });
 
-describe("Harbor Resources", () => {
+describe("MistyBerry Resources", () => {
   it("distinguishes hosted apps while keeping kernel names and flags out of the display name", () => {
     expect(
       processDisplayName({
@@ -909,10 +909,10 @@ describe("host-monitor VxeGrid columns, sorting, filters & Sudo auto-elevation",
     // Prefers cwd when available
     expect(
       resolveProcessTargetDirectory({
-        cwd: "/home/hope/development/HarborOS",
+        cwd: "/home/hope/development/MistyBerry",
         executablePath: "/usr/bin/node",
       }),
-    ).toBe("/home/hope/development/HarborOS");
+    ).toBe("/home/hope/development/MistyBerry");
 
     // Falls back to executablePath / exePath parent directory when cwd is unreadable
     expect(
@@ -1059,7 +1059,7 @@ describe("host-monitor Windows 11 Fluent UI design system & zero hardcoded color
     expect(manifest.id).toBe("host-monitor");
     expect(manifest.packageName).toBe("@harbor/host-monitor");
     expect(manifest.menuId).toBe("host.monitor");
-    expect(manifest.name).toBe("Harbor Resources");
+    expect(manifest.name).toBe("MistyBerry Resources");
     expect(manifest.icon).toBe("harbor:host-monitor");
     expect(manifest.hostMonitor).toBe(true);
     expect(manifest.permissions).toEqual(["host.monitor/read"]);

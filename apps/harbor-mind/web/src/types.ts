@@ -215,7 +215,7 @@ function isObject(val: unknown): val is Record<string, unknown> {
 
 export function parseOverviewResponse(raw: unknown): MindOverviewResponse {
   if (!isObject(raw) || typeof raw.accountId !== "number" || !isObject(raw.persona)) {
-    throw new Error("Invalid Harbor Mind overview payload");
+    throw new Error("Invalid MistyBerry Mind overview payload");
   }
   return raw as unknown as MindOverviewResponse;
 }

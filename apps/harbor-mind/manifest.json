@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "harbor-mind",
-  "name": "Harbor Mind",
+  "name": "MistyBerry Mind",
   "description": "硅基共生主脑中枢：集成 Soma 四层神经门控、文字与语音双模全双工对话、API/CLI 统帅洁净室三档脑核与桌面空间编排",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "icon": "harbor:harbor-mind",
   "webEntry": "index.html",
   "defaultSize": { "width": 1340, "height": 840 },
@@ -109,22 +109,22 @@
       "locales": {
         "zh-CN": {
           "name": "与主脑文字或语音对话",
-          "description": "启动 Harbor Mind 对话工作台进行文字输入或语音交流"
+          "description": "启动 MistyBerry Mind 对话工作台进行文字输入或语音交流"
         },
         "en-US": {
-          "name": "Chat or Talk with Harbor Mind",
-          "description": "Launch the Harbor Mind workspace for text or voice conversation"
+          "name": "Chat or Talk with MistyBerry Mind",
+          "description": "Launch the MistyBerry Mind workspace for text or voice conversation"
         }
       }
     }
   ],
   "locales": {
     "zh-CN": {
-      "name": "Harbor Mind",
+      "name": "MistyBerry Mind",
       "description": "硅基共生主脑中枢：集成 Soma 四层神经门控、文字与语音双模全双工对话、API/CLI 统帅洁净室三档脑核与桌面空间编排"
     },
     "en-US": {
-      "name": "Harbor Mind",
+      "name": "MistyBerry Mind",
       "description": "Silicon Symbiosis Mastermind: Soma 4-layer neural gating, full-duplex text and voice conversation, API/CLI cleanroom brain cores, and spatial desktop choreography"
     }
   }

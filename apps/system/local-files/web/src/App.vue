@@ -6,5 +6,5 @@ const embedded = window.parent !== window;
 
 <template>
   <LocalFilesApp v-if="embedded" />
-  <p v-else>请从工作台桌面打开“Harbor File”。</p>
+  <p v-else>请从工作台桌面打开“MistyBerry File”。</p>
 </template>

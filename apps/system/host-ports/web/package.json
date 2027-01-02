@@ -1,6 +1,6 @@
 {
   "name": "@harbor/host-ports",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "package": "desktop-package"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.5.0.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
     "lucide-vue-next": "^0.577.0",
     "vue": "^3.5.34"
   },

@@ -3,7 +3,7 @@ using Harbor.HostBridge;
 namespace Harbor.HostAgent;
 
 /// <summary>
-/// HarborOS 宿主机 Native AOT 特权分离守护进程启动入口
+/// MistyBerry 宿主机 Native AOT 特权分离守护进程启动入口
 /// </summary>
 public static class Program
 {

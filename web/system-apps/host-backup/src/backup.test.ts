@@ -9,7 +9,7 @@ import { downloadBackup, loadBackups } from "./api";
 import { formatBytes } from "./definitions/columns";
 import { initialDraft, initialPlanDraft, prepareBackup, preparePlan } from "./definitions/fields";
 
-describe("创建 Harbor Backup 备份包", () => {
+describe("创建 MistyBerry Backup 备份包", () => {
   it("默认备份全部数据库，不加密并存放在本地仓库", () => {
     expect(prepareBackup(initialDraft, 2).input).toEqual({
       name: null,

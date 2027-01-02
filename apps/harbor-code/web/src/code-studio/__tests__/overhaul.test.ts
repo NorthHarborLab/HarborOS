@@ -62,7 +62,7 @@ const samplePalette: HostSemanticPalette = {
   warning: { r: 207, g: 142, b: 109, a: 1 },
 };
 
-describe("Harbor Code v1.1.0 overhaul helpers", () => {
+describe("MistyBerry Code v1.1.0 overhaul helpers", () => {
   it("extracts chained debug expressions and formats hover markdown", () => {
     const line = "  const total = order.items.count + tax;";
     expect(extractDebugExpressionAtPosition(line, 23)).toBe("order.items");
@@ -231,10 +231,10 @@ describe("Harbor Code v1.1.0 overhaul helpers", () => {
         items: [
           {
             id: "ws-1",
-            name: "HarborOS",
+            name: "MistyBerry",
             projectId: "proj-1",
-            projectName: "HarborOS",
-            rootPath: "/home/hope/development/HarborOS",
+            projectName: "MistyBerry",
+            rootPath: "/home/hope/development/MistyBerry",
           },
         ],
         total: 1,
@@ -243,7 +243,7 @@ describe("Harbor Code v1.1.0 overhaul helpers", () => {
     const client = createCodeStudioHostClient();
     const projects = await client.devWorkbench.projects();
     expect(Array.isArray(projects)).toBe(true);
-    expect(projects.find((p) => p.id === "proj-1")?.name).toBe("HarborOS");
+    expect(projects.find((p) => p.id === "proj-1")?.name).toBe("MistyBerry");
   });
 });
 

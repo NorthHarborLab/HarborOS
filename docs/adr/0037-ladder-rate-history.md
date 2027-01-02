@@ -1,6 +1,6 @@
-# 0037 Harbor Ladder 宿主机网络速率历史
+# 0037 MistyBerry Ladder 宿主机网络速率历史
 
-已采纳，Harbor Ladder 1.4.5
+已采纳，MistyBerry Ladder 1.4.5
 
 ## 背景和约束
 

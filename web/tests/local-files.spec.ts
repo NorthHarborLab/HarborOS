@@ -119,8 +119,8 @@ async function openFiles(page: Page, themeMode: "light" | "dark", refresh?: Prom
   });
   await page.goto("/");
   await page.getByRole("button", { name: "开始菜单", exact: true }).click();
-  await page.locator(".start-app").filter({ hasText: "Harbor File" }).click();
-  const frame = page.frameLocator('iframe[aria-label="Harbor File"]');
+  await page.locator(".start-app").filter({ hasText: "MistyBerry File" }).click();
+  const frame = page.frameLocator('iframe[aria-label="MistyBerry File"]');
   await expect(frame.locator(".lf-entry-name").first()).toHaveText("data.txt", { timeout: 20000 });
   return { frame, items };
 }
@@ -382,8 +382,8 @@ test("local files layout adapts commands to selection and clipboard in a narrow 
   await frame.locator(".lf-path-bar").click({ button: "right" });
   await expect(menu.locator("button")).toHaveText([
     "在此打开终端",
-    "Harbor Code",
-    "Harbor Agent",
+    "MistyBerry Code",
+    "MistyBerry Agent",
     "远程传输",
   ]);
   await page.keyboard.press("Escape");
@@ -403,7 +403,7 @@ test("local files layout adapts commands to selection and clipboard in a narrow 
   await frame.getByTestId("local-file-clear-clipboard").click();
   await expect(actions.locator("button")).toHaveText(["新建文件夹", "上传", "回收站"]);
   await frame.locator(".lf-type-label").nth(1).click({ button: "right" });
-  await expect(menu.getByText("Harbor Agent")).toBeVisible();
+  await expect(menu.getByText("MistyBerry Agent")).toBeVisible();
   await expect(actions.getByText("打开目录")).toBeVisible();
   await page.keyboard.press("Escape");
   items.push({ ...entry("data.zip"), extension: ".zip" });

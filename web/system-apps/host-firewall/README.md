@@ -1,6 +1,6 @@
-# Harbor FW（`@harbor/host-firewall`）
+# MistyBerry FW（`@harbor/host-firewall`）
 
-Harbor FW 是 Harbor.Host 的独立防火墙管理模块。应用 ID 仍为 `host-firewall`，菜单仍绑定 `host.firewall`。
+MistyBerry FW 是 Harbor.Host 的独立防火墙管理模块。应用 ID 仍为 `host-firewall`，菜单仍绑定 `host.firewall`。
 
 ## 管理规则
 

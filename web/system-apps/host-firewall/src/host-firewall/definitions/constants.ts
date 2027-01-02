@@ -28,7 +28,7 @@ export const PRIMARY_CHAIN_TABS: readonly ChainTabMeta[] = [
     name: "INPUT",
     label: "入站规则",
     shortRole: "访问本机服务",
-    description: "控制外部网络访问宿主机自身端口（如 Web、SSH、数据库、Harbor 管理台）",
+    description: "控制外部网络访问宿主机自身端口（如 Web、SSH、数据库、MistyBerry 管理台）",
     draftEditable: true,
   },
   {
@@ -132,10 +132,10 @@ export const SERVICE_PRESET_OPTIONS: readonly ServicePresetOption[] = [
   },
   {
     key: "harbor",
-    label: "Harbor 工作台 (TCP 8080, 8081)",
+    label: "MistyBerry 工作台 (TCP 8080, 8081)",
     protocol: "tcp",
     ports: "8080,8081",
-    hint: "Harbor 桌面外壳与独立应用模块服务端口",
+    hint: "MistyBerry 桌面外壳与独立应用模块服务端口",
   },
   {
     key: "postgres",

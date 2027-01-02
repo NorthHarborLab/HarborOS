@@ -775,8 +775,8 @@ internal static class WireGuardCryptoAndIpam
                 key.Equals("PostDown", StringComparison.OrdinalIgnoreCase))
             {
                 warnings.Add(english
-                    ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Stripped unsafe shell hook '{key}'. Arbitrary shell commands are prohibited in HarborOS; enable 'enableNatMasquerade' or 'allowLanForwarding' switches instead."
-                    : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已安全拦截并剥离脚本钩子 '{key}'。HarborOS 严禁执行任意 Shell 命令, 请改用界面内置的 NAT 伪装出网 (enableNatMasquerade) 或允许局域网转发 (allowLanForwarding) 受控开关。");
+                    ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Stripped unsafe shell hook '{key}'. Arbitrary shell commands are prohibited in MistyBerry; enable 'enableNatMasquerade' or 'allowLanForwarding' switches instead."
+                    : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已安全拦截并剥离脚本钩子 '{key}'。MistyBerry 严禁执行任意 Shell 命令, 请改用界面内置的 NAT 伪装出网 (enableNatMasquerade) 或允许局域网转发 (allowLanForwarding) 受控开关。");
                 continue;
             }
 
@@ -866,14 +866,14 @@ internal static class WireGuardCryptoAndIpam
                 else if (key.Equals("SaveConfig", StringComparison.OrdinalIgnoreCase))
                 {
                     warnings.Add(english
-                        ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Ignored 'SaveConfig'; HarborOS persists encrypted state in its managed database."
-                        : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已忽略 'SaveConfig', HarborOS 统一通过加密私库持久化状态。");
+                        ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Ignored 'SaveConfig'; MistyBerry persists encrypted state in its managed database."
+                        : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已忽略 'SaveConfig', MistyBerry 统一通过加密私库持久化状态。");
                 }
                 else if (key.Equals("FwMark", StringComparison.OrdinalIgnoreCase))
                 {
                     warnings.Add(english
-                        ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Ignored custom 'FwMark'; HarborOS manages policy routing FwMark automatically."
-                        : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已忽略自定义 'FwMark', HarborOS 自动托管防失联策略路由标记。");
+                        ? $"Line {lineNo.ToString(CultureInfo.InvariantCulture)}: Ignored custom 'FwMark'; MistyBerry manages policy routing FwMark automatically."
+                        : $"第 {lineNo.ToString(CultureInfo.InvariantCulture)} 行: 已忽略自定义 'FwMark', MistyBerry 自动托管防失联策略路由标记。");
                 }
                 else
                 {

@@ -468,7 +468,7 @@ internal sealed partial class CoreApi
             p.AddWithValue("$secret", envelope);
             p.AddWithValue("$now", Now);
         }, Ct);
-        var uri = $"otpauth://totp/HarborOS:{Uri.EscapeDataString(User.Profile.Username)}?secret={secret}&issuer=HarborOS";
+        var uri = $"otpauth://totp/MistyBerry:{Uri.EscapeDataString(User.Profile.Username)}?secret={secret}&issuer=MistyBerry";
         return Results.Json(new TotpSetupResponse(secret, uri), KernelJsonContext.Default.TotpSetupResponse);
     });
 

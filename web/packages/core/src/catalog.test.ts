@@ -84,7 +84,7 @@ it("limits identity administration to security", () => {
     expect(() => parse(kind, permission)).toThrow(/清单/);
 });
 
-it("allows optional security read only for the combined Harbor Info status entry", () => {
+it("allows optional security read only for the combined MistyBerry Info status entry", () => {
   const config = {
     environment: "test",
     catalogUrl: "https://desktop.example/catalog",
@@ -92,7 +92,7 @@ it("allows optional security read only for the combined Harbor Info status entry
   };
   const entry = {
     id: "harbor-info",
-    name: "Harbor Info",
+    name: "MistyBerry Info",
     description: "服务状态与安全策略",
     icon: "harbor:harbor-info",
     version: "1.0.0",
@@ -269,7 +269,7 @@ it("allows host-terminal to declare hostSftp with optional host.sftp/read permis
   };
   const validApp = {
     id: "host-terminal",
-    name: "Harbor Terminal",
+    name: "MistyBerry Terminal",
     description: "终端与底部 SFTP",
     icon: "harbor:host-terminal",
     version: "1.2.0",

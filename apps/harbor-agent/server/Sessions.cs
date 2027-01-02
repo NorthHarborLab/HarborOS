@@ -218,7 +218,7 @@ internal sealed partial class Agent
             {
                 ["id"] = id, ["ownerAccountId"] = owner, ["workspaceId"] = workspace.Id,
                 ["projectId"] = projectId, ["engine"] = engine,
-                ["title"] = input.Str("title", "Harbor Agent"), ["createdAt"] = Now, ["updatedAt"] = Now,
+                ["title"] = input.Str("title", "MistyBerry Agent"), ["createdAt"] = Now, ["updatedAt"] = Now,
                 ["status"] = "idle", ["mode"] = "plan",
                 ["model"] = engine == project?.Str("defaultEngine") ? project?["defaultModel"]?.DeepClone() : null,
                 ["apiMode"] = engine == "custom" ? input.Need("apiMode") : null,

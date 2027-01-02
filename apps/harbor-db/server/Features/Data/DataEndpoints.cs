@@ -3,7 +3,7 @@ using Harbor.AppSdk;
 namespace Harbor.DataStudio;
 
 /// <summary>
-/// 挂载 Harbor DB 2.0 数据工作台, 交互式事务, 筛选分析, 查询历史及流式导入导出与数据同步的全部 /v2 端点
+/// 挂载 MistyBerry DB 2.0 数据工作台, 交互式事务, 筛选分析, 查询历史及流式导入导出与数据同步的全部 /v2 端点
 /// </summary>
 internal static class DataEndpoints
 {

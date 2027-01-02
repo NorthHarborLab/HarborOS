@@ -1,6 +1,6 @@
 {
   "name": "harbor-browser-web",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.5.0.tgz",
+    "@harbor/desktop-sdk": "file:vendor/harbor-desktop-sdk-1.6.2.tgz",
     "lucide-vue-next": "^0.577.0",
     "opus-decoder": "0.7.12",
     "vue": "^3.5.34"

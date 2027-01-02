@@ -61,7 +61,7 @@ cat > "$target_dir/manifest.json" <<EOF
   "weightsSha256": "$weights_sha",
   "dimension": 512,
   "memoryMiB": 512,
-  "probeInput": "HarborOS 本地中文语义向量冷启动探针"
+  "probeInput": "MistyBerry 本地中文语义向量冷启动探针"
 }
 EOF
 

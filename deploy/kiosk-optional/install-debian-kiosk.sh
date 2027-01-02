@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# HarborOS 可选开机直进系统桌面安装脚本 (Minimal Debian 12/13)
-# 注意: HarborOS 默认以无头后台服务运行并支持 http://<IP>:81 远程访问;
-# 仅当需要将本机配置为接显示器开机直进 HarborOS 全屏桌面时，以 root 按需执行本脚本。
+# MistyBerry 可选开机直进系统桌面安装脚本 (Minimal Debian 12/13)
+# 注意: MistyBerry 默认以无头后台服务运行并支持 http://<IP>:81 远程访问;
+# 仅当需要将本机配置为接显示器开机直进 MistyBerry 全屏桌面时，以 root 按需执行本脚本。
 
 MODE="${1:-xorg}" # 可选: xorg (Xorg + Openbox + Chromium) 或 wayland (Cage + Chromium 零撕裂)
 KIOSK_USER="${HARBOR_KIOSK_USER:-harbor-desktop}"
@@ -75,4 +75,4 @@ fi
 EOF
 chmod 0755 /usr/local/bin/harbor-kiosk-session
 
-echo "HarborOS 可选开机桌面 (${MODE}) 已就绪；同时仍可通过局域网 http://<本机IP>:81 远程访问与调试。"
+echo "MistyBerry 可选开机桌面 (${MODE}) 已就绪；同时仍可通过局域网 http://<本机IP>:81 远程访问与调试。"

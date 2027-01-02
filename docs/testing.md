@@ -31,9 +31,9 @@ bash scripts/verify/aot-boundary.sh --roots kernel sdk tests apps
 [默认 AOT 检查](../scripts/verify/csharp-guard/Program.cs)只包含 `kernel`、`sdk`，前两项指定的根也不包含 `scripts`。改动工具代码时另用 `--roots scripts` 对相应目录执行三项检查。对照 [C# 规范](csharp.md)人工复核注释语义与实际依赖。扩展检查出现应用特有的规则命中时按根规范逐项审阅。
 
 ```bash
-dotnet restore HarborOS.slnx --locked-mode
-dotnet build HarborOS.slnx -c Release --no-restore
-dotnet test HarborOS.slnx -c Release --no-build
+dotnet restore MistyBerry.slnx --locked-mode
+dotnet build MistyBerry.slnx -c Release --no-restore
+dotnet test MistyBerry.slnx -c Release --no-build
 dotnet publish kernel/Harbor.Kernel/Harbor.Kernel.csproj -c Release -r linux-x64 --no-restore
 dotnet publish kernel/Harbor.HostAgent/Harbor.HostAgent.csproj -c Release -r linux-x64 --no-restore
 dotnet publish sdk/Harbor.Packager/Harbor.Packager.csproj -c Release -r linux-x64 --no-restore
@@ -72,7 +72,7 @@ AI 限额变更需在仓库根目录运行 `dotnet test tests/Harbor.Kernel.Test
 
 `modules:check` 仍用于历史目录。完成 SDK 导出后，在根目录运行 `node web/scripts/check-packages.mjs`。它将正式系统包与内核白名单逐一核对，检查独立应用集合、源码边界和全部应用的桌面 SDK 归档字节。对照[发布记录](../web/desktop-sdk.lock.json)检查当前导出、各应用指定版本与 SHA-512。遗漏或多余的前端记录、错版及同名异包都会阻止验收。新增应用同步更新清单和[能力基线](../scripts/verify/system-package-policy.json)，变更必须经过独立评审。
 
-`bash scripts/verify/verify-harbor-os.sh` 串联根门禁、独立工程、候选构建与无网检查。默认串行，资源充足时设置 `HARBOR_VERIFY_JOBS` 为正整数。默认只收集浏览器用例，设置 `HARBOR_VERIFY_BROWSER=1` 后在隔离的 Shell 夹具下实跑字典、动画、按钮对比度及临时密码键盘回退。该组使用本地模拟接口，不能代替真实三源和完整的端到端测试。默认清除临时候选目录，设置 `HARBOR_CANDIDATE_DIR` 为尚不存在的绝对路径可保留本批候选，供签名前核对。
+`bash scripts/verify/verify-mistyberry.sh` 串联根门禁、独立工程、候选构建与无网检查。默认串行，资源充足时设置 `HARBOR_VERIFY_JOBS` 为正整数。默认只收集浏览器用例，设置 `HARBOR_VERIFY_BROWSER=1` 后在隔离的 Shell 夹具下实跑字典、动画、按钮对比度及临时密码键盘回退。该组使用本地模拟接口，不能代替真实三源和完整的端到端测试。默认清除临时候选目录，设置 `HARBOR_CANDIDATE_DIR` 为尚不存在的绝对路径可保留本批候选，供签名前核对。
 
 发布时再核对每个已验签归档的 ID、版本、目标平台与同次构建清单，拒绝缺失、重复、多余或旧版本混入。检查完整发布集合，增量发版须记录未替换包沿用的版本。
 
@@ -83,7 +83,7 @@ AI 限额变更需在仓库根目录运行 `dotnet test tests/Harbor.Kernel.Test
 | 场景 | 验收方法 |
 | --- | --- |
 | 软件中心 | 对照授权目录、窗口标题和“已安装”列表中的 `harbor-store` 版本。核对仍由内置组件打开。候选版本、开发预览或未授权条目不能修改标题 |
-| 软件包管理、系统服务、Harbor FW | 核对包名、服务状态或入站规则实际出现。检查延迟挂载、重新打开及切换分页。软件源搜索在提交关键词后加载 |
+| 软件包管理、系统服务、MistyBerry FW | 核对包名、服务状态或入站规则实际出现。检查延迟挂载、重新打开及切换分页。软件源搜索在提交关键词后加载 |
 | 资源监控 | 模拟订阅建立后无首帧及实时帧先于快照到达两种时序。检查进程和用户表格，防止旧快照覆盖新帧。撤销权限后停止显示受限数据 |
 | 对象存储、系统备份 | 依次打开逻辑桶、供应商、备份包、备份方案，确认每个首次挂载的表格都能查询。固定列可能重复渲染同一行，计数以业务记录为准 |
 | 终端 | 分别让主机目录早于和晚于表格返回，核对已有主机直接显示，避免因挂载重复请求 |
@@ -102,9 +102,9 @@ Linux x64 主机先切换内核，再切换桌面 Shell。三个应用均从本�
 
 | 应用 | 升级路径 | 复核结果 |
 | --- | --- | --- |
-| Harbor Agent | 1.6.4 → 1.6.5 | 原有 15 项授权不变。CLI 桥接就绪，界面显示只读规划。未实际派发付费任务 |
-| Harbor Browser | 0.1.9 → 0.1.10 | 原有 8 项授权不变。匿名仓能新建与切换空白标签，缩放后画布尺寸改变。关闭后无活动会话。未验证外网内容 |
-| Harbor Mind | 0.1.7 → 0.1.11 | 仅增加应用任务写入能力 `tasks.write`。宿主机已具备 Bubblewrap 和 Python 3。九个页面、五个成长子页可切换。未启用后台委托 |
+| MistyBerry Agent | 1.6.4 → 1.6.5 | 原有 15 项授权不变。CLI 桥接就绪，界面显示只读规划。未实际派发付费任务 |
+| MistyBerry Browser | 0.1.9 → 0.1.10 | 原有 8 项授权不变。匿名仓能新建与切换空白标签，缩放后画布尺寸改变。关闭后无活动会话。未验证外网内容 |
+| MistyBerry Mind | 0.1.7 → 0.1.11 | 仅增加应用任务写入能力 `tasks.write`。宿主机已具备 Bubblewrap 和 Python 3。九个页面、五个成长子页可切换。未启用后台委托 |
 
 - 三个目录和三个签名归档均通过禁网检查。升级后核对仓库摘要、安装文件与活动套接字对应进程，软件中心无待升级项。33 个应用的启用状态与发布者保持不变，AI 预算、路由策略未变。两套离线模型自检通过。
 - 首次停机超过 15 秒，脚本恢复旧服务。复核恢复点后仅在重试期间将等待上限延长到 90 秒，切换完成后恢复 15 秒。按版本、父进程和实际服务套接字核对后，正常退出 4 个本次残留实例和 8 个历史主脑及浏览器实例。停机超时的根因仍待排查。
@@ -113,7 +113,7 @@ Linux x64 主机先切换内核，再切换桌面 Shell。三个应用均从本�
 
 #### 提交前复测环境
 
-在独立源码目录使用 .NET 11.0.100、Node 22.22.1 和 pnpm 10.26.0。运行 `bash scripts/verify/verify-harbor-os.sh`。扩展扫描覆盖 kernel、sdk、tests、apps、scripts 下的 665 个 C# 文件，注释、样式、AOT 和 SQLite 边界检查通过。锁定还原与 Release 构建通过。
+在独立源码目录使用 .NET 11.0.100、Node 22.22.1 和 pnpm 10.26.0。运行 `bash scripts/verify/verify-mistyberry.sh`。扩展扫描覆盖 kernel、sdk、tests、apps、scripts 下的 665 个 C# 文件，注释、样式、AOT 和 SQLite 边界检查通过。锁定还原与 Release 构建通过。
 
 内核首轮通过 268/269，本地嵌入用例触发进程树内存上限，单独复测通过。使用 `/dev/shm` 时两项文件授权返回拒绝。嵌套 Bubblewrap 环境另有一项隔离用例失败。磁盘目录重跑遇到认证超时和取消，停止了该轮。并行排查时观察到多个测试线程等待 hwmon 读取，尚未确认因果关系。
 
@@ -121,7 +121,7 @@ Linux x64 主机先切换内核，再切换桌面 Shell。三个应用均从本�
 
 ```bash
 TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
-  dotnet test HarborOS.slnx -c Release --no-build
+  dotnet test MistyBerry.slnx -c Release --no-build
 ```
 
 后续阶段分开运行，未取得一键脚本单次全绿。内核、Host Agent、打包器和 Ark 的 Linux x64 Native AOT 发布及 SDK 导出通过。以已安装的同版 Agent 二进制运行隔离冒烟，验证 Git 工作区、派工、流式回执和重启。测试使用临时仓库和模拟 SDK。
@@ -137,7 +137,7 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 
 #### 本机性能与停机回归
 
-- 从仓库根目录执行锁定还原和 Release 构建后，按本节的受限并发配置运行 `dotnet test HarborOS.slnx -c Release --no-build`。首轮 273 项中动态订阅测试超时，同一时段可见多个线程等待硬件驱动。合并并发温度读数并增加可取消等待后，274 项同批通过。测试包含命名管道模拟慢设备、两条 SSE 路径的停机信号及真实子进程与套接字回收。
+- 从仓库根目录执行锁定还原和 Release 构建后，按本节的受限并发配置运行 `dotnet test MistyBerry.slnx -c Release --no-build`。首轮 273 项中动态订阅测试超时，同一时段可见多个线程等待硬件驱动。合并并发温度读数并增加可取消等待后，274 项同批通过。测试包含命名管道模拟慢设备、两条 SSE 路径的停机信号及真实子进程与套接字回收。
 - [CLI 联调](../tests/Harbor.Kernel.Tests/AiCliStreamTurnTests.cs)使用本机看到的地区拒绝提示作为模拟 CLI 输出。地区拒绝只执行一次，五分钟内复用结果，不沿用旧余额。手动刷新立即重新采样，瞬时超时仍重试一次。没有验证外部服务恢复。
 - [本地源测试](../tests/Harbor.Kernel.Tests/StoreRepositoryTests.cs)覆盖并发、文件变动、同一标识下更换公钥、归档内容损坏、强制刷新和取消。已启用的内置本地源若存在索引文件，正式监听模式启动时会在后台重新校验归档一次。索引文件只用于判断是否预热，安装始终重新验签。
 - 在 `web/` 运行 `pnpm test:browser tests/store-index.spec.ts tests/ai-budgets.spec.ts --workers=1 --timeout=45000`，本机 Chrome 159 使用测试会话和模拟接口，21 项通过。Browser 独立验收通过 100 项后端及 29 项前端测试，探索舱使用隔离的 Native AOT 后端，重新加载应用后检查截图和三条分享仍可见。白板独立还原使用重建的历史包，32 项测试通过。
@@ -146,13 +146,13 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 
 2026-12-31，Linux x64，.NET 11.0.100。更新内核与 Host Agent 的 Native AOT 程序，保留原有 Shell、服务单元、数据库结构和应用安装版本。部署前已将 21 个 SQLite 库的备份逐一恢复到隔离环境并检查完整性。旧内核停机等待上限临时延长到 90 秒，切换后恢复 15 秒。两项服务的运行程序摘要与发布产物一致，就绪检查、本机及局域网三源地址、未登录访问拒绝、套接字归属和令牌权限检查通过。33 个应用的版本、发布者、启用状态、能力授权及 AI 预算和路由策略均与部署前一致。
 
-[Harbor Browser 0.1.11](../apps/harbor-browser/README.md#0111-探索舱分享修正) 已通过工程检查、暂存目录及签名归档沙箱检查和独立公钥验签。对比 0.1.10 的签名归档，清单仅版本变化，4 项宿主依赖满足要求。使用 Chrome 159 打开已部署桌面，软件中心显示 1 项待升级，当前版本为 0.1.10，可选版本为 0.1.11。此次仅入库，未执行用户环境中的升级或升级后验收。
+[MistyBerry Browser 0.1.11](../apps/harbor-browser/README.md#0111-探索舱分享修正) 已通过工程检查、暂存目录及签名归档沙箱检查和独立公钥验签。对比 0.1.10 的签名归档，清单仅版本变化，4 项宿主依赖满足要求。使用 Chrome 159 打开已部署桌面，软件中心显示 1 项待升级，当前版本为 0.1.10，可选版本为 0.1.11。此次仅入库，未执行用户环境中的升级或升级后验收。
 
 ### 2026-12-29 桌面与应用验收记录
 
 - 交付前在 Linux x64 使用 .NET 11.0.100、Node 24.22.1、pnpm 10.26.0 构建。七个应用共通过 158 项前端测试，其中 25 项覆盖首屏与挂载时序。桌面工作区通过 993 项单测。上方两组 Chromium 用例分别通过 11 项和 1 项。
 - 受控 HTTP 环境下，Chrome 实测软件中心标题和列表同为 1.1.0，七个应用均在打开后显示业务记录。另核对备份方案与供应商标签。验证范围限于读取和导航。
-- [Harbor Browser](../apps/harbor-browser/README.md) 0.1.1 已验证匿名会话、画面流、标签切换和退出。测试环境曾将部分域名解析到受限保留网段，相关站点访问失败。个人仓长时间运行和文件传输未做完整实机验收。
+- [MistyBerry Browser](../apps/harbor-browser/README.md) 0.1.1 已验证匿名会话、画面流、标签切换和退出。测试环境曾将部分域名解析到受限保留网段，相关站点访问失败。个人仓长时间运行和文件传输未做完整实机验收。
 - 旧 `tests/packages.spec.ts` 仍查找“模块管理”入口，首项超时，第二项中断，其余七项未运行。上述定向结果不代表完整浏览器矩阵通过。
 
 本次提交前重新执行里程碑检查，C# 门禁、内核 209 项测试、桌面 993 项单测、类型检查、ESLint、SDK 导出及原生编译通过。浏览器组首轮 25 项通过，一项在关闭上下文时缺失 trace 文件；该用例单独重跑通过。软件中心版本与 HTTP 启动两项回归另跑通过。整轮脚本在 trace 错误处停止，后续 31 个应用候选构建未执行。首屏修复的候选包与签名验证沿用上述交付记录。
@@ -160,7 +160,7 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 ### 2026-12-28 主脑前置能力验收记录
 
 - **C# 门禁与边界**：`csharp-xml-comments.sh`（469 文件 / 6468 声明）、`csharp-style.sh`（469 文件 / 6468 注释 / 8449 方法体）、`aot-boundary.sh`（201 文件及 469 文件扩展检查 0 违规）全部通过。
-- **构建、测试与 Native AOT**：`dotnet build HarborOS.slnx -c Release --no-restore`（0 警告 0 错误）；`dotnet test HarborOS.slnx -c Release --no-build`（195/195 通过，含新增 `MindPrerequisitesTests.cs`）；`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.Packager`、`Harbor.McpBridge` 四个 Linux x64 Native AOT 发布均通过。
+- **构建、测试与 Native AOT**：`dotnet build MistyBerry.slnx -c Release --no-restore`（0 警告 0 错误）；`dotnet test MistyBerry.slnx -c Release --no-build`（195/195 通过，含新增 `MindPrerequisitesTests.cs`）；`Harbor.Kernel`、`Harbor.HostAgent`、`Harbor.Packager`、`Harbor.McpBridge` 四个 Linux x64 Native AOT 发布均通过。
 - **潮汐抢占基准**：`HARBOR_TIDAL_BENCHMARK=1 dotnet test tests/Harbor.Kernel.Tests -c Release -p:HARBOR_TIDAL_BENCHMARK=1 --filter FullyQualifiedName~TidalBenchmarks` 七组全部通过（`cpu_high` 1.038、`low_power` 1.028、`thermal_high` 1.081、`memory_high` 0.967、`foreground` 1.001、`sensor_fault` 0.990、`io_high` 0.995，停发 P95 均 ≤ 1.26 ms、退出 P95 均 ≤ 2.36 ms）。
 - **前端与系统包**：Shell `typecheck`、`lint`（0 警告）、`test`（169 个测试文件全通过，含 `GovernanceCenterModal.spec.ts`）、`test:engineering`（39/39）、`test:sdk`（4/4，使用 `COREPACK_HOME=/home/hope/.cache/node/corepack/v1`）、`check:ui-messages`（12 文件 0 待处理中文）、`build:shell` 与 `check-packages.mjs`（22/22）全部通过。
 - **全栈应用与断网沙盒**：`verify-app.sh apps/harbor-photos/manifest.json`（143/143 后端测试）、`verify-app.sh apps/harbor-agent/manifest.json`（367/367 前端测试）、`node apps/harbor-agent/tests/smoke.mjs`（含 `1.4.0` 与 `/dispatch/tasks` 幂等创建/查询/取消）以及 `forge-sandbox-verify.sh --build-source apps/harbor-devkit --sdk-dir .artifacts/sdk`（`networkDenied: true`、`signingKeysIsolated: true`、`offlineBuild.passed: true`）均通过。
@@ -195,7 +195,7 @@ TMPDIR="/run/user/$(id -u)" DOTNET_PROCESSOR_COUNT=3 DOTNET_GCConserveMemory=7 \
 - 覆盖管理员与普通用户、访问开关与能力开关分别撤销、Sudo 失效、无用户后台任务、SSE 订阅后降权、保留主题拒绝、MCP 票据过期和预算耗尽。
 - 覆盖 HTTPS、受控 HTTP、Kiosk、动态 Host、三源凭据隔离、预览票据重复兑换、双语言、时区、键盘、深浅主题及降级存储。UI 附操作和预期，可用脱敏截图佐证。
 - 从干净检出开始时，确认浏览器媒体组件可通过 `PATH` 或仓库的 `.artifacts/toolchains/go/bin` 找到符合 [go.mod](../apps/harbor-browser/media/go.mod) 的 Go。白板、浏览器和主脑在临时目录构建前端，后续类型检查从各自的源码目录运行。先分别在 `apps/harbor-board/web`、`apps/harbor-browser/web` 和 `apps/harbor-mind/web` 运行 `pnpm install --frozen-lockfile --prefer-offline --ignore-scripts`。
-- 在隔离构建环境执行 `bash scripts/verify/verify-harbor-os.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
+- 在隔离构建环境执行 `bash scripts/verify/verify-mistyberry.sh`。该脚本会替换构建输出、导出 SDK 并调用应用构建脚本。它没有涵盖上述全部检查，按独立包名和进程退出码核验结果。
 - 依据[打包规范](packaging.md)分别核验无网静态报告、签名、生命周期与实际运行，按[部署手册](deployment.md)记录回退点。涉及外部系统或硬件的步骤若无法执行，明确标为未验证并说明上线前置条件。
 
 ## 候选路由验收
@@ -230,7 +230,7 @@ unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 ### 2026-12-30 配套升级复核
 
 - 提交前在隔离副本分段运行里程碑检查。C# 三项门禁、内核、宿主代理及打包器的 Native AOT 发布、桌面工作区 1,016 项测试、工程脚本 39 项、SDK 4 项、打包工具 20 项及 Shell 构建通过。32 个应用首次通过，补齐 Go 和前端依赖后浏览器及白板复测通过，34 个候选包均通过禁网校验。完整浏览器矩阵仅枚举 316 项。
-- 内核 `dotnet test HarborOS.slnx -c Release --no-build` 分批覆盖 255 项，未取得单次全绿。首轮 254 项通过，事件推送超过 150 毫秒，单独复跑通过。与应用并发编译时出现一次路由 `expired`，该轮进程中止。最终默认目录复跑通过 251 项，含 8 项候选路由测试。事件推送延迟、实例令牌失效、测试后端退出及 SQLite 并发写入超时这 4 项使用用户内存临时目录单独复测，全部通过。
+- 内核 `dotnet test MistyBerry.slnx -c Release --no-build` 分批覆盖 255 项，未取得单次全绿。首轮 254 项通过，事件推送超过 150 毫秒，单独复跑通过。与应用并发编译时出现一次路由 `expired`，该轮进程中止。最终默认目录复跑通过 251 项，含 8 项候选路由测试。事件推送延迟、实例令牌失效、测试后端退出及 SQLite 并发写入超时这 4 项使用用户内存临时目录单独复测，全部通过。
 - 临时目录会影响复现。内存临时目录下整批通过 250 项，其余 5 项因 Unix 套接字路径过长失败，均在默认目录通过。用短路径软链接复测时，套接字用例通过，但文件授权与应用升级相关的 10 项失败。未调整超时或断言。
 - 本轮开发验收通过 7 项 Chromium 交互回归、1 项真实内核浏览器联调和 4 项签名主脑禁网联调。分环境验证采用本地规则与可计数的模拟适配器，未请求真实线上模型或加载 CPU 权重。
 - 本机内核和 Shell 切换前，21 个 SQLite 库完成备份恢复校验，AI 库副本验证迁移前后原账目一致。切换后 AI 库为 0006，内核与 HostAgent 均运行正常，三源配置与未登录拒绝路径通过。内核切换没有更改应用版本或授权。
@@ -249,7 +249,7 @@ unset HARBOR_DESKTOP_PORT HARBOR_TEST_BASE_URL HARBOR_TEST_WEB_SERVER_COMMAND
 按[渠道协议](online-decision.md)核对费用上限和外发边界。先完成[候选路由验收](#候选路由验收)中的依赖和三个应用构建。使用权限为 0700 的短临时目录，Linux 下过长的套接字路径会导致无关测试启动失败。以下测试只使用隔离库、合成凭据和绑定回环随机端口的临时 HTTPS 服务，测试客户端仅信任本轮证书。无需生产密钥或真实账单。
 
 ```bash
-dotnet restore HarborOS.slnx --locked-mode
+dotnet restore MistyBerry.slnx --locked-mode
 dotnet test tests/Harbor.Kernel.Tests -c Release --no-restore --filter 'FullyQualifiedName~OnlineDecision|FullyQualifiedName~CandidateRouting'
 HARBOR_DESKTOP_PORT=25785 HARBOR_TEST_BASE_URL=http://127.0.0.1:25785 \
 HARBOR_TEST_WEB_SERVER_COMMAND="corepack pnpm run dev" HARBOR_ROUTING_BROWSER=1 HARBOR_ONLINE_DECISION=1 \
@@ -329,14 +329,14 @@ node apps/harbor-mind/tests/workshop.mjs
 | `harbor-mind-0.1.13.hpkg` | 10897696 | `d61e3b0506c85f5c7ac14dd9c9d1dcd218675727792ce492a9b092d404b129d8` |
 
 - 5 个归档均通过独立验签和 Forge 无网验证，签名标识与各自的已安装版本相符，系统能力清单无增减。Agent 的宿主依赖另行核验。24 个预置系统包通过验签并保留原文件，应用升级由管理员执行。
-- 使用 .NET 11.0.100、Node.js 22.22.1 和 pnpm 10.26.0。根目录执行 `bash scripts/verify/verify-harbor-os.sh`，分阶段复验。默认和扩展 C# 门禁通过。首次内核运行有 4 项路由超时，直接在 `/dev/shm` 设置长临时目录又触发套接字路径过长和文件目录拒绝。按[临时盘方法](#新引擎离线联测)使用 Bubblewrap 挂载短路径 `/tmp`，273 项通过。宿主单独复测含真实洁净室、浏览器 MCP 与文件访问的 5 项，合并去重后 274 项均通过。未修改断言或放宽目录策略。
+- 使用 .NET 11.0.100、Node.js 22.22.1 和 pnpm 10.26.0。根目录执行 `bash scripts/verify/verify-mistyberry.sh`，分阶段复验。默认和扩展 C# 门禁通过。首次内核运行有 4 项路由超时，直接在 `/dev/shm` 设置长临时目录又触发套接字路径过长和文件目录拒绝。按[临时盘方法](#新引擎离线联测)使用 Bubblewrap 挂载短路径 `/tmp`，273 项通过。宿主单独复测含真实洁净室、浏览器 MCP 与文件访问的 5 项，合并去重后 274 项均通过。未修改断言或放宽目录策略。
 - 内核、Host Agent、打包器与 Ark 完成原生发布。桌面类型、lint、1023 项工作区单测和 40 项工程测试通过。独立打包示例最初命中了失效的默认 pnpm 路径，在独立 Corepack 缓存激活锁定版本后，SDK 4 项和打包 20 项通过。界面测试使用独立回环服务提供 Browser 包文件，验证 Chromium 下载的扩展与归档一致。浏览器双引擎、窗口和 AI 配置合计 11 项通过。另跑枚举字典、动效、主按钮与临时密码共 26 项，全部通过。325 项为完整测试目录的发现数量。
 - 在独立检出目录运行 `scripts/verify/verify-app.sh`，分批通过 24 个系统包和 11 个独立应用的验收。并发初测时 Board、Browser、Mind 各有一项 HTTP 请求超出 10 秒。保留原限时和断言，改用 `TMPDIR=/dev/shm` 和独立暂存目录复测。Browser 音频测试曾超出 5 秒，Mind 原生发布曾中断。单包重跑通过，Browser 和 Mind 的前端测试分别通过 46 项和 24 项，前端构建文件与本地源归档逐字节一致。Browser 常规测试跳过的 `DesktopFrame` 已在 Chrome、Xvfb 与 Selkies 2.3.2 下补测，152 项全通过，另测个人模式 1 项通过。
 - 使用交付的原生内核、桌面与本地源里的两个 AI 系统包程序，在隔离环境运行 `bash scripts/verify/offline-install.sh`。通过 `HARBOR_OFFLINE_STAGE` 指向含 24 个候选包的父目录，通过 `HARBOR_AI_RUNTIME_BASELINE_STAGE` 指向 1.3.0 的解包目录。使用临时签名，核对 AI Runtime 1.3.0 → 1.4.0 → 1.3.0 的进程与版本。两次启动均确认 24 个包就绪，离线安装与 5 项备份恢复测试通过。
 - [Agent 升级演练](#编程助手与团队验收)使用真实 Native AOT 服务与回环模型，分别从 1.11.0、1.12.0 升至 1.13.0，再恢复旧版本和数据。另在断网环境用本地源签名包中的原生程序演练 Browser 0.2.12 → 0.2.14 和 Mind 0.1.12 → 0.1.13，检查重启后读取和恢复升级前的私库。旧登录仓保留，新个人仓按账号隔离。两个应用的测试库在各阶段均通过 SQLite 完整性检查。
 - 系统切换脚本已预检，在模拟服务环境验证正常切换、应用版本漂移后回退、停机遇数据库锁时中止。线上切换、实际应用激活、外部厂商调用及扩展商店联网安装需独立核对。
 
-### Harbor Browser 与主脑协作验收
+### MistyBerry Browser 与主脑协作验收
 
 - Browser 0.2.14 与 Mind 0.1.13 按[多浏览器协作决策](adr/0071-browser-connect.md)和[界面对照](../apps/harbor-browser/design-qa.md)验收。按[扩展构建](../apps/harbor-browser/connect/README.md)比对两个包内的权限、扩展文件、安装策略和完整 Dockerfile。检查包与上一版的声明，除版本外应相同。
 - 本机用真实 Chrome 加载扩展，在相同资料下配对。过期或用过的码不能再次连接。对本地受控网页分别选择「只读共享此页」和「允许读取和滚动」，核对隐藏内容、表单和密码框的过滤，检查切换标签、导航、停止共享和断开管理窗口。多设备同名时核对编号，目标离线必须拒绝动作。无权账号、个人会话、已接管窗口均不得供主脑选择。
@@ -350,12 +350,12 @@ node apps/harbor-mind/tests/workshop.mjs
 - Browser 0.2.12 按[会话授权与桌面文件选择](adr/0067-browser-desktop-portal.md)验收。在 `apps/harbor-browser/media` 运行 `go test ./...` 和 `go vet ./...`。核对文件选择仅回传本次暂存的文件，首次读取旧书签不触发导入。同仓个人和协作会话分别测试内网访问，一方授权不影响另一方，撤销和关闭后再访问应被拒绝。永久禁区仍须阻断。
 - Browser 0.2.12 的管理窗口与无标题栏验收在 `web/` 下先运行 `pnpm build:shell`，再运行 `HARBOR_BROWSER_STAGE=/绝对路径/harbor-browser HARBOR_TEST_WEB_SERVER_COMMAND="pnpm preview:shell" pnpm test:browser tests/window-settings.spec.ts tests/browser-launcher.spec.ts --workers=1`。候选目录应包含 `manifest.json` 和 `web/`。使用实际 Shell 和候选前端，模拟账号、内核会话与媒体流。核对深浅色、启动时不建会话、可选起始网址、继续会话、按网址打开、自动折叠、还原、任务栏恢复系统标题栏、菜单跨窗口水平和垂直移动、固定、复位与确认销毁。检查左侧菜单展开为 204px、收起为 52px，上下方向键与 Home、End 能切换页面。展开管理窗口时浏览画面保留且不接受输入。点返回或按 Esc 收起，确认未增加连接数，探索舱地址草稿仍在。检查只有 Selkies 的活动工具栏显示一个关闭浏览器按钮，原生最小化、最大化和还原事件只影响发起操作的窗口。核对内网授权图标在声音之前，确认框显示当前仓名且没有输入框，取消不创建授权。左侧只有四个入口，会话仓与代理可在浏览器页展开。Ctrl+D 应只发一次原生快捷键，收到书签版本变更后刷新收藏。鼠标侧键仅向活动会话发送前进和后退。无本地拖动手势的位移消息应被忽略。
 - 在有本机 Chrome、Xvfb、xrandr 和已发布 netbridge 的环境运行 `bash apps/harbor-browser/tests/selkies-desktop.sh /绝对路径/selkies`，使用 Selkies 2.3.2。验证原生按钮、两种尺寸下的页面视口、标签切换和最后窗口退出。另在真实 Docker 内复测授权、无网隔离、音频、关闭回收和普通观看连接断开后的重连。
-- 真实 Selkies 测试时，使用隔离的测试桌面和测试文本。拖动 Chrome 标题栏空白处，外窗跟随且原生画面仍贴合。验证松开后能继续点击原生按钮。Ctrl+V 在地址栏中只粘贴一次，选中后 Ctrl+C 回传同样的中英文。未请求、其他观看者、超限、敏感标记和非文本数据不得写入本地。通过网页选择上传，分别用 HarborOS 文件和此设备选择文件，验证多选、同名文件、取消、超限、分块错序及跨账号隔离。点击星标或按 Ctrl+D 保存，再改名、删除，核对本地同步。
+- 真实 Selkies 测试时，使用隔离的测试桌面和测试文本。拖动 Chrome 标题栏空白处，外窗跟随且原生画面仍贴合。验证松开后能继续点击原生按钮。Ctrl+V 在地址栏中只粘贴一次，选中后 Ctrl+C 回传同样的中英文。未请求、其他观看者、超限、敏感标记和非文本数据不得写入本地。通过网页选择上传，分别用 MistyBerry 文件和此设备选择文件，验证多选、同名文件、取消、超限、分块错序及跨账号隔离。点击星标或按 Ctrl+D 保存，再改名、删除，核对本地同步。
 - Browser 0.2.12 用 `node apps/harbor-browser/tests/scout-browser.mjs <候选应用目录>` 检查悬浮菜单、探索舱及配置入口。使用候选包页面、回环服务及模拟会话，核对顶边唤出、自动收起、固定且重新加载、拖动、性能面板、引擎切换和 320、480、760 像素宽窗口。窄窗临时展开侧栏并选择探索舱后应自动收起，放宽窗口应恢复文字导航。容器画面与系统沙箱画面的边界应始终等于应用内容区。可将 `HARBOR_BROWSER_QA_DIR` 指向已有临时目录保存界面截图。
 - Browser 0.2.4 按[镜像构建决策](adr/0062-browser-image-build.md)检查选择引擎时的取消、短时提权、已有镜像复用、并发构建和授权范围。未提权、主脑和委托请求不得构建。用隔离 Docker 主机验证缺少镜像时的在线构建，检查自检容器无网、无挂载宿主目录、退出后回收。模拟下载或自检失败，确认原设置保留。另测有预置依赖的构建，分别记录两条路径的结果。复测期间从另一窗口切回系统沙箱，确认构建结束不会恢复授权。
 - Browser 0.2.2 在隔离的 Chrome 桌面使用 550 Hz 合成测试音，在纯 HTTP 下分别验证 H.264 WebRTC 和阻断协商后的 JPEG。点击扬声器前无音频数据，开启后检查解码采样率、声道和过零频率，关闭后播放停止。断线重连与切换会话后保持静音。用真实 Docker 时另按[验证和回退](../apps/harbor-browser/README.md#验证和回退)检查容器进程及挂载。复测多标签时对照 cgroup 的任务数峰值、创建拒绝次数和内存事件。
 - Browser 0.2.1 的[实时性能](../apps/harbor-browser/README.md#实时性能)复核使用非安全 HTTP 双源页面、临时模拟 Shell、回环测试后端和真实 Chrome、Xvfb、Selkies 2.3.2。接入候选包的前端和媒体进程，播放相同的 960×600 彩色方格滚动页。每隔约 1.1 秒读取面板，排除前两次，余下 10 次的中位数为 WebRTC 2.88 Mbps、26 FPS，模拟协商失败后 JPEG 16.23 Mbps、31 次画布更新每秒。分条绘制不等同于完整帧。另在视频播放中切断连接，确认 JPEG 恢复。该记录不涵盖真实 Docker 配额、生产网关或目标网站。部署后分别检查局域网 UDP 可达和受限时的表现。
-- [Harbor Browser 双引擎验收](../apps/harbor-browser/README.md#selkies) 分开记录本机真实桌面联测和实际 Docker 部署验收。检查配置时一次提权、取消授权、提权到期后的桌面和主脑新建、跨账号隔离、复用、旧库升级、换镜像拒绝与重新授权、隐私幕布、个人仓封存、容器清理与回退。
+- [MistyBerry Browser 双引擎验收](../apps/harbor-browser/README.md#selkies) 分开记录本机真实桌面联测和实际 Docker 部署验收。检查配置时一次提权、取消授权、提权到期后的桌面和主脑新建、跨账号隔离、复用、旧库升级、换镜像拒绝与重新授权、隐私幕布、个人仓封存、容器清理与回退。
 
 #### 0.2.13 隔离联测
 
@@ -365,13 +365,13 @@ node apps/harbor-mind/tests/workshop.mjs
 
 #### 0.2.12 合并前复核
 
-从暂存区导出独立源码目录复测。使用 .NET 11.0.100、Node 22.22.1、pnpm 10.26.0、Go 1.27.5 和系统 Chrome。在仓库根目录执行 `HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-harbor-os.sh`，另按本节运行 Browser 专项。
+从暂存区导出独立源码目录复测。使用 .NET 11.0.100、Node 22.22.1、pnpm 10.26.0、Go 1.27.5 和系统 Chrome。在仓库根目录执行 `HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-mistyberry.sh`，另按本节运行 Browser 专项。
 
 - 首轮内核本地唤醒测试超时。复用同一版 AI 运行时的原生发布目录后，嵌套临时目录造成 5 项 Unix 套接字路径过长。按[提交前复测环境](#提交前复测环境)缩短临时路径后，273 项内核测试全部通过。SDK 的独立打包测试在工作区外遇到系统 Corepack 默认版本缺少入口文件。在隔离的 `COREPACK_HOME` 内用 `corepack prepare pnpm@10.26.0 --activate` 固定版本后重跑。
 - 扩展扫描覆盖 731 个 C# 文件。注释、样式、Native AOT 与 SQLite 边界检查通过。内核、Host Agent、打包器和 Ark 的 Linux x64 发布通过。重新导出的桌面 SDK 1.5.0 与 34 个前端应用锁定的归档逐字节一致。
 - 桌面工作区通过 1,019 项单测、39 项工程测试、4 项 SDK 测试和 20 项打包测试。Playwright 发现 325 项，脚本选定的 26 项 Chrome 测试全部通过。其余用例按改动范围另测。
 - 在 `apps/harbor-browser/media` 执行 `go mod verify`、`go vet ./...` 和 `go test -mod=readonly -race ./...`，两个包均通过。使用 SQLite 3.46.1 和两个模拟账号，分别验证空库、从迁移 0004 升级至 0006、事务回滚和备份恢复。升级保留个人归档字段及收藏，协作归档字段为空，旧内网授权清零。
-- 24 个系统包和 11 个独立应用的候选清单与源码一致。四路并行时，Harbor Code 的 Vue 模板用例超过 5 秒，整批脚本返回 123，其他 34 个应用通过。将 `HARBOR_STAGE_PARENT` 指向新建的空目录，执行 `VITEST_MAX_WORKERS=2 bash scripts/verify/verify-app.sh apps/harbor-code/manifest.json`。9 项后端和 382 项前端测试、候选包检查及无网验收全部通过，复测目录内容与首轮构建一致。35 个应用均已分项通过。
+- 24 个系统包和 11 个独立应用的候选清单与源码一致。四路并行时，MistyBerry Code 的 Vue 模板用例超过 5 秒，整批脚本返回 123，其他 34 个应用通过。将 `HARBOR_STAGE_PARENT` 指向新建的空目录，执行 `VITEST_MAX_WORKERS=2 bash scripts/verify/verify-app.sh apps/harbor-code/manifest.json`。9 项后端和 382 项前端测试、候选包检查及无网验收全部通过，复测目录内容与首轮构建一致。35 个应用均已分项通过。
 - Browser 前端 46 项单测通过。常规后端检查通过 141 项，跳过需要真实桌面的 1 项。按上文使用 Selkies 和 Xvfb 补测，142 项全过，个人窗口专项也通过。使用候选前端运行窗口、浏览器和手机投递三个 Playwright 文件，共 11 项通过。
 - 并行构建期间，探索舱先遇到回环服务启动超时，重试时文字分享请求用了 33 秒。用 `TMPDIR=/dev/shm` 运行 `scout-browser.mjs`，三种分享请求均在 6 毫秒内返回，浮动条和探索舱检查通过。用用户可执行运行时目录复测 `development-page.mjs` 通过。未放宽断言和超时。
 - 已验签的 0.2.12 包与原签名前目录的 43 个载荷文件逐字节一致。隔离重建的清单、前端、媒体与文件选择程序相符，Native AOT 服务和窗口桥的字节有差异，窗口桥的沙箱副本和镜像构建归档也随之变化。补齐相同的源码版本号仍未复现完全相同的二进制。保留原签名包，复测未替换制品或更新生产服务。
@@ -379,7 +379,7 @@ node apps/harbor-mind/tests/workshop.mjs
 #### 容器联测与部署记录
 
 - Browser 0.2.12 使用候选包中的服务、窗口桥和文件选择服务，在断外网的 Ubuntu 虚拟机用 Docker 29.10.2 与本地 0.2.2 镜像文件系统联测。测试程序模拟内核 SDK、提权与 MCP 分派。一次授权后，同一匿名仓并行启动个人和协作容器，分别在前台允许内网访问后，两个 Chrome 均打开了隔离测试页。个人会话通过原生文件选择器接收分块上传的文件，网页读出了预期的名称与内容。通过 Ctrl+D 保存的书签出现在当前账号，前进与后退返回预期页面。检查脚本核对了调试参数、挂载和进程。个人会话的观察、交互和接管返回 404。协作会话可复用、截图和向下滚动 360 像素，接管后观察返回 423。结束后容器数归零。该测试未使用生产账号或经主脑对话入口转发。
-- Harbor Mind 0.1.12 与 Browser 0.2.0 已在隔离 Ubuntu 虚拟机上通过真实 Docker 29.10.2、Chrome 159 和 Selkies 2.3.2 联测。临时账号配置引擎并单独放行测试页的内网地址和端口。随后通过主脑 `/turns` 发送[前台文字指令](../apps/harbor-mind/README.md#0112-浏览器指令)，使用无提权身份新建匿名会话，测试页记录向下滚动 360 像素。人工接管后观察返回 423。用[容器检查脚本](../apps/harbor-browser/tests/selkies-docker.sh)核对进程和隔离配置，关闭后确认容器与桥接目录已回收。生产安装、桌面提权交互与真实账号需另验。
+- MistyBerry Mind 0.1.12 与 Browser 0.2.0 已在隔离 Ubuntu 虚拟机上通过真实 Docker 29.10.2、Chrome 159 和 Selkies 2.3.2 联测。临时账号配置引擎并单独放行测试页的内网地址和端口。随后通过主脑 `/turns` 发送[前台文字指令](../apps/harbor-mind/README.md#0112-浏览器指令)，使用无提权身份新建匿名会话，测试页记录向下滚动 360 像素。人工接管后观察返回 423。用[容器检查脚本](../apps/harbor-browser/tests/selkies-docker.sh)核对进程和隔离配置，关闭后确认容器与桥接目录已回收。生产安装、桌面提权交互与真实账号需另验。
 - 2027-01-01 按[升级说明](deployment.md#浏览器双引擎与主脑升级)复核本机部署。Browser 0.2.0 与 Mind 0.1.12 均已验签，索引大小和摘要与归档一致，升级后两款应用均已启用。内核存活与就绪检查通过，HostAgent 与 Docker 运行中，镜像已预置。用已安装的前端资源、临时私库和模拟 Shell 核对了引擎下拉框、取消和重新授权。真实账号在这台主机上的主脑建会话与操作仍需单独验收。
 - [探索舱验收](../apps/harbor-browser/README.md#本地检查) 分别覆盖来源授权、限频、撤权、接管、交还与手机投递。回环模拟环境不代替真实站点或登录验证。
 
@@ -665,7 +665,7 @@ node apps/harbor-agent/tests/smoke.mjs "$HARBOR_STAGE_PARENT/harbor-agent/server
 
 ```bash
 export HARBOR_CANDIDATE_DIR="$(mktemp -d)/candidates"
-HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-harbor-os.sh
+HARBOR_VERIFY_BROWSER=1 HARBOR_VERIFY_JOBS=4 bash scripts/verify/verify-mistyberry.sh
 probe="$(mktemp -d)"
 export HARBOR_SDK_DIR="$PWD/.artifacts/sdk"
 cli="$PWD/sdk/Harbor.Packager/bin/Release/net11.0/linux-x64/publish/harbor-packager"
@@ -716,7 +716,7 @@ bash scripts/verify/forge-sandbox-verify.sh --build-source apps/harbor-devkit --
 - `LocalTextEmbeddingTests` 在 `/var/lib/harbor-os/models/bge-small-zh-v1.5/manifest.json` 存在时执行真实 `bge-small-zh-v1.5` 推理并断言 512 维单位向量与中文语义区分度；若 CI 环境未部署模型目录，则安全跳过真实权重用例并保留错误码断言。
 - 以下项目仍需在真实目标硬件与授权数据环境下单独执行人工验收，**不得以合成数据或隔离单测替代**：真实多盘 SMART/拔盘与物理断电故障矩阵、经授权的 >=500 张家庭照片真实图库检索召回与隐私误杀率评估。
 
-## Harbor Agent 工作区交互验收
+## MistyBerry Agent 工作区交互验收
 
 按[七阶段计划](ai-roadmap.md)核对以下场景。生产账号、外部 OAuth 和真实模型费用单独验收。
 

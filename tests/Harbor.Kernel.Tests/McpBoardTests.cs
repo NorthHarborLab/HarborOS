@@ -16,7 +16,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证 Harbor Board 个人白板七项静态 MCP 工具的目录契约, 多行字段, 防直连绕过, 后台只读分立与白名单投影
+/// 验证 MistyBerry Board 个人白板七项静态 MCP 工具的目录契约, 多行字段, 防直连绕过, 后台只读分立与白名单投影
 /// </summary>
 public sealed class McpBoardTests : IDisposable
 {
@@ -307,10 +307,10 @@ public sealed class McpBoardTests : IDisposable
                 var createWsArgs = new JsonObject
                 {
                     ["operationId"] = "33333333333333333333333333333333",
-                    ["name"] = "Harbor 研发看板",
+                    ["name"] = "MistyBerry 研发看板",
                     ["description"] = "第一行说明\n第二行目标",
                     ["tagsCsv"] = "harbor,aot,mcp",
-                    ["linkedPath"] = "/home/bob/HarborOS",
+                    ["linkedPath"] = "/home/bob/MistyBerry",
                     ["linkedUrl"] = "https://harbor.example.test/board",
                 };
                 var createWsResult = await CallSingleToolAsync(fgClient, "fg-board-2", "board.workspaces.create", createWsArgs);
@@ -345,7 +345,7 @@ public sealed class McpBoardTests : IDisposable
                     ["remindAtMs"] = 1_760_043_200_000L,
                     ["estimatedMinutes"] = 90,
                     ["dependsOnTaskId"] = "task_seed_0",
-                    ["linkedPath"] = "/home/bob/HarborOS/kernel",
+                    ["linkedPath"] = "/home/bob/MistyBerry/kernel",
                     ["linkedUrl"] = "https://harbor.example.test/tasks/1",
                 };
                 var createTaskResult = await CallSingleToolAsync(fgClient, "fg-board-3", "board.tasks.create", createTaskArgs);
@@ -449,7 +449,7 @@ public sealed class McpBoardTests : IDisposable
                     new HarborPackageManifest(
                         1,
                         "harbor-board",
-                        "Harbor Board Dev",
+                        "MistyBerry Board Dev",
                         "Dev session",
                         "0.1.0",
                         "icon.svg",

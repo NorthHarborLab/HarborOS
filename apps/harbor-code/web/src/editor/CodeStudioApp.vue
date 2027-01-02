@@ -979,14 +979,14 @@ onBeforeUnmount(() => {
               <div class="cs-status-card-header">
                 <div class="cs-status-card-heading">
                   <ShieldAlert :size="18" />
-                  <h2 class="cs-status-card-title">无法访问 Harbor Code</h2>
+                  <h2 class="cs-status-card-title">无法访问 MistyBerry Code</h2>
                 </div>
                 <span class="cs-status-pill is-danger">权限受限</span>
               </div>
               <small class="cs-status-card-desc">
                 当前账号未获授
                 <code>dev.editor/read</code>
-                权限，请联系系统管理员在权限管理中分配 Harbor Code 读取权限。
+                权限，请联系系统管理员在权限管理中分配 MistyBerry Code 读取权限。
               </small>
             </div>
           </div>

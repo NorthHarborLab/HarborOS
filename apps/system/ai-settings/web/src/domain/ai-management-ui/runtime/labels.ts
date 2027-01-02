@@ -344,7 +344,7 @@ export const t = createTranslator({
     "en-US": "No items discovered",
   },
   managedMcpOnly: {
-    "zh-CN": "当前引擎没有提供原生 MCP 服务清单。可在同步预览中查看 Harbor 托管的服务。",
+    "zh-CN": "当前引擎没有提供原生 MCP 服务清单。可在同步预览中查看 MistyBerry 托管的服务。",
     "en-US":
       "Native MCP discovery is unavailable for this engine. Review Harbor-managed services in the sync preview.",
   },

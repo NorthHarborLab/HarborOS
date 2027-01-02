@@ -1,8 +1,8 @@
-# HarborOS 桌面模块 SDK（`@harbor/desktop-sdk`）
+# MistyBerry 桌面模块 SDK（`@harbor/desktop-sdk`）
 
 当前基线版本为 **`1.6.1`**。现行架构契约、版本兼容矩阵与决策见 [SDK 契约](../../../docs/sdk.md)、[软件包生命周期（`.hpkg` + `manifest.json`）](../../../docs/packaging.md)、[前端规范](../../../docs/frontend.md)、[UI 视觉设计规范](../../../docs/ui-design-system.md)、[ADR 0036](../../../docs/adr/0036-sdk-layout-motion-and-ecosystem-v2.md) 与 [ADR 0039](../../../docs/adr/0039-zero-dependency-motion-engine.md)。
 
-`@harbor/desktop-sdk` 是 `HarborOS Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/harbor-desktop-sdk-1.6.1.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
+`@harbor/desktop-sdk` 是 `MistyBerry Desktop` 宿主外壳（`:81`）与所有 `.hpkg` 软件包前端（`:82` 只读静态沙箱 / `:83` 本地预览代理）之间的唯一版本化契约边界。正式应用在各自 `web/vendor/harbor-desktop-sdk-1.6.1.tgz` 固定归档（既有 `1.2.0` 历史归档严格保持字节不可变），通过 `pnpm-lock.yaml` 锁定依赖，并配合项目根目录 `manifest.json` 与 `harbor-packager` 构建签名生成 `.hpkg` 安装包（历史 `desktop-package` CLI 与 `manifest.mjs` 仅保留作独立前端工具链向后兼容，新软件包统一使用 `.hpkg` + `manifest.json` 规范）。
 
 ---
 

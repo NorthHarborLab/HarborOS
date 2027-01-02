@@ -56,7 +56,7 @@ function hasUserActivation(win: Window): boolean {
 }
 
 /**
- * Installs a Chromium-safe History API sentinel on the HarborOS desktop Shell.
+ * Installs a Chromium-safe History API sentinel on the MistyBerry desktop Shell.
  *
  * Why staged activation matters:
  * Chromium's History Manipulation Intervention marks any history entry that was pushed without

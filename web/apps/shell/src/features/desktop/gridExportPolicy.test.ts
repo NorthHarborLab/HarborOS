@@ -19,7 +19,7 @@ const app: AppManifest = {
 };
 
 describe("grid export policy", () => {
-  it("disables field-level RBAC export restrictions in HarborOS", () => {
+  it("disables field-level RBAC export restrictions in MistyBerry", () => {
     expect(gridExportAccess(app, "users.list")).toBeUndefined();
     expect(gridExportAccess({ ...app, userManagement: true }, "users.sessions")).toBeUndefined();
     expect(gridExportAccess({ ...app, userManagement: true }, "users.devices")).toBeUndefined();

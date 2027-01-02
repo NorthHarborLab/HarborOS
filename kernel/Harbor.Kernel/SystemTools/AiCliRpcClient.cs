@@ -974,7 +974,7 @@ internal sealed class AiCliRpcClient : IAsyncDisposable
 /// <summary>
 /// 描述执行本机 CLI 操作的目标 Linux 用户身份快照
 /// </summary>
-/// <param name="AccountId">HarborOS 账号雪花标识</param>
+/// <param name="AccountId">MistyBerry 账号雪花标识</param>
 /// <param name="LinuxUid">目标 Linux 数字 UID</param>
 /// <param name="Username">目标 Linux 用户名</param>
 /// <param name="HomeDirectory">目标 Linux 用户主目录</param>

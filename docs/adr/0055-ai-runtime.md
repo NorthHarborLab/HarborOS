@@ -1,4 +1,4 @@
-# 0055 独立的 Harbor AI Runtime 系统服务
+# 0055 独立的 MistyBerry AI Runtime 系统服务
 
 状态为已实施。延续 [0004](0004-unified-ai-cli-runtime.md) 与 [0054](0054-codex-interactions.md)。模型和 CLI 厂商协议的变化不应触发桌面停机。
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://harboros.local/schemas/manifest.schema.json",
-  "title": "HarborOS Package Manifest",
-  "description": "Authoritative installation manifest contract (manifest.json) for HarborOS .hpkg packages",
+  "title": "MistyBerry Package Manifest",
+  "description": "Authoritative installation manifest contract (manifest.json) for MistyBerry .hpkg packages",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -182,7 +182,7 @@
       ]
     },
     "backup": {
-      "description": "Optional Harbor Backup data paths and consistency hook endpoints",
+      "description": "Optional MistyBerry Backup data paths and consistency hook endpoints",
       "anyOf": [
         {
           "$ref": "#/$defs/backupSpec"
@@ -727,7 +727,7 @@
       "additionalProperties": false,
       "properties": {
         "includePaths": {
-          "description": "Relative data paths included in Harbor Backup",
+          "description": "Relative data paths included in MistyBerry Backup",
           "anyOf": [
             {
               "type": "array",

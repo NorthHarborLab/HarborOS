@@ -12,7 +12,7 @@ namespace Harbor.HostBridge.Network;
 public sealed class HostWireGuardManager
 {
     /// <summary>
-    /// 定义全局默认路由模式下与 Harbor Ladder 物理隔离的 WireGuard 专属策略路由表编号 51820
+    /// 定义全局默认路由模式下与 MistyBerry Ladder 物理隔离的 WireGuard 专属策略路由表编号 51820
     /// </summary>
     public const int DefaultPolicyRoutingTable = 51820;
 
@@ -654,7 +654,7 @@ public sealed class HostWireGuardManager
     /// </summary>
     /// <param name="table">表名 filter 或 nat</param>
     /// <param name="parentChain">挂载点父链名 FORWARD 或 POSTROUTING</param>
-    /// <param name="customChain">Harbor WireGuard 自定义链名</param>
+    /// <param name="customChain">MistyBerry WireGuard 自定义链名</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>异步任务</returns>
     private async Task EnsureIptablesChainAndJumpAsync(
@@ -864,7 +864,7 @@ public sealed class HostWireGuardManager
                 throw new HostBridgeException(
                     400,
                     "invalid_custom_table",
-                    "自定义策略路由表编号必须为 1..65535 内的非保留表号且避开系统与 Harbor Ladder 保留表 (52/220/253..255/20442)");
+                    "自定义策略路由表编号必须为 1..65535 内的非保留表号且避开系统与 MistyBerry Ladder 保留表 (52/220/253..255/20442)");
             }
         }
 

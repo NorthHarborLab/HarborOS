@@ -8,7 +8,7 @@ import { directCall } from "./helpers/sdk";
 
 // Exercise a packaged independent app in the real Shell. Only the kernel and remote stream are mocked.
 const stage = process.env.HARBOR_BROWSER_STAGE;
-test.skip(!stage, "Set HARBOR_BROWSER_STAGE to a built Harbor Browser package directory");
+test.skip(!stage, "Set HARBOR_BROWSER_STAGE to a built MistyBerry Browser package directory");
 // Chromium sends downloads outside page.route. Serve the signed package on a separate origin.
 const assets = createServer();
 let origin: string;
@@ -399,7 +399,7 @@ for (const engine of ["selkies", "native"]) {
         session: { ...session, pickerId: "a".repeat(32), pickerMultiple: true },
       });
       const pickerDialog = f.getByRole("dialog").filter({ hasText: "选择上传文件" });
-      await expect(pickerDialog.getByRole("button", { name: "HarborOS 文件" })).toBeVisible();
+      await expect(pickerDialog.getByRole("button", { name: "MistyBerry 文件" })).toBeVisible();
       if (process.env.HARBOR_BROWSER_QA_DIR) {
         await pickerDialog.screenshot({
           path: join(process.env.HARBOR_BROWSER_QA_DIR, "selkies-picker.png"),

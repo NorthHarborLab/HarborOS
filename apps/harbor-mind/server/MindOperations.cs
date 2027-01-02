@@ -314,12 +314,12 @@ internal sealed partial class MindCortexService
             {
                 if (start)
                 {
-                    await client.UpsertTaskAsync(new(taskId, "Harbor Mind · Soma CPU", "running", Cancellable: true), ct);
+                    await client.UpsertTaskAsync(new(taskId, "MistyBerry Mind · Soma CPU", "running", Cancellable: true), ct);
                 }
                 var changed = await _store.SetWakeTaskAsync(account, generation, current, start ? taskId : null, ct);
                 if (!start || !changed)
                 {
-                    await client.UpsertTaskAsync(new(taskId, "Harbor Mind · Soma CPU", "cancelled"), ct);
+                    await client.UpsertTaskAsync(new(taskId, "MistyBerry Mind · Soma CPU", "cancelled"), ct);
                 }
                 if (!changed)
                 {

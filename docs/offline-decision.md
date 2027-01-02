@@ -51,7 +51,7 @@ bash scripts/decision/import.sh "$cache" "$work/decision-models"
 
 ## 复测
 
-先在根目录执行 `dotnet restore HarborOS.slnx --locked-mode`。在每台受测主机上分别运行以下命令。脚本验证原始归档、创建临时模型目录、启动真实禁网工作器，记录处理器与运行环境，结束后删除临时目录。需保留控制台输出。本轮第二组按约定使用同机单个逻辑 CPU，不能代表低功耗实机的功耗、热限制或时延。下方第二条命令要求当前进程允许在逻辑 CPU 4 上运行，其他主机应按可用编号调整。
+先在根目录执行 `dotnet restore MistyBerry.slnx --locked-mode`。在每台受测主机上分别运行以下命令。脚本验证原始归档、创建临时模型目录、启动真实禁网工作器，记录处理器与运行环境，结束后删除临时目录。需保留控制台输出。本轮第二组按约定使用同机单个逻辑 CPU，不能代表低功耗实机的功耗、热限制或时延。下方第二条命令要求当前进程允许在逻辑 CPU 4 上运行，其他主机应按可用编号调整。
 
 ```bash
 bash scripts/decision/verify.sh "$cache"

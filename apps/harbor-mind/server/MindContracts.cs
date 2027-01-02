@@ -593,7 +593,7 @@ public sealed record MindOverviewResponse(
     [property: JsonPropertyName("drillState")] string DrillState = "none");
 
 /// <summary>
-/// 为 Harbor Mind 独立后端全部请求与响应契约生成零反射 Native AOT 序列化上下文
+/// 为 MistyBerry Mind 独立后端全部请求与响应契约生成零反射 Native AOT 序列化上下文
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

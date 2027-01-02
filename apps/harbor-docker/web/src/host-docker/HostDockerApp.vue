@@ -280,7 +280,7 @@ async function handleManualElevate(): Promise<void> {
   if (sudoBusy.value) return;
   sudoBusy.value = true;
   try {
-    const next = await client.sudo.requestElevation(t("使用 Harbor Docker 管理宿主机 Docker"));
+    const next = await client.sudo.requestElevation(t("使用 MistyBerry Docker 管理宿主机 Docker"));
     applySudoStatus(next);
     await feedback.tip.success(t("已开启短时 Sudo 管理员提权"));
   } catch (error) {
@@ -681,7 +681,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="hd-app" data-testid="host-docker-app">
     <section v-if="widget" class="hd-widget">
-      <strong>Harbor Docker</strong>
+      <strong>MistyBerry Docker</strong>
       <span>{{ engineLabel }}</span>
       <span v-if="overview?.available" class="hd-num">
         {{ overview.containersRunning }} / {{ overview.containersTotal }} {{ t("容器运行中") }}
@@ -706,7 +706,7 @@ onBeforeUnmount(() => {
           :model-value="activeTab"
           v-model:collapsed="sidebarCollapsed"
           :items="navItems"
-          :aria-label="t('Harbor Docker 功能导航')"
+          :aria-label="t('MistyBerry Docker 功能导航')"
           :loading="loading.visible.value"
           :loading-text="loading.text.value"
           :content-padding="false"

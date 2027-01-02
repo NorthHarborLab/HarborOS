@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "harbor-db",
-  "name": "Harbor DB",
+  "name": "MistyBerry DB",
   "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，提供可视化表/视图/函数/权限设计器、交互式事务数据工作台、结构与数据同步、流式导入导出及 Redis 键值管理。",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "icon": "harbor:db-studio",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },
@@ -14,13 +14,13 @@
   "fileHandlers": [
     {
       "id": "open-sqlite-file",
-      "name": "用 Harbor DB 打开",
+      "name": "用 MistyBerry DB 打开",
       "icon": "lucide:Database",
       "extensions": [".db", ".sqlite", ".sqlite3", ".sql"],
       "supportsDirectories": false,
       "locales": {
-        "zh-CN": { "name": "用 Harbor DB 打开", "description": "只读浏览 SQLite 文件或编辑 SQL 脚本" },
-        "en-US": { "name": "Open in Harbor DB", "description": "Browse a SQLite database in read-only mode or edit a SQL script" }
+        "zh-CN": { "name": "用 MistyBerry DB 打开", "description": "只读浏览 SQLite 文件或编辑 SQL 脚本" },
+        "en-US": { "name": "Open in MistyBerry DB", "description": "Browse a SQLite database in read-only mode or edit a SQL script" }
       }
     }
   ],
@@ -28,10 +28,10 @@
     {
       "id": "open-sqlite-file",
       "name": "打开 SQLite 文件",
-      "description": "在 Harbor DB 中浏览已授权的 SQLite 文件",
+      "description": "在 MistyBerry DB 中浏览已授权的 SQLite 文件",
       "locales": {
-        "zh-CN": { "name": "打开 SQLite 文件", "description": "在 Harbor DB 中浏览已授权的 SQLite 文件" },
-        "en-US": { "name": "Open SQLite file", "description": "Browse an authorized SQLite file in Harbor DB" }
+        "zh-CN": { "name": "打开 SQLite 文件", "description": "在 MistyBerry DB 中浏览已授权的 SQLite 文件" },
+        "en-US": { "name": "Open SQLite file", "description": "Browse an authorized SQLite file in MistyBerry DB" }
       }
     }
   ],
@@ -47,7 +47,7 @@
     }
   ],
   "locales": {
-    "zh-CN": { "name": "Harbor DB", "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，提供可视化表/视图/函数/权限设计器、交互式事务数据工作台、结构与数据同步、流式导入导出及 Redis 键值管理。" },
-    "en-US": { "name": "Harbor DB", "description": "Manage SQLite, PostgreSQL, MySQL and Redis connections with visual designers, stateful transactions, structure/data sync, streaming import/export and Redis tools." }
+    "zh-CN": { "name": "MistyBerry DB", "description": "管理 SQLite、PostgreSQL、MySQL 与 Redis 连接，提供可视化表/视图/函数/权限设计器、交互式事务数据工作台、结构与数据同步、流式导入导出及 Redis 键值管理。" },
+    "en-US": { "name": "MistyBerry DB", "description": "Manage SQLite, PostgreSQL, MySQL and Redis connections with visual designers, stateful transactions, structure/data sync, streaming import/export and Redis tools." }
   }
 }

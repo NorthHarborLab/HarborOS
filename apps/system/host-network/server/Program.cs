@@ -176,13 +176,13 @@ internal static class Program
             UnauthorizedAccessException => new NetworkError(
                 StatusCodes.Status401Unauthorized,
                 "caller_required",
-                "缺少有效的 Harbor 调用方身份认证上下文",
-                "Valid Harbor caller identity context is required"),
+                "缺少有效的 MistyBerry 调用方身份认证上下文",
+                "Valid MistyBerry caller identity context is required"),
             HarborSdkException sdkEx => new NetworkError(
                 sdkEx.StatusCode is >= 400 and <= 599 ? sdkEx.StatusCode : StatusCodes.Status502BadGateway,
                 string.IsNullOrWhiteSpace(sdkEx.ErrorCode) ? "sdk_error" : sdkEx.ErrorCode,
-                string.IsNullOrWhiteSpace(sdkEx.Message) ? "调用 Harbor 内核系统能力失败" : sdkEx.Message,
-                string.IsNullOrWhiteSpace(sdkEx.Message) ? "Harbor kernel SDK call failed" : sdkEx.Message),
+                string.IsNullOrWhiteSpace(sdkEx.Message) ? "调用 MistyBerry 内核系统能力失败" : sdkEx.Message,
+                string.IsNullOrWhiteSpace(sdkEx.Message) ? "MistyBerry kernel SDK call failed" : sdkEx.Message),
             BadHttpRequestException or ArgumentException or JsonException or FormatException => new NetworkError(
                 StatusCodes.Status400BadRequest,
                 "invalid_request",
@@ -196,8 +196,8 @@ internal static class Program
             HttpRequestException => new NetworkError(
                 StatusCodes.Status502BadGateway,
                 "sdk_unavailable",
-                "无法连接 Harbor 内核网络能力网关",
-                "Harbor kernel network gateway is unavailable"),
+                "无法连接 MistyBerry 内核网络能力网关",
+                "MistyBerry kernel network gateway is unavailable"),
             OperationCanceledException => new NetworkError(
                 StatusCodes.Status504GatewayTimeout,
                 "request_timeout",

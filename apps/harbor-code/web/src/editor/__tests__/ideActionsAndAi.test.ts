@@ -325,7 +325,7 @@ describe("跨文件重命名与多文件编辑应用 (打开的 Monaco 模型 + 
   });
 });
 
-describe("Harbor AI 上下文感知与 C# 三行中文 XML 注释规范", () => {
+describe("MistyBerry AI 上下文感知与 C# 三行中文 XML 注释规范", () => {
   it("当存在 Error/Warning 诊断时零网络调用返回修复与解释动作", () => {
     const model = createFakeTextModel(
       [
@@ -408,7 +408,7 @@ describe("Harbor AI 上下文感知与 C# 三行中文 XML 注释规范", () => 
     expect(docAction?.title).toBe("✨ AI 生成规范文档注释");
     expect(testAction?.title).toBe("✨ AI 生成单元测试");
 
-    // Verify system prompt enforces HarborOS 3-line Chinese XML doc rules
+    // Verify system prompt enforces MistyBerry 3-line Chinese XML doc rules
     const docPrompts = buildAiActionPrompts(docAction!);
     expect(docPrompts.systemPrompt).toContain("<summary>");
     expect(docPrompts.systemPrompt).toContain("<param");

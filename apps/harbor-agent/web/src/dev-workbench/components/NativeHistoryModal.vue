@@ -66,8 +66,8 @@ async function changeArchive() {
         current.entry.title +
         " · " +
         tAgent(
-          "这会修改本机 Codex 历史，Harbor 的会话列表保持不变。",
-          "This changes local Codex history. The Harbor session list stays unchanged.",
+          "这会修改本机 Codex 历史，MistyBerry 的会话列表保持不变。",
+          "This changes local Codex history. The MistyBerry session list stays unchanged.",
         ),
       buttons: [
         { id: "cancel", label: tAgent("取消", "Cancel"), variant: "secondary", autofocus: true },

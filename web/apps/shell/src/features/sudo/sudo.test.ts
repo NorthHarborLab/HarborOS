@@ -5,7 +5,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("HarborOS sudo api", () => {
+describe("MistyBerry sudo api", () => {
   it("reads /api/auth/me, elevates via POST /api/auth/sudo, and revokes via DELETE", async () => {
     const calls: string[] = [];
     vi.stubGlobal(

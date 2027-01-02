@@ -76,7 +76,7 @@ public sealed record HostDiskFreeRegion(
 /// <param name="TotalInodes">总 Inode 节点数量</param>
 /// <param name="FreeInodes">剩余可用 Inode 节点数量</param>
 /// <param name="MountOptions">当前活动挂载参数列表</param>
-/// <param name="IsManagedFstab">是否由 Harbor 受控 fstab 区块托管</param>
+/// <param name="IsManagedFstab">是否由 MistyBerry 受控 fstab 区块托管</param>
 /// <param name="ManagedFstabOptions">受控 fstab 中登记的选项摘要</param>
 public sealed record HostDiskMountUsage(
     int MountId,
@@ -96,7 +96,7 @@ public sealed record HostDiskMountUsage(
     string? ManagedFstabOptions);
 
 /// <summary>
-/// 表示 /etc/fstab 中 Harbor 专属托管区块内维护的单条持久化挂载配置
+/// 表示 /etc/fstab 中 MistyBerry 专属托管区块内维护的单条持久化挂载配置
 /// </summary>
 /// <param name="FsUuid">目标文件系统稳定 UUID</param>
 /// <param name="MountPoint">受控挂载目录绝对路径</param>

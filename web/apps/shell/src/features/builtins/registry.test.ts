@@ -39,7 +39,7 @@ describe("software center catalog version", () => {
   const packages = "http://desktop.test:82";
   const preview = "http://desktop.test:83";
   const config = parseConfig(
-    { osName: "HarborOS", packageOrigin: packages, devPreviewOrigin: preview },
+    { osName: "MistyBerry", packageOrigin: packages, devPreviewOrigin: preview },
     shell,
   );
   const builtin = builtinApps.find((app) => app.id === "builtin-package-manager")!;

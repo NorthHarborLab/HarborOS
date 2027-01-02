@@ -3,7 +3,7 @@ using Harbor.AppSdk;
 namespace Harbor.DataStudio;
 
 /// <summary>
-/// 注册 Harbor DB 2.0 多引擎目录内省, 表/视图/例程/用户可视化设计器, 会话监控与结构同步 Minimal API 路由
+/// 注册 MistyBerry DB 2.0 多引擎目录内省, 表/视图/例程/用户可视化设计器, 会话监控与结构同步 Minimal API 路由
 /// </summary>
 internal static class SchemaEndpoints
 {

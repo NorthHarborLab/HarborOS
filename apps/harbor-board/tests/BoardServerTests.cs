@@ -327,7 +327,7 @@ public sealed partial class BoardServerTests : IAsyncLifetime
             "/workspaces",
             new JsonObject
             {
-                ["name"] = "HarborOS Kernel Sprint",
+                ["name"] = "MistyBerry Kernel Sprint",
                 ["description"] = "Native AOT kernel and MCP tasks",
                 ["tags"] = new JsonArray("kernel", "aot"),
                 ["linkedUrl"] = "https://harboros.local/roadmap",
@@ -343,7 +343,7 @@ public sealed partial class BoardServerTests : IAsyncLifetime
             new JsonObject
             {
                 ["expectedRevision"] = 1,
-                ["name"] = "HarborOS Kernel v2",
+                ["name"] = "MistyBerry Kernel v2",
             });
         Assert.Equal(2, updated["workspace"]!["revision"]!.GetValue<long>());
 

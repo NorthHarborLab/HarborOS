@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Harbor.CSharpGuard;
 
 /// <summary>
-/// 提供 HarborOS 原生 Roslyn 静态门禁检查器, 覆盖 XML 注释完整性, 显式花括号风格与 Native AOT 架构边界
+/// 提供 MistyBerry 原生 Roslyn 静态门禁检查器, 覆盖 XML 注释完整性, 显式花括号风格与 Native AOT 架构边界
 /// </summary>
 internal static class Program
 {
@@ -89,20 +89,20 @@ internal static class Program
     }
 
     /// <summary>
-    /// 定位包含 HarborOS.slnx 的仓库根目录
+    /// 定位包含 MistyBerry.slnx 的仓库根目录
     /// </summary>
     /// <returns>仓库根目录绝对路径</returns>
     private static string FindRepositoryRoot()
     {
         var current = Directory.GetCurrentDirectory();
-        if (File.Exists(Path.Combine(current, "HarborOS.slnx")))
+        if (File.Exists(Path.Combine(current, "MistyBerry.slnx")))
         {
             return current;
         }
 
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "HarborOS.slnx")))
+            if (File.Exists(Path.Combine(dir.FullName, "MistyBerry.slnx")))
             {
                 return dir.FullName;
             }

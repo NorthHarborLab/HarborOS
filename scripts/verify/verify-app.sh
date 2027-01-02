@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-: "${HARBOR_STAGE_PARENT:?请通过 verify-harbor-os.sh 提供空的暂存父目录}"
+: "${HARBOR_STAGE_PARENT:?请通过 verify-mistyberry.sh 提供空的暂存父目录}"
 root="$(dirname "$1")"
 id="$(basename "$root")"
 echo "==> $id"

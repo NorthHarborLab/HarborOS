@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Harbor.Mind.Server;
 
 /// <summary>
-/// 启动 Harbor Mind 主脑一期 Native AOT 常驻后端, 挂载私有 mind.db 迁移, 多模态对话网关与 Soma 后台神经巡检服务
+/// 启动 MistyBerry Mind 主脑一期 Native AOT 常驻后端, 挂载私有 mind.db 迁移, 多模态对话网关与 Soma 后台神经巡检服务
 /// </summary>
 internal static class Program
 {

@@ -110,5 +110,5 @@ for i in {1..200}; do
   kill -0 "$desktop" || exit 1
   sleep 0.1
 done
-echo 'Harbor Connect did not start' >&2
+echo 'MistyBerry Connect did not start' >&2
 exit 1

@@ -1833,7 +1833,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
         rootPath: currentRootPath.value,
       });
     } catch (error) {
-      notifyError(formatEditorError(error, "唤起 Harbor Agent失败"));
+      notifyError(formatEditorError(error, "唤起 MistyBerry Agent失败"));
     }
   }
 
@@ -1964,7 +1964,7 @@ export function useCodeStudio(host: () => EditorHost | undefined, saved: () => v
         t("正在初始化工作台…", "Initializing studio…"),
       );
     } catch (error) {
-      notifyError(formatEditorError(error, "初始化 Harbor Code 宿主连接失败"));
+      notifyError(formatEditorError(error, "初始化 MistyBerry Code 宿主连接失败"));
     }
   }
 

@@ -37,7 +37,7 @@ function handleEnvChange(event: Event): void {
 </script>
 
 <template>
-  <header class="ac-toolbar" role="toolbar" :aria-label="t('Harbor ApiMan 上下文工具栏')">
+  <header class="ac-toolbar" role="toolbar" :aria-label="t('MistyBerry ApiMan 上下文工具栏')">
     <button
       type="button"
       class="button ac-icon-btn"

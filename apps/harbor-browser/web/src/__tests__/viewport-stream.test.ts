@@ -264,11 +264,11 @@ describe("Viewport coordinate mapping, binary frames, Chinese IME, and determini
     controller.handleCompositionStart();
     expect(controller.isComposing()).toBe(true);
     expect(controller.handleKeyDown({ key: "n", code: "KeyN", keyCode: 229 })).toBe(false);
-    controller.handleCompositionEnd("你好 Harbor 隐私幕布");
+    controller.handleCompositionEnd("你好 MistyBerry 隐私幕布");
     expect(controller.isComposing()).toBe(false);
     expect(JSON.parse(ws1.sent[3]!)).toEqual({
       type: "ime",
-      text: "你好 Harbor 隐私幕布",
+      text: "你好 MistyBerry 隐私幕布",
     });
 
     // Switching sessions closes ws1 and closes active ImageBitmap #2

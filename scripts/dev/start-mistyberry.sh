@@ -14,12 +14,12 @@ AGENT_PUB="${ROOT_DIR}/kernel/Harbor.HostAgent/bin/Release/net11.0/linux-x64/pub
 
 if [[ ! -x "${KERNEL_PUB}/harbor-kernel" || ! -x "${AGENT_PUB}/harbor-host-agent" ]]; then
   echo "Native AOT binaries not found; building now..."
-  bash "${ROOT_DIR}/scripts/verify/verify-harbor-os.sh"
+  bash "${ROOT_DIR}/scripts/verify/verify-mistyberry.sh"
 fi
 
 mkdir -p "${BIN_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${SOCK_DIR}"
 
-# Stop only HarborOS processes stored in .runtime/*.pid (never touch any other system or HarborWorkbench process!)
+# Stop only MistyBerry processes stored in .runtime/*.pid (never touch any other system or MistyBerry process!)
 for pid_file in "${RUNTIME_DIR}/harbor-kernel.pid" "${RUNTIME_DIR}/harbor-host-agent.pid"; do
   if [[ -f "${pid_file}" ]]; then
     old_pid="$(cat "${pid_file}" 2>/dev/null || true)"
@@ -71,4 +71,4 @@ done
 curl -fsS http://127.0.0.1:81/health/ready
 echo ""
 
-echo "HarborOS running on 127.0.0.1:81 (Shell), :82 (Package Sandbox), :83 (DevPreview)"
+echo "MistyBerry running on 127.0.0.1:81 (Shell), :82 (Package Sandbox), :83 (DevPreview)"

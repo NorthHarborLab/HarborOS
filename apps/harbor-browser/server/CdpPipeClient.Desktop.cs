@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Harbor.Browser.Server;
 
 /// <summary>
-/// 重新识别用户在原生 Chrome 界面中选中的页面, 不依赖 Harbor 工具栏的标签缓存
+/// 重新识别用户在原生 Chrome 界面中选中的页面, 不依赖 MistyBerry 工具栏的标签缓存
 /// </summary>
 internal sealed partial class CdpPipeClient
 {

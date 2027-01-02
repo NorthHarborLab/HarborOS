@@ -139,7 +139,7 @@ async function copyCommandLine(): Promise<void> {
           <div v-if="activeRecord.isProtected" class="hm-alert-banner warning">
             <ShieldAlert :size="16" />
             <span>
-              该进程属于 Linux 内核关键守护进程或 Harbor
+              该进程属于 Linux 内核关键守护进程或 MistyBerry
               核心基础设施进程，已启用防自杀保护，禁止终止或降级关键状态。
             </span>
           </div>

@@ -56,7 +56,7 @@ export function createDevDatabaseBridge(options: {
   function requireAccess(required: string | readonly string[]): void {
     const list = typeof required === "string" ? [required] : required;
     if (options.signal.aborted || !options.active() || !list.some((perm) => options.can(perm))) {
-      throw Object.assign(new Error("没有 Harbor DB 操作权限，或模块权限已撤销"), {
+      throw Object.assign(new Error("没有 MistyBerry DB 操作权限，或模块权限已撤销"), {
         code: "FORBIDDEN",
         status: 403,
       });

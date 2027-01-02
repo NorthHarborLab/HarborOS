@@ -30,7 +30,7 @@ public sealed record HostMonitorSnapshotQuery(
 /// </summary>
 /// <param name="SampledAtUtc">本次快照采样的 UTC 时间戳 ISO 字符串</param>
 /// <param name="HostAgentConnected">特权守护进程当前是否已连接</param>
-/// <param name="ProtectedPids">禁止终止的核心系统与 Harbor 守护进程 PID 升序列表</param>
+/// <param name="ProtectedPids">禁止终止的核心系统与 MistyBerry 守护进程 PID 升序列表</param>
 /// <param name="Cpu">整机与全部逻辑核心的 CPU 利用率与负载指标</param>
 /// <param name="Memory">物理内存与 Swap 交换分区组成指标</param>
 /// <param name="Disks">物理块设备实时读写吞吐, 活动时间百分比与挂载分区列表</param>
@@ -278,7 +278,7 @@ public sealed record HostUserResourceSummary(
 /// <param name="State">规范化进程状态如 running, sleeping, disk-sleep, stopped, zombie 或 idle</param>
 /// <param name="Username">所属 Linux 用户名</param>
 /// <param name="Uid">所属 Linux 数字 UID</param>
-/// <param name="CpuPercent">与 Harbor Resources 口径一致的整机归一化 CPU 占用百分比 0 至 100</param>
+/// <param name="CpuPercent">与 MistyBerry Resources 口径一致的整机归一化 CPU 占用百分比 0 至 100</param>
 /// <param name="MemoryRssBytes">进程常驻物理内存集 RSS 字节数</param>
 /// <param name="MemoryPercent">进程常驻物理内存占整机总内存百分比 0 至 100</param>
 /// <param name="MemorySharedBytes">共享常驻内存字节数</param>
@@ -292,7 +292,7 @@ public sealed record HostUserResourceSummary(
 /// <param name="UnitName">从 cgroup 提取的关联 systemd 服务单元名如 nginx.service, 未匹配时为 null</param>
 /// <param name="CommandLine">最多 4096 字节的启动命令行, 内核线程回退带方括号进程名</param>
 /// <param name="StartTimeTicks">进程启动时的系统时钟滴答数</param>
-/// <param name="IsProtected">是否命中核心系统进程或 Harbor 守护进程防自杀保护名单</param>
+/// <param name="IsProtected">是否命中核心系统进程或 MistyBerry 守护进程防自杀保护名单</param>
 public sealed record HostProcessSummary(
     int Pid,
     int Ppid,

@@ -11,7 +11,7 @@ import {
 
 describe("URL security guard, intranet SSRF grant validation, and window intents", () => {
   it("normalizes safe HTTP/HTTPS URLs and blocks dangerous protocols", () => {
-    expect(normalizeNavigableUrl("harbor-os.dev/docs")).toBe("https://harbor-os.dev/docs");
+    expect(normalizeNavigableUrl("mistyberry.example/docs")).toBe("https://mistyberry.example/docs");
     expect(normalizeNavigableUrl("http://192.168.1.1:8080/admin")).toBe(
       "http://192.168.1.1:8080/admin",
     );
@@ -41,7 +41,7 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
     }
   });
 
-  it("validates upstream proxy URLs for Harbor Ladder SOCKS5 and HTTP exit nodes", () => {
+  it("validates upstream proxy URLs for MistyBerry Ladder SOCKS5 and HTTP exit nodes", () => {
     expect(validateUpstreamProxyUrl("")).toEqual({ valid: true, normalized: null });
     expect(validateUpstreamProxyUrl("socks5://127.0.0.1:10808")).toEqual({
       valid: true,
@@ -101,8 +101,8 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
       url: "http://127.0.0.1:5173/app",
     });
 
-    const shortcutText = "[InternetShortcut]\r\nURL=https://harbor-os.example/portal\r\n";
-    expect(extractHttpUrlFromShortcutOrHtml(shortcutText)).toBe("https://harbor-os.example/portal");
+    const shortcutText = "[InternetShortcut]\r\nURL=https://mistyberry.example/portal\r\n";
+    expect(extractHttpUrlFromShortcutOrHtml(shortcutText)).toBe("https://mistyberry.example/portal");
 
     expect(
       parseBrowserLaunchIntent({
@@ -113,7 +113,7 @@ describe("URL security guard, intranet SSRF grant validation, and window intents
     ).toEqual({
       kind: "open-web-document",
       filePath: "/home/user/Desktop/portal.url",
-      extractedUrl: "https://harbor-os.example/portal",
+      extractedUrl: "https://mistyberry.example/portal",
     });
 
     expect(

@@ -251,7 +251,7 @@ export const tFeedback = createTranslator({
     "en-US": "Failed to load project MCP tools",
   },
   photosSearchFailed: {
-    "zh-CN": "无法打开结果。请检查相册是否已启用，以及当前账号和 Harbor Agent 的检索权限。",
+    "zh-CN": "无法打开结果。请检查相册是否已启用，以及当前账号和 MistyBerry Agent 的检索权限。",
     "en-US": "Could not open results. Check that Photos is enabled and permissions are granted.",
   },
   workspaceTaskLoadFailed: {

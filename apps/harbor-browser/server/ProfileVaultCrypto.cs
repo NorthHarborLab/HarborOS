@@ -103,7 +103,7 @@ public static class ProfileVaultCrypto
         try
         {
             await sdk.PutSecretAsync(SecretVaultMasterKeyName,
-                new HarborSdkSecretPutRequest(Name: "Harbor Browser profile vault", Plaintext: Convert.ToBase64String(generated)),
+                new HarborSdkSecretPutRequest(Name: "MistyBerry Browser profile vault", Plaintext: Convert.ToBase64String(generated)),
                 cancellationToken).ConfigureAwait(false);
             return generated;
         }

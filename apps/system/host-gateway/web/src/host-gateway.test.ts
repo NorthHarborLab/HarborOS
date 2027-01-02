@@ -403,7 +403,7 @@ describe("宿主级确认提示、双语切换与设计规范门禁", () => {
 
     const enAutoRenew = buildConfirmationPrompt({ kind: "toggleAutoRenew", target: cert });
     expect(enAutoRenew.confirmLabel).toBe("Disable renewal");
-    expect(engineLabel("builtin")).toBe("Harbor Built-in (.NET)");
+    expect(engineLabel("builtin")).toBe("MistyBerry Built-in (.NET)");
     expect(engineApplyLabel("builtin")).toBe("Built-in");
     expect(getSiteColumns()[0]?.title).toBe("Site Name");
     expect(getCertificateColumns()[0]?.title).toBe("Certificate Name");

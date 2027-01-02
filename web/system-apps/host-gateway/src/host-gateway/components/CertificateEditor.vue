@@ -188,7 +188,7 @@ function reset() {
           {{
             draft.challengeType === "dns-01"
               ? "DNS-01 凭据仅在验证期间从密钥库按需内存读取，严禁明文保存。"
-              : "HTTP-01 需要公网 80 端口可达 Harbor Gateway 并正确响应 /.well-known/acme-challenge/。"
+              : "HTTP-01 需要公网 80 端口可达 MistyBerry Gateway 并正确响应 /.well-known/acme-challenge/。"
           }}
         </small>
       </template>

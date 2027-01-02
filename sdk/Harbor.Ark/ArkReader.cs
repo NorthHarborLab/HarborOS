@@ -32,7 +32,7 @@ internal static class ArkReader
             <!doctype html><html lang="zh-CN"><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Harbor Ark</title>
+            <title>MistyBerry Ark</title>
             <style>:root{color-scheme:light dark}body{margin:3rem auto;max-width:48rem;padding:1rem;font:1.1rem/1.75 system-ui}
             pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}</style>
             <p>只读副本 · 按 Ctrl + F 搜索 / Read only · Find with Ctrl + F</p>
@@ -45,7 +45,7 @@ internal static class ArkReader
             ["reader.html"] = Encoding.UTF8.GetBytes(html),
             ["notes.md"] = Encoding.UTF8.GetBytes(markdown),
             ["schema.txt"] = Encoding.UTF8.GetBytes("""
-                Harbor Ark v1 · UTF-8
+                MistyBerry Ark v1 · UTF-8
                 entries(id TEXT, version INTEGER, text TEXT, updated_at INTEGER)
                 id = 记录标识 / entry id, version = 源版本 / source version
                 text = 授权摘录 / selected text, updated_at = UTC 秒 / Unix seconds

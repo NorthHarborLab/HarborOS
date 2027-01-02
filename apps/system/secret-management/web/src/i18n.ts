@@ -901,15 +901,15 @@ export const t = createTranslator({
   },
   "editor.sshHelp": {
     "zh-CN":
-      "供终端（Harbor Terminal）远程 SSH 连接使用：导入模式支持 OpenSSH / PEM 私钥、可选口令 passphrase 与公钥（无口令时可移除 passphrase 字段）；生成模式创建 ECDSA P-256 密钥对，连接时仅通过匿名 memfd 内存注入，不落盘。",
+      "供终端（MistyBerry Terminal）远程 SSH 连接使用：导入模式支持 OpenSSH / PEM 私钥、可选口令 passphrase 与公钥（无口令时可移除 passphrase 字段）；生成模式创建 ECDSA P-256 密钥对，连接时仅通过匿名 memfd 内存注入，不落盘。",
     "en-US":
-      "For Harbor Terminal SSH connections: import OpenSSH/PEM private key, optional passphrase, and public key; or generate an ECDSA P-256 key pair injected solely via anonymous memfd.",
+      "For MistyBerry Terminal SSH connections: import OpenSSH/PEM private key, optional passphrase, and public key; or generate an ECDSA P-256 key pair injected solely via anonymous memfd.",
   },
   "editor.sshPasswordHelp": {
     "zh-CN":
-      "供终端（Harbor Terminal）远程 SSH 密码认证使用：在 password 字段中填写登录密码，连接握手时仅在无回显提示态单次注入内存。",
+      "供终端（MistyBerry Terminal）远程 SSH 密码认证使用：在 password 字段中填写登录密码，连接握手时仅在无回显提示态单次注入内存。",
     "en-US":
-      "For Harbor Terminal SSH password authentication: enter the login password in the 'password' field; injected once in memory during no-echo handshake.",
+      "For MistyBerry Terminal SSH password authentication: enter the login password in the 'password' field; injected once in memory during no-echo handshake.",
   },
   "editor.tlsGenHelp": {
     "zh-CN": "生成含 SAN 的 ECDSA P-256 自签服务器证书，客户端需单独信任。",

@@ -57,7 +57,7 @@ internal sealed class Files(ProfileStore store, Ssh ssh, string directory)
         var local = new Local(caller, directory);
         if (hostId is "local" or "18446744073709551615")
         {
-            return new(local, null, "HarborOS");
+            return new(local, null, "MistyBerry");
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
         var profile = store.Get(caller.AccountId, hostId);
@@ -83,7 +83,7 @@ internal sealed class Files(ProfileStore store, Ssh ssh, string directory)
             var root = new Local(caller, directory).Root;
             var hosts = store.List(caller.AccountId).Select(h => new SftpHost(h.Id, h.Name, h.Host, h.Port,
                 h.Username, h.AuthType, h.DefaultCwd, h.PinnedFingerprint, h.PinnedFingerprint != null));
-            return new SftpHosts([new("local", "HarborOS", "local", 0, caller.Username, "local", root, null, false), .. hosts], root);
+            return new SftpHosts([new("local", "MistyBerry", "local", 0, caller.Username, "local", root, null, false), .. hosts], root);
         });
         var group = app.MapGroup("/sftp/hosts/{hostId}");
         group.MapGet("/entries", async (HttpContext ctx, string hostId, string? path, CancellationToken ct) =>

@@ -1,4 +1,4 @@
-# Harbor Browser 0.2.14 界面对照与验收
+# MistyBerry Browser 0.2.14 界面对照与验收
 
 ## 连接扩展和主脑的浏览器选择器
 
@@ -52,15 +52,15 @@
 
 | 点击声音左侧的网络图标 | 在网页中点上传 |
 | --- | --- |
-| ![确认当前会话的内网访问范围](../../docs/screenshots/browser-0212-network.png) | ![选择此设备或 HarborOS 文件](../../docs/screenshots/browser-0212-picker.png) |
+| ![确认当前会话的内网访问范围](../../docs/screenshots/browser-0212-network.png) | ![选择此设备或 MistyBerry 文件](../../docs/screenshots/browser-0212-picker.png) |
 
 网络确认框显示当前仓名。点击「允许访问」并通过提权检查后，当前会话的所有标签页都可访问允许的内网地址和端口。再次点击网络图标可撤销。关闭会话后重开，同仓授权不会继承。
 
-网页请求选择文件时，用户可以打开 HarborOS 文件管理器或当前设备的选择器。取消时网页收不到文件。测试覆盖同名文件、多选、设备分块、拒绝乱序写入和过期请求。
+网页请求选择文件时，用户可以打开 MistyBerry 文件管理器或当前设备的选择器。取消时网页收不到文件。测试覆盖同名文件、多选、设备分块、拒绝乱序写入和过期请求。
 
 ## 复测方法
 
-按[浏览器验收矩阵](../../docs/testing.md#harbor-browser-与主脑协作验收)准备 Shell 和候选包。将 `HARBOR_BROWSER_STAGE` 指向含 `manifest.json` 与 `web/` 的 Browser 候选目录，`HARBOR_BROWSER_QA_DIR` 指向已有的空目录。在仓库根目录运行以下命令。
+按[浏览器验收矩阵](../../docs/testing.md#mistyberry-browser-与主脑协作验收)准备 Shell 和候选包。将 `HARBOR_BROWSER_STAGE` 指向含 `manifest.json` 与 `web/` 的 Browser 候选目录，`HARBOR_BROWSER_QA_DIR` 指向已有的空目录。在仓库根目录运行以下命令。
 
 ```bash
 (

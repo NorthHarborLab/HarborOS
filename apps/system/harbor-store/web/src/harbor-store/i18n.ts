@@ -34,8 +34,8 @@ export const t = createTranslator({
     "en-US": "Package preflight check failed",
   },
   fromHarborFileToast: {
-    "zh-CN": "来自 Harbor File 的软件包：{path}（请在本地安装弹窗中选择上传）",
-    "en-US": "Package from Harbor File: {path} (select it in the local installer dialog)",
+    "zh-CN": "来自 MistyBerry File 的软件包：{path}（请在本地安装弹窗中选择上传）",
+    "en-US": "Package from MistyBerry File: {path} (select it in the local installer dialog)",
   },
   uploadInstalledToast: {
     "zh-CN": "软件包已验签安装并同步到桌面",

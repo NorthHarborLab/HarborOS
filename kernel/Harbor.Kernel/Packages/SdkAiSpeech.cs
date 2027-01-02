@@ -552,7 +552,7 @@ public sealed partial class KernelSdkSocketHost
 
         if (voices.Count == 0)
         {
-            voices.Add(new HarborAiSpeechVoiceOptionDto("alloy", "Harbor Silicon Default"));
+            voices.Add(new HarborAiSpeechVoiceOptionDto("alloy", "MistyBerry Silicon Default"));
         }
 
         return (capabilities, voices.ToArray(), usdPerThousand);

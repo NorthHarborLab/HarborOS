@@ -60,7 +60,7 @@ internal static class Program
                         var en = ctx.Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
                         var (status, code, message) = ex switch
                         {
-                            UnauthorizedAccessException => (401, "caller_required", en ? "Open from HarborOS" : "请从桌面打开"),
+                            UnauthorizedAccessException => (401, "caller_required", en ? "Open from MistyBerry" : "请从桌面打开"),
                             KeyNotFoundException => (404, "not_found", en ? "Item not found" : "目标不存在"),
                             ArgumentException or JsonException or FormatException or InvalidDataException or System.Xml.XmlException => (400, "invalid_request", en ? "Check request parameters" : "请核对请求参数"),
                             HarborSdkException { ErrorCode: "state_changed" } => (409, "state_changed", en ? "State changed, refresh and retry" : "状态已变化, 请刷新后重试"),

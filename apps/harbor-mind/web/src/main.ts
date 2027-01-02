@@ -19,7 +19,7 @@ async function bootstrap(): Promise<void> {
       enabled: import.meta.env.DEV,
       toolbarCollapsed: true,
       appId: "harbor-mind",
-      appName: "Harbor Mind",
+      appName: "MistyBerry Mind",
       theme: initialTheme,
       locale: initialLocale,
       mode: initialMode,

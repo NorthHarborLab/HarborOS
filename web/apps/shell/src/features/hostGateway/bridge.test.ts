@@ -29,7 +29,7 @@ afterEach(() => {
 it("rechecks installed capability, entry permission and session before returning data", async () => {
   const app = {
     id: "host-gateway",
-    name: "Harbor Gateway",
+    name: "MistyBerry Gateway",
     description: "",
     icon: "Box",
     protocolVersion: 1 as const,

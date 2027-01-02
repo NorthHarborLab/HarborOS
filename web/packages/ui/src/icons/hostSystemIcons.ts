@@ -5,7 +5,7 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
   {
     id: "harbor:harbor-info",
     appId: "harbor-info",
-    label: "Harbor Info",
+    label: "MistyBerry Info",
     menuKey: "identity.security",
     palette: ["#4F46E5", "#4F46E5"],
     renderArtwork: () => [
@@ -16,11 +16,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 8. Harbor Apt (host-packages)
+  // 8. MistyBerry Apt (host-packages)
   {
     id: "harbor:host-packages",
     appId: "host-packages",
-    label: "Harbor Apt",
+    label: "MistyBerry Apt",
     menuKey: "host.package",
     palette: ["#0EA5E9", "#0EA5E9"],
     renderArtwork: () => [
@@ -35,11 +35,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 9. Harbor Resources (host-monitor)
+  // 9. MistyBerry Resources (host-monitor)
   {
     id: "harbor:host-monitor",
     appId: "host-monitor",
-    label: "Harbor Resources",
+    label: "MistyBerry Resources",
     menuKey: "host.monitor",
     palette: ["#10B981", "#10B981"],
     renderArtwork: () => [
@@ -51,11 +51,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 10. Harbor Services (host-services)
+  // 10. MistyBerry Services (host-services)
   {
     id: "harbor:host-services",
     appId: "host-services",
-    label: "Harbor Services",
+    label: "MistyBerry Services",
     menuKey: "host.service",
     palette: ["#6366F1", "#6366F1"],
     renderArtwork: () => [
@@ -68,11 +68,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 11. Harbor Container (host-docker)
+  // 11. MistyBerry Container (host-docker)
   {
     id: "harbor:host-docker",
     appId: "host-docker",
-    label: "Harbor Container",
+    label: "MistyBerry Container",
     menuKey: "host.docker",
     palette: ["#0284C7", "#0284C7"],
     renderArtwork: () => [
@@ -89,11 +89,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 12. Harbor Backup (host-backup)
+  // 12. MistyBerry Backup (host-backup)
   {
     id: "harbor:host-backup",
     appId: "host-backup",
-    label: "Harbor Backup",
+    label: "MistyBerry Backup",
     menuKey: "host.backup",
     palette: ["#EA580C", "#EA580C"],
     renderArtwork: () => [
@@ -132,11 +132,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 14. Harbor Terminal (host-terminal)
+  // 14. MistyBerry Terminal (host-terminal)
   {
     id: "harbor:host-terminal",
     appId: "host-terminal",
-    label: "Harbor Terminal",
+    label: "MistyBerry Terminal",
     menuKey: "host.terminal",
     palette: ["#1E293B", "#1E293B"],
     renderArtwork: () => [
@@ -152,11 +152,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 15. Harbor FW (host-firewall)
+  // 15. MistyBerry FW (host-firewall)
   {
     id: "harbor:host-firewall",
     appId: "host-firewall",
-    label: "Harbor FW",
+    label: "MistyBerry FW",
     menuKey: "host.firewall",
     palette: ["#DC2626", "#DC2626"],
     renderArtwork: () => [
@@ -173,11 +173,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 16. Harbor Net (host-ports)
+  // 16. MistyBerry Net (host-ports)
   {
     id: "harbor:host-ports",
     appId: "host-ports",
-    label: "Harbor Net",
+    label: "MistyBerry Net",
     menuKey: "host.ports",
     palette: ["#0369A1", "#0369A1"],
     renderArtwork: () => [
@@ -203,11 +203,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 17. Harbor Gateway (host-gateway)
+  // 17. MistyBerry Gateway (host-gateway)
   {
     id: "harbor:host-gateway",
     appId: "host-gateway",
-    label: "Harbor Gateway",
+    label: "MistyBerry Gateway",
     menuKey: "host.gateway",
     palette: ["#059669", "#059669"],
     renderArtwork: () => [
@@ -220,11 +220,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 18. Harbor Ladder (host-ladder)
+  // 18. MistyBerry Ladder (host-ladder)
   {
     id: "harbor:host-ladder",
     appId: "host-ladder",
-    label: "Harbor Ladder",
+    label: "MistyBerry Ladder",
     menuKey: "host.ladder",
     palette: ["#DB2777", "#DB2777"],
     renderArtwork: () => [
@@ -239,11 +239,11 @@ export const hostSystemIconDefinitions: readonly HarborIconDefinition[] = [
     ],
   },
 
-  // 19. Harbor Disks (host-disks)
+  // 19. MistyBerry Disks (host-disks)
   {
     id: "harbor:host-disks",
     appId: "host-disks",
-    label: "Harbor Disks",
+    label: "MistyBerry Disks",
     menuKey: "host.disk",
     palette: ["#0D9488", "#0D9488"],
     renderArtwork: () => [

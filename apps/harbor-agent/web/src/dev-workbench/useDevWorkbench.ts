@@ -2679,7 +2679,7 @@ export function useDevWorkbench() {
         },
       });
     } catch (error) {
-      notifyError(formatErrorMessage(error, "唤起 Harbor Code (code-studio) 失败"));
+      notifyError(formatErrorMessage(error, "唤起 MistyBerry Code (code-studio) 失败"));
     }
   }
 
@@ -2977,7 +2977,7 @@ export function useDevWorkbench() {
         }
       });
     } catch (error) {
-      notifyError(formatErrorMessage(error, "连接 Harbor Agent 宿主失败"));
+      notifyError(formatErrorMessage(error, "连接 MistyBerry Agent 宿主失败"));
     }
   }
 

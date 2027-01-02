@@ -55,6 +55,6 @@ export function parseImportedFileDraft(
   return {
     filePath,
     title: baseName.slice(0, 120),
-    content: `// Imported from Harbor File: ${filePath}\n`,
+    content: `// Imported from MistyBerry File: ${filePath}\n`,
   };
 }

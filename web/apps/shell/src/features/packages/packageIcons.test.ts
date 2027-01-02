@@ -50,7 +50,7 @@ describe("Photos artwork in the Shell and Software Center", () => {
   });
 });
 
-describe("Harbor Mind artwork in the Shell and Software Center", () => {
+describe("MistyBerry Mind artwork in the Shell and Software Center", () => {
   const id = "harbor-mind";
   const app = { ...builtinApps[0]!, id, icon: "harbor:harbor-mind" };
 

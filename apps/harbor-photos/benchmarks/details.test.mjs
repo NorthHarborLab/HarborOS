@@ -67,7 +67,7 @@ function fixture() {
 test("候选包读取机型和镜头，跨日偏移只计算一次", () => {
   const meta = run(fixture(), Buffer.alloc(0), "metadata");
   assert.deepEqual(meta, {
-    camera: "Harbor Test Camera",
+    camera: "MistyBerry Test Camera",
     lens: "Test Lens",
     zone: "+08:00",
     taken: Date.UTC(2026, 11, 26, 16, 15),

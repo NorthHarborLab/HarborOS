@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Harbor Ladder GeoIP and GeoSite check
+Description=Daily MistyBerry Ladder GeoIP and GeoSite check
 
 [Timer]
 OnCalendar=*-*-* 04:15:00 Asia/Shanghai

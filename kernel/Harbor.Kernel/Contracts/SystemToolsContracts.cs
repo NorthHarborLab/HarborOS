@@ -951,7 +951,7 @@ public sealed record DesktopHostFirewallPendingRollbackDto(
 /// <param name="Available">宿主机是否安装了可用的 iptables 工具链</param>
 /// <param name="Backend">防火墙后端标识固定为 iptables</param>
 /// <param name="CanManage">当前操作者是否具备防火墙管理资格</param>
-/// <param name="ProtectedPorts">防自锁死强制保护的 SSH 与 HarborOS 管理端口数组</param>
+/// <param name="ProtectedPorts">防自锁死强制保护的 SSH 与 MistyBerry 管理端口数组</param>
 /// <param name="ManagementClientIp">当前管理连接命中的客户端或本机管理 IP</param>
 /// <param name="PreservedTables">应用变更时 100% 原样保留的防火墙表名列表</param>
 /// <param name="PreservedChains">应用变更时 100% 原样保留的 DOCKER 等系统自定义链名列表</param>

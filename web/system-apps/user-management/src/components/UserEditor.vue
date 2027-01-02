@@ -138,7 +138,7 @@ function patch<K extends keyof PersonDraft>(key: K, value: PersonDraft[K]): void
   >
     <div class="user-form-grid desktop-form-grid">
       <div v-if="creating" class="linux-account-notice desktop-form-field-full">
-        HarborOS 系统账号：通过 OS 级软件开关控制该账号允许访问的应用与 Sudo 提权权限。
+        MistyBerry 系统账号：通过 OS 级软件开关控制该账号允许访问的应用与 Sudo 提权权限。
       </div>
       <h3 v-if="hasBasic" class="user-section-title desktop-form-field-full">基本资料</h3>
       <label v-if="visible('username')" class="field">

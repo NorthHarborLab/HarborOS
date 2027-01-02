@@ -3,7 +3,7 @@
   "id": "harbor-ladder",
   "name": "应用分流",
   "description": "宿主机应用分流代理规则、节点订阅、DNS 路由与实时连接监测软件",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "icon": "harbor:host-ladder",
   "webEntry": "index.html",
   "defaultSize": { "width": 1120, "height": 720 },
@@ -46,11 +46,11 @@
   "backend": { "entrypoint": "harbor-ladder-server", "idleTimeoutSeconds": 300 },
   "locales": {
     "zh-CN": {
-      "name": "Harbor Ladder",
+      "name": "MistyBerry Ladder",
       "description": "宿主机应用分流、策略规则集、DNS 探测与受控 TUN 代理编排"
     },
     "en-US": {
-      "name": "Harbor Ladder",
+      "name": "MistyBerry Ladder",
       "description": "Application routing rules, node subscriptions, DNS policy and TUN orchestration"
     }
   }

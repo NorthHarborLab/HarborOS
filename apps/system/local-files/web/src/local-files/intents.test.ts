@@ -94,9 +94,9 @@ describe("local-files cross-app outbound intent builders & launchers", () => {
       parentPath: "/",
       baseName: "etc",
     });
-    expect(splitPosixParentAndBase("/home/hope/HarborOS/package.json")).toEqual({
-      normalizedPath: "/home/hope/HarborOS/package.json",
-      parentPath: "/home/hope/HarborOS",
+    expect(splitPosixParentAndBase("/home/hope/MistyBerry/package.json")).toEqual({
+      normalizedPath: "/home/hope/MistyBerry/package.json",
+      parentPath: "/home/hope/MistyBerry",
       baseName: "package.json",
     });
   });
@@ -107,22 +107,22 @@ describe("local-files cross-app outbound intent builders & launchers", () => {
       window: { open: openSpy },
     };
 
-    await launchTerminalAtDirectory(mockClient, "/home/hope/HarborOS/");
+    await launchTerminalAtDirectory(mockClient, "/home/hope/MistyBerry/");
     expect(openSpy).toHaveBeenNthCalledWith(1, "host-terminal", {
       intent: "open-local-cwd",
-      cwd: "/home/hope/HarborOS",
+      cwd: "/home/hope/MistyBerry",
     });
 
-    await launchCodeStudioWorkspace(mockClient, "/home/hope/HarborOS");
+    await launchCodeStudioWorkspace(mockClient, "/home/hope/MistyBerry");
     expect(openSpy).toHaveBeenNthCalledWith(2, "code-studio", {
       intent: "open-workspace",
-      rootPath: "/home/hope/HarborOS",
+      rootPath: "/home/hope/MistyBerry",
     });
 
-    await launchDevWorkbenchAtDirectory(mockClient, "/home/hope/HarborOS");
+    await launchDevWorkbenchAtDirectory(mockClient, "/home/hope/MistyBerry");
     expect(openSpy).toHaveBeenNthCalledWith(3, "dev-workbench", {
       intent: "open-project-path",
-      rootPath: "/home/hope/HarborOS",
+      rootPath: "/home/hope/MistyBerry",
     });
 
     expect(buildOpenLocalCwdIntent("/var/log")).toEqual({
@@ -283,10 +283,10 @@ describe("local-files cross-app outbound intent builders & launchers", () => {
 
 describe("local-files inbound reveal-path intent parsing & fallback navigation", () => {
   it("parses valid reveal-path params and ignores unrelated or malformed params", () => {
-    const encoded = encodeAppIntent({ intent: "reveal-path", path: "/home/hope/HarborOS" });
+    const encoded = encodeAppIntent({ intent: "reveal-path", path: "/home/hope/MistyBerry" });
     expect(parseLocalFilesRevealIntent(encoded)).toEqual({
       intent: "reveal-path",
-      path: "/home/hope/HarborOS",
+      path: "/home/hope/MistyBerry",
     });
     expect(parseLocalFilesRevealIntent({ intent: "open-local-cwd", cwd: "/home/hope" })).toBeNull();
     expect(parseLocalFilesRevealIntent({ intent: "reveal-path", path: "   " })).toBeNull();

@@ -24,7 +24,7 @@ function createSseStream(chunks: string[]): ReadableStream<Uint8Array> {
   });
 }
 
-describe("desktopPushApi (HarborOS)", () => {
+describe("desktopPushApi (MistyBerry)", () => {
   it("falls back cleanly to an empty versions snapshot when endpoint is unavailable", async () => {
     vi.stubGlobal(
       "fetch",

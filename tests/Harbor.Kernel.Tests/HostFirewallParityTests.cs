@@ -6,7 +6,7 @@ using Xunit;
 namespace Harbor.Kernel.Tests;
 
 /// <summary>
-/// 验证 Harbor FW 目录名称一致性和真实 iptables 多表无损解析及自动回滚协调器
+/// 验证 MistyBerry FW 目录名称一致性和真实 iptables 多表无损解析及自动回滚协调器
 /// </summary>
 public sealed class HostFirewallParityTests
 {
@@ -41,7 +41,7 @@ public sealed class HostFirewallParityTests
         """;
 
     /// <summary>
-    /// 验证系统软件包白名单包含 host-firewall 且中英文回退目录名称统一为 Harbor FW
+    /// 验证系统软件包白名单包含 host-firewall 且中英文回退目录名称统一为 MistyBerry FW
     /// </summary>
     [Fact]
     public void SystemPackageWhitelistUsesHarborFwInBothLocales()
@@ -52,8 +52,8 @@ public sealed class HostFirewallParityTests
 
         Assert.NotNull(zh);
         Assert.NotNull(en);
-        Assert.Equal("Harbor FW", zh.Name);
-        Assert.Equal("Harbor FW", en.Name);
+        Assert.Equal("MistyBerry FW", zh.Name);
+        Assert.Equal("MistyBerry FW", en.Name);
     }
 
     /// <summary>

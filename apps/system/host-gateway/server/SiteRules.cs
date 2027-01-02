@@ -167,7 +167,7 @@ internal static class SiteRules
     {
         if (input.ListenPort is 8080 or 8081 or 8082)
         {
-            throw new GatewayError(400, "gateway_reserved_port", "监听端口已由宿主保留", "Reserved Harbor port");
+            throw new GatewayError(400, "gateway_reserved_port", "监听端口已由宿主保留", "Reserved MistyBerry port");
         }
         var cors = input.Cors ?? new CorsPolicy();
         var routes = (input.Routes ?? []).Select(PathRule).ToArray();

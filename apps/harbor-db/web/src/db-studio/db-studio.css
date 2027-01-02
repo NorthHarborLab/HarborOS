@@ -172,7 +172,7 @@ body.db-resizing {
   min-width: 0;
 }
 
-/* Harbor Code 风格连接快速切换器与 Fluent 悬浮下拉菜单 */
+/* MistyBerry Code 风格连接快速切换器与 Fluent 悬浮下拉菜单 */
 .db-conn-switcher {
   position: relative;
   display: inline-flex;
@@ -861,7 +861,7 @@ button.primary:disabled {
   flex: none;
 }
 
-/* 44px Harbor Code 风格垂直图标活动栏 */
+/* 44px MistyBerry Code 风格垂直图标活动栏 */
 .db-activity-rail {
   display: flex;
   flex-direction: column;

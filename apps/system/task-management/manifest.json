@@ -3,7 +3,7 @@
   "id": "task-management",
   "name": "任务管理",
   "description": "管理周期定时任务、手动触发与执行历史",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "icon": "harbor:task-management",
   "webEntry": "index.html",
   "defaultSize": {

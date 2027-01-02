@@ -12,7 +12,7 @@ namespace Harbor.HostBridge.Network;
 internal sealed class HostNetworkInspector
 {
     /// <summary>
-    /// 定义默认保护的 Harbor 管理与 SSH 端口集合
+    /// 定义默认保护的 MistyBerry 管理与 SSH 端口集合
     /// </summary>
     private static readonly int[] DefaultProtectedPorts = [22, 81, 82, 83];
 

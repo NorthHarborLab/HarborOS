@@ -12,7 +12,7 @@ internal static class McpServiceEndpoints
     /// <summary>
     /// 绑定全部 7 个个人白板内部受控 MCP 服务端点
     /// </summary>
-    /// <param name="app">已启用 Harbor 网关的宿主应用</param>
+    /// <param name="app">已启用 MistyBerry 网关的宿主应用</param>
     /// <param name="store">账号隔离数据存储层</param>
     internal static void Map(WebApplication app, BoardStore store)
     {

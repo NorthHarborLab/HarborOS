@@ -39,7 +39,7 @@ async function run(action) {
       add(t("断开连接", "Disconnect"), "disconnect");
     } else if (result.state === "idle") {
       message.textContent = t("连接本机 Chrome", "Connect this Chrome");
-      hint.textContent = t("只把配对码填入本浏览器中可信的 Harbor Browser「连接扩展」。两分钟内有效，仅用一次，保持管理窗口打开。", "Paste the single-use code only into Connect in your trusted Harbor Browser in this profile. Valid for two minutes. Keep its window open.");
+      hint.textContent = t("只把配对码填入本浏览器中可信的 MistyBerry Browser「连接扩展」。两分钟内有效，仅用一次，保持管理窗口打开。", "Paste the single-use code only into Connect in your trusted MistyBerry Browser in this profile. Valid for two minutes. Keep its window open.");
       if (result.code) {
         code.value = result.code;
         code.hidden = false;

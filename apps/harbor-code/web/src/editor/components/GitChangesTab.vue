@@ -314,7 +314,7 @@ function handlePushStash(): void {
           type="button"
           class="hw-icon"
           data-testid="git-edit-file-btn"
-          :title="'在 Harbor Code 中编辑 ' + file.path"
+          :title="'在 MistyBerry Code 中编辑 ' + file.path"
           :aria-label="'编辑 ' + file.path"
           @click="emit('edit-file', file)"
         >

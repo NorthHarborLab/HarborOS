@@ -1,7 +1,7 @@
 namespace Harbor.Ladder.Server;
 
 /// <summary>
-/// 表示 Harbor Ladder 分流引擎或受控通道拒绝的结构化异常
+/// 表示 MistyBerry Ladder 分流引擎或受控通道拒绝的结构化异常
 /// </summary>
 internal sealed class LadderException : Exception
 {

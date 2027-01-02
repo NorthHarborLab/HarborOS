@@ -364,7 +364,7 @@ def main():
     os.umask(0o077)
     commands = ("setup", "run", "status", "retry", "pause", "resume", "schedule", "cancel")
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
-        print("Harbor Photos ·", " | ".join(commands))
+        print("MistyBerry Photos ·", " | ".join(commands))
         return 0 if sys.argv[1:] == ["--help"] else 2
     try:
         PRIVATE.mkdir(mode=0o700, exist_ok=True)

@@ -327,15 +327,15 @@ export const authApi = {
   },
   async startCibaLogin(_identifier: string): Promise<CibaChallenge> {
     void _identifier;
-    throw new ApiError(501, "not_supported", "HarborOS 当前版本暂不支持 CIBA 设备确认登录");
+    throw new ApiError(501, "not_supported", "MistyBerry 当前版本暂不支持 CIBA 设备确认登录");
   },
   async pollCibaLogin(_challengeId: string): Promise<CibaPollResult> {
     void _challengeId;
-    throw new ApiError(501, "not_supported", "HarborOS 当前版本暂不支持 CIBA 设备确认登录");
+    throw new ApiError(501, "not_supported", "MistyBerry 当前版本暂不支持 CIBA 设备确认登录");
   },
   async beginPasskeyLogin(_identifier?: string): Promise<PasskeyLoginOptions> {
     void _identifier;
-    throw new ApiError(501, "not_supported", "HarborOS 当前版本暂不支持 Passkey 登录");
+    throw new ApiError(501, "not_supported", "MistyBerry 当前版本暂不支持 Passkey 登录");
   },
   async completePasskeyLogin(_input: {
     authenticatorDataBase64Url: string;
@@ -345,7 +345,7 @@ export const authApi = {
     signatureBase64Url: string;
   }): Promise<AuthResult> {
     void _input;
-    throw new ApiError(501, "not_supported", "HarborOS 当前版本暂不支持 Passkey 登录");
+    throw new ApiError(501, "not_supported", "MistyBerry 当前版本暂不支持 Passkey 登录");
   },
   async login(identifier: string, password: string, totpCode?: string): Promise<AuthResult> {
     await rawRequest("/api/auth/login", {

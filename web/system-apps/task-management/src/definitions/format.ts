@@ -18,11 +18,11 @@ const stateLabels: Record<ScheduledTaskState, string> = {
 };
 
 const appLabels: Record<string, string> = {
-  "host-backup": "Harbor Backup",
-  "host-gateway": "Harbor Gateway",
+  "host-backup": "MistyBerry Backup",
+  "host-gateway": "MistyBerry Gateway",
   "host-logs": "系统日志",
   "host-ladder": "Ladder 分流",
-  "local-files": "Harbor File",
+  "local-files": "MistyBerry File",
   "object-storage": "对象存储",
   "system-audit": "系统审计",
   "system-parameters": "系统参数",

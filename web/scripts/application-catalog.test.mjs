@@ -84,7 +84,7 @@ test("resolves a single named module without scanning unrelated broken directori
   assert.equal(resolveApplication("secret-management", root).owner, "system");
   assert.throws(() => resolveApplication("missing", root), /Unknown module: missing/);
 });
-test("discovers all 22 repository HarborOS applications across desktop framework and system apps", () => {
+test("discovers all 22 repository MistyBerry applications across desktop framework and system apps", () => {
   const apps = discoverApplications();
   assert.equal(apps.length, 22);
   const framework = apps.filter((app) => app.owner === "desktop");

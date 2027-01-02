@@ -53,7 +53,7 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 
 ## 已有主机手动激活 AI Runtime
 
-首次迁移时，若要求用户自行安装，把已验证的基线置于 `/opt/harbor/os/system-packages/manual/ai-runtime.hpkg`，由 root 管理。保留其余系统包。将同一发布者签署的候选放入内置仓库，等待内核切换成功再由管理员从软件中心安装。此间依赖 Runtime 的调用不可用。先确认 `ai-runtime` 作为系统包运行，再更新 Harbor Agent。请勿手动编辑仓库索引、授权表或数据库。后续兼容的协议更新只需安装较新版本的 Runtime。
+首次迁移时，若要求用户自行安装，把已验证的基线置于 `/opt/harbor/os/system-packages/manual/ai-runtime.hpkg`，由 root 管理。保留其余系统包。将同一发布者签署的候选放入内置仓库，等待内核切换成功再由管理员从软件中心安装。此间依赖 Runtime 的调用不可用。先确认 `ai-runtime` 作为系统包运行，再更新 MistyBerry Agent。请勿手动编辑仓库索引、授权表或数据库。后续兼容的协议更新只需安装较新版本的 Runtime。
 
 [本机切换脚本](../scripts/dev/switch-local-ai-kernel.sh)仅适用于已有的 hope 用户和指定目录布局。由发布负责人在独立、受保护的目录准备脚本副本 `switch-kernel.sh`、`harbor-kernel`、`ai-runtime.hpkg` 和依据可信制品生成的 `release.sha256`。校验清单应绑定这三个文件及本机旧内核、SQLite 动态库。先使用 `--check`，在维护窗口核实备份空间和回退条件。切换时暂停内核，保存并比对数据归档和旧程序。服务就绪失败时恢复旧程序，保留数据恢复点。此脚本不替代常规整机备份、证书管理和不可逆迁移的独立恢复演练。
 
@@ -61,13 +61,13 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 
 1. 等待在途调用和审批结束。保留当前内核、桌面、应用版本和数据恢复点。按用户备份[各平台配置](../apps/system/ai-runtime/management.md#能力边界)与 `~/.config/harbor-ai-runtime/managed.json`，保留原所有者与权限。
 2. 先更新内核与桌面，刷新已打开的桌面窗口。本次变更新增内核程序白名单和桌面引擎标识，无数据库迁移。后续仅调整 ACP 解析和事件映射时可单独升级 Runtime。
-3. 依次安装已验签的 Harbor AI Runtime 1.4.0、AI 配置 1.4.0，再按[第七阶段步骤](#第七阶段-agent-升级)安装 Harbor Agent 1.13.0。可以从 1.11.0 直接升级，无需先装第六阶段候选 1.12.0。管理库随应用构建，三个应用都要更新。部署不自动下载 CLI、登录厂商或写入用户配置。
+3. 依次安装已验签的 MistyBerry AI Runtime 1.4.0、AI 配置 1.4.0，再按[第七阶段步骤](#第七阶段-agent-升级)安装 MistyBerry Agent 1.13.0。可以从 1.11.0 直接升级，无需先装第六阶段候选 1.12.0。管理库随应用构建，三个应用都要更新。部署不自动下载 CLI、登录厂商或写入用户配置。
 4. 用实际工作区所属 Linux 账号安装所需的 CLI，在 AI 配置核对版本和认证。按需选择同步平台，审核文件后再应用。先用临时项目验证[每个引擎](ai-roadmap.md#第六阶段的引擎接入)的能力，特别留意允许写入的原生模式。
 5. 回退时，先在新版 AI 配置里取消三个新增目标并复核同步，保留其他平台的托管项。再依次恢复 Agent、AI 配置、Runtime、桌面与内核，以及匹配的数据快照。旧版本无法处理新引擎的会话标识。
 
 ## 第七阶段 Agent 升级
 
-已完成[第六阶段](#第六阶段引擎升级)的主机只需更新 Harbor Agent 至 1.13.0。沿用原发布者和账号，毋须重启内核或重装 AI Runtime。升级与回退不修改工作区源码。
+已完成[第六阶段](#第六阶段引擎升级)的主机只需更新 MistyBerry Agent 至 1.13.0。沿用原发布者和账号，毋须重启内核或重装 AI Runtime。升级与回退不修改工作区源码。
 
 1. 检查宿主有 Git 2.38 及以上、Bubblewrap 0.8 及以上、util-linux、Python 3 与 Node.js 18 及以上，并验证工作区账号可创建非特权用户命名空间。使用[隔离演练](testing.md#编程助手与团队验收)核对签名、权限与版本。
 2. 暂停团队、会话连续推进和队列，关闭自动预约窗口。等待在途轮次结束，确认用户没有待审补丁。停用 Agent，备份完整应用私库并检查恢复副本，保留当前版本的已验签包、授权清单和发布者标识。工作区和未提交的修改单独备份。
@@ -80,7 +80,7 @@ journalctl -u harbor-host-agent -u harbor-kernel -n 50 --no-pager
 
 1. **保留恢复点。** 保存当前内核、AI 配置 1.1.4、Runtime 旧包、应用授权和数据备份。另行备份目标账号的[平台文件](../apps/system/ai-runtime/management.md#能力边界)与 `~/.config/harbor-ai-runtime/managed.json`，按原权限保管。内核维护脚本的备份不包含用户主目录。
 2. **验证目录兼容性。** 按[隔离验收](testing.md#ai-配置的本机管理)使用待部署内核演练升级。确认 `ai-settings` 同时有后端、桌面读取权限和可选编辑权限。旧内核需要一次[目录修正](adr/0057-ai-settings-management.md)。在切换并通过健康检查前，将 AI 配置候选包放在本地源扫描范围之外。
-3. **手动升级应用。** 将验签后的包放入本地源，刷新软件中心。建议先更新 Harbor AI Runtime，再更新 AI 配置。保留 `ai.settings/read`、`ai.settings/edit` 与已有模型授权，核准新增的 `audit.write`。同一管理库版本下，两个软件包可以分别更新。
+3. **手动升级应用。** 将验签后的包放入本地源，刷新软件中心。建议先更新 MistyBerry AI Runtime，再更新 AI 配置。保留 `ai.settings/read`、`ai.settings/edit` 与已有模型授权，核准新增的 `audit.write`。同一管理库版本下，两个软件包可以分别更新。
 4. **检查首次同步。** 使用与后端 Linux 身份相同的非 root 管理员打开「AI 配置 → 跨平台同步」。检查原有托管项和撤回列表，确认要保留的项目均在清单内，再按[使用说明](../apps/system/ai-settings/web/README.md#首次同步)确认写入。只检查升级结果时可停在预览页面。
 
 **使用本机维护脚本时**，仅限 `hope` 服务账号及脚本中的默认目录布局。将验签后的 `ai-settings-1.2.0.hpkg` 放在内置仓库的 `pending-ai-settings-1.2.0/` 子目录。发布负责人在受保护的发布目录准备候选 `harbor-kernel` 和[脚本](../scripts/dev/switch-ai-settings-kernel.sh)副本 `switch-kernel.sh`。`baseline.sha256` 记录原内核的绝对路径及摘要，`release.sha256` 记录候选程序、脚本、基线文件及待启用归档的摘要。根据可信构建记录核对所有文件，确认备份空间足够后，在该发布目录执行预检。
@@ -97,7 +97,7 @@ bash switch-kernel.sh --check
 
 1. **核对发布集合**。核对受保护的 24 个包及其签名。采用手动激活时，23 个桌面包在顶层，AI Runtime 基线在单独的手动安装目录。独立应用按安装清单分别核对。软件仓库中的可选应用不计入已安装数量。记录当前版本、摘要和授权，并保存内核、Host Agent、桌面、应用及数据的同一恢复点。
 2. **切换服务与桌面**。按上文流程更新配套的 Host Agent、内核和桌面。确认旧进程已退出、就绪接口正常，再核对软件中心的已安装版本。保留仍在使用的旧静态资源。若原有页面仍显示旧标题，保存工作后重载整个桌面，再打开软件中心检查。
-3. **按需安装 Harbor Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`dbus-daemon`、`ffmpeg`、`fonts-noto-cjk` 与本次升级涉及的能力差异，在软件中心完成验签、依赖检查和审批。保留旧归档供回退。
+3. **按需安装 MistyBerry Browser**。宿主机需提供可运行的 Chromium 或 Google Chrome。核对[清单](../apps/harbor-browser/manifest.json)中的 `ca-certificates`、`xvfb`、`dbus-daemon`、`ffmpeg`、`fonts-noto-cjk` 与本次升级涉及的能力差异，在软件中心完成验签、依赖检查和审批。保留旧归档供回退。
 4. **检查真实会话**。打开匿名仓，确认加载遮罩消失且能看到画面。新建、切换标签并调整窗口大小，检查画面继续更新，再关闭测试会话。桌面可以打开而站点访问失败时，分别检查宿主机 DNS 解析结果和出站拒绝记录。代理返回的保留地址可能触发限制。详见[浏览器运行与接口边界](../apps/harbor-browser/README.md#运行与接口边界)。
 
 停机后、替换文件前，检查 `systemctl show harbor-kernel.service -p Result -p ExecMainCode -p ExecMainStatus -p MainPID` 和本次停机日志。即使主进程已经退出，也要确认 `Result=success` 并核对残留进程。遇到异常退出或数据库锁等待超时，立即中止切换。核对服务状态和残留进程的归属，确认原版本可用并重新校验恢复点。升级后的应用验收见[桌面首屏验收](testing.md#桌面首屏验收)。
@@ -108,14 +108,14 @@ bash switch-kernel.sh --check
 
 | 顺序 | 本机验证版本 | 升级时核对 |
 | --- | --- | --- |
-| 1 | Harbor AI Runtime 1.3.0 | 在软件中心确认常驻服务已激活，等待在途调用结束 |
+| 1 | MistyBerry AI Runtime 1.3.0 | 在软件中心确认常驻服务已激活，等待在途调用结束 |
 | 2 | AI 配置 1.3.0 | 核对设置、模型读取及审计权限，检查管理入口 |
-| 3 | Harbor Browser 0.1.12 | 需要系统沙箱、Chrome 或 Chromium 及 Xvfb。相对 0.1.11 新增 `workspaces.read` 和 `preview.ticket` |
-| 4 | Harbor Agent 1.11.0 | 核对 `service.harbor-browser.dev-verify` 授权和工具栏中的「页面验证」 |
+| 3 | MistyBerry Browser 0.1.12 | 需要系统沙箱、Chrome 或 Chromium 及 Xvfb。相对 0.1.11 新增 `workspaces.read` 和 `preview.ticket` |
+| 4 | MistyBerry Agent 1.11.0 | 核对 `service.harbor-browser.dev-verify` 授权和工具栏中的「页面验证」 |
 
 使用其他 Browser 版本时，先确认清单已声明 `dev-verify`，保留所在版本线的引擎与权限。缺少该服务时应在对应版本线集成并重新发包，避免跨版本线降级。
 
-将验签后的归档放在[本地源顶层](software-repositories.md#内置源和自定义源)，由内核生成索引。核对文件名、哈希和大小后，在软件中心按表中顺序升级需要更新的应用。分别检查「已安装」中的版本、启用状态和授权。用测试工作区[验证页面](../apps/harbor-agent/README.md#验证开发页面)，按[验收矩阵](testing.md#harbor-agent-工作区交互验收)检查取消、隔离和记录。回退时先恢复 Agent，再按依赖逆序恢复相应应用及其授权，涉及数据变更时使用同一恢复点。
+将验签后的归档放在[本地源顶层](software-repositories.md#内置源和自定义源)，由内核生成索引。核对文件名、哈希和大小后，在软件中心按表中顺序升级需要更新的应用。分别检查「已安装」中的版本、启用状态和授权。用测试工作区[验证页面](../apps/harbor-agent/README.md#验证开发页面)，按[验收矩阵](testing.md#mistyberry-agent-工作区交互验收)检查取消、隔离和记录。回退时先恢复 Agent，再按依赖逆序恢复相应应用及其授权，涉及数据变更时使用同一恢复点。
 
 ## 内核、桌面和五个应用的分批升级
 
@@ -129,9 +129,9 @@ bash switch-kernel.sh --check
 | --- | --- | --- | --- |
 | 1 | AI Runtime | 1.3.0 → 1.4.0 | 常驻服务可用，原引擎仍可调用 |
 | 2 | AI 配置 | 1.3.0 → 1.4.0 | 新增同步目标保持未勾选 |
-| 3 | Harbor Agent | 1.11.0 → 1.13.0 | 可跳过 1.12.0。核对 Git ≥ 2.38、Bubblewrap ≥ 0.8、util-linux、Python 3 和 Node.js ≥ 18 |
-| 4 | Harbor Browser | 0.2.12 → 0.2.14 | 自动应用迁移 `0007`。使用 Docker 时直接为 `harbor-browser-selkies:0.2.4` 构建并授权 |
-| 5 | Harbor Mind | 0.1.12 → 0.1.13 | 选择指定的协作窗口，确认个人窗口未出现在列表中 |
+| 3 | MistyBerry Agent | 1.11.0 → 1.13.0 | 可跳过 1.12.0。核对 Git ≥ 2.38、Bubblewrap ≥ 0.8、util-linux、Python 3 和 Node.js ≥ 18 |
+| 4 | MistyBerry Browser | 0.2.12 → 0.2.14 | 自动应用迁移 `0007`。使用 Docker 时直接为 `harbor-browser-selkies:0.2.4` 构建并授权 |
+| 5 | MistyBerry Mind | 0.1.12 → 0.1.13 | 选择指定的协作窗口，确认个人窗口未出现在列表中 |
 
 应用升级失败时先停止新任务或解除共享，按依赖倒序恢复各应用及其升级前私库。使用了新增引擎的平台还须核对已同步配置。Browser 回退同时还原会话仓和镜像授权。详见[验收范围](testing.md#五个应用的本地源验收)。
 
@@ -185,7 +185,7 @@ bash switch-kernel.sh --check
 | AI 配置 | 1.1.4 | 左侧「能力路由」可新增、回读和停用策略 |
 | AI 测试 | 1.1.3 | 左侧「路由试验」可预览和运行样例 |
 | 调用与用量 | 1.1.7 | 左侧「路由记录」可按能力查找相同的调用 ID |
-| Harbor Mind | 0.1.7 | 仅在配置本账号的 `card-order` 后尝试调整只读卡片顺序 |
+| MistyBerry Mind | 0.1.7 | 仅在配置本账号的 `card-order` 后尝试调整只读卡片顺序 |
 
 **验证与回退。** 先按[候选路由验收](testing.md#候选路由验收)使用零费用的本地规则。停用对应策略即可恢复原顺序，已发生的费用和未确认记录保留。需要回退程序时先暂停新调用、核对未决费用与启动前后的数据差异，再按[恢复流程](#回退与灾难恢复)处理。禁止直接恢复旧账本后重发未知结果的请求。
 

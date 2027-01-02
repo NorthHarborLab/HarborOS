@@ -10,7 +10,7 @@ export function gridExportAccess(
   return undefined;
 }
 
-/** HarborOS 无字段级 RBAC 脱敏；默认允许导出当前表格可见字段。 */
+/** MistyBerry 无字段级 RBAC 脱敏；默认允许导出当前表格可见字段。 */
 export async function loadGridExportFields(_options: {
   app: AppManifest;
   installed: AppManifest | undefined;

@@ -287,7 +287,7 @@ internal sealed partial class BrowserSessionManager
                 throw MissingScoutItem();
             }
             var profile = new StoredBrowserProfile("scout_" + source.Id, caller.AccountId,
-                "Harbor Scout Pod", "anonymous", null, null, now);
+                "MistyBerry Scout Pod", "anonymous", null, null, now);
             return await StartUnitAsync(caller, profile, new BrowserCreateSessionRequest(profile.Id, source.Url), ct,
                 source with { ExpiresAt = Math.Min(source.ExpiresAt, now + 600_000) });
         }

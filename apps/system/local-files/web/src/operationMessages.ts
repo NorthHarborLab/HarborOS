@@ -10,8 +10,8 @@ const messages = {
     "en-US": "Cannot review originals. Close other dialogs and exit Sudo mode, then try again.",
   },
   elevated: {
-    "zh-CN": "已开启 Harbor File Sudo 管理员模式",
-    "en-US": "Harbor File Sudo mode enabled",
+    "zh-CN": "已开启 MistyBerry File Sudo 管理员模式",
+    "en-US": "MistyBerry File Sudo mode enabled",
   },
   dropped: {
     "zh-CN": "已退出 Sudo 管理员模式",

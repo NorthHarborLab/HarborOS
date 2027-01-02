@@ -37,7 +37,7 @@ internal interface IEgressUpstreamConnector
 }
 
 /// <summary>
-/// 使用操作系统套接字直接连接已验证 IPAddress 并支持串联 Harbor Ladder HTTP/SOCKS5 出口代理的默认传输实现
+/// 使用操作系统套接字直接连接已验证 IPAddress 并支持串联 MistyBerry Ladder HTTP/SOCKS5 出口代理的默认传输实现
 /// </summary>
 /// <param name="onFallback">仅通知本会话执行了一次虚拟地址补查, 不传递查询内容</param>
 internal sealed class SocketEgressUpstreamConnector(Action? onFallback = null) : IEgressUpstreamConnector
@@ -651,7 +651,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             await WriteProxyResponseAsync(
                     clientStream,
                     "403 Forbidden",
-                    $"Blocked by Harbor Browser Egress Guard ({blockCode})",
+                    $"Blocked by MistyBerry Browser Egress Guard ({blockCode})",
                     cancellationToken)
                 .ConfigureAwait(false);
             return;
@@ -717,7 +717,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             await WriteProxyResponseAsync(
                     clientStream,
                     "403 Forbidden",
-                    "Blocked by Harbor Browser Egress Guard (unsupported_scheme)",
+                    "Blocked by MistyBerry Browser Egress Guard (unsupported_scheme)",
                     cancellationToken)
                 .ConfigureAwait(false);
             return;
@@ -731,7 +731,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             await WriteProxyResponseAsync(
                     clientStream,
                     "403 Forbidden",
-                    $"Blocked by Harbor Browser Egress Guard ({blockCode})",
+                    $"Blocked by MistyBerry Browser Egress Guard ({blockCode})",
                     cancellationToken)
                 .ConfigureAwait(false);
             return;

@@ -3,7 +3,7 @@
   "id": "host-network",
   "name": "网卡管理",
   "description": "宿主机物理网卡持久化配置、路由诊断与内置 WireGuard 虚拟组网",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "icon": "harbor:host-network",
   "webEntry": "index.html",
   "defaultSize": { "width": 1280, "height": 800 },
@@ -58,7 +58,7 @@
       "description": "宿主机物理网卡持久化配置、路由诊断与内置 WireGuard 虚拟组网"
     },
     "en-US": {
-      "name": "Harbor NIC",
+      "name": "MistyBerry NIC",
       "description": "Physical NIC configuration, routing diagnostics and built-in WireGuard virtual networking"
     }
   }

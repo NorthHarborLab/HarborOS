@@ -9,7 +9,7 @@ async function mount(): Promise<void> {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "harbor-db",
-      appName: "Harbor DB",
+      appName: "MistyBerry DB",
     });
     import.meta.hot?.dispose(() => preview.dispose());
   }

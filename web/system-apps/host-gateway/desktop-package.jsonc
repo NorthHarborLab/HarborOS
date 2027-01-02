@@ -2,7 +2,7 @@
   "id": "host-gateway",
   "packageName": "@harbor/host-gateway",
   "menuId": "host.gateway",
-  "name": "Harbor Gateway",
+  "name": "MistyBerry Gateway",
   "description": "统一管理内置 .NET、Caddy 与 Nginx 三引擎反向代理、ACME 自动证书续期及高级路由安全策略",
   "icon": "harbor:host-gateway",
   "version": "1.1.6",

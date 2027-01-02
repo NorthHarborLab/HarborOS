@@ -22,7 +22,7 @@
    - 新增 `GET /api/governance/audit/dissent` 只读跨月查询 `entry_kind='dissenting_opinion'`。
    - 在 `GovernanceService` 新增 `EvaluateUlyssesBreakGlass`: 强制管理员身份, 有效 Sudo 会话, 去首尾空白 >= 40 字符且去重非空白字符 >= 10 的实质理由, 以及精确确认码 `BREAK-GLASS:{timeLockId}`。默认构造函数仍保持 `(_ => false)` 兼容旧测试, HTTP 路由显式接入该谓词。
    - 前端提供 AI 待核对金额直结 (`PUT /api/system/ai/budgets/{id}/settlement`), 异议列表与提交表单, 以及 180s 禁用倒计时应急旁路仪式。
-3. **Harbor Agent 1.5.0 真实受控派工与 Worktree 隔离**:
+3. **MistyBerry Agent 1.5.0 真实受控派工与 Worktree 隔离**:
    - 保持按 `operationId` 幂等重放; 后台任务真实执行 `read-only-analysis` (`plan` 模式) 与 `isolated-worktree` (`git worktree add -b harbor-dispatch/{taskId} ... HEAD`, 绝不修改主工作分支)。
    - 执行完成后采集 `baseCommit`, `worktreeBranch`, `changedFilesCount`, `insertions`, `deletions`, `diffStat`, `diffSummary`, 新增 `GET /dispatch/tasks/{taskId}/rework` 对比基准与当前状态, 并通过 `SdkMcpAgentDispatch.cs` 白名单投影返回。
 4. **端侧 CPU ONNX 中文文本向量制品 (`BAAI/bge-small-zh-v1.5`)**:
@@ -40,4 +40,4 @@
 
 - 受影响组件: `Harbor.AppSdk` (`0.2.0-dev.6`), `Harbor.Kernel`, `Harbor.Agent` (`1.5.0`), Shell (`GovernanceCenterModal.vue`, `MicaOverlayHost.vue`), `scripts/verify/forge-sandbox-verify.sh`, `scripts/inference/*`, Playwright E2E (`notifications.spec.ts`, `governance-and-companion.spec.ts`)。
 - 兼容与回退: `web/packages/*` 保持不变, npm SDK 产物字节不变; 线上升级前执行 SQLite 热备份与二进制备份, 不自动升级已安装的 `harbor-photos 0.8.0` / `harbor-agent 1.1.0`, 不修改现有应用能力授权, 不触碰 `/opt/harbor/ladder/`。
-- 验证矩阵: C# XML/风格/AOT 门禁, `dotnet test HarborOS.slnx`, `TidalBenchmarks`, 4 路 Native AOT 发布, Shell 全部前端校验与 Playwright 测试, `check-packages.mjs`, `verify-app.sh apps/harbor-agent/manifest.json`, `LocalTextEmbeddingTests` 真实语义相似度测试, 以及 `forge-sandbox-verify.sh --build-source --stage-out` 无网构建验证。
+- 验证矩阵: C# XML/风格/AOT 门禁, `dotnet test MistyBerry.slnx`, `TidalBenchmarks`, 4 路 Native AOT 发布, Shell 全部前端校验与 Playwright 测试, `check-packages.mjs`, `verify-app.sh apps/harbor-agent/manifest.json`, `LocalTextEmbeddingTests` 真实语义相似度测试, 以及 `forge-sandbox-verify.sh --build-source --stage-out` 无网构建验证。

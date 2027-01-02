@@ -756,7 +756,7 @@ public sealed partial class KernelSdkSocketHost
                     ? "Invalid WireGuard private key; expected a 32-byte Base64 key"
                     : "WireGuard 私钥格式无效, 必须为 32 字节 Base64 字符串",
                 "host_agent_required" or "host_bridge_unavailable" => isEnglish
-                    ? "Privileged Harbor HostAgent connection is required for host network changes"
+                    ? "Privileged MistyBerry HostAgent connection is required for host network changes"
                     : "修改宿主机网络配置需要连接特权守护进程 Harbor.HostAgent",
                 _ => isEnglish
                     ? "Host network operation failed: " + ex.ErrorCode

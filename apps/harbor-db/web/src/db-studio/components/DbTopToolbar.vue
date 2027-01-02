@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="db-toolbar" role="toolbar" :aria-label="t('Harbor DB 顶部工具栏')">
+  <header class="db-toolbar" role="toolbar" :aria-label="t('MistyBerry DB 顶部工具栏')">
     <div class="db-toolbar-left">
       <div class="db-active-indicator" data-testid="active-target-indicator">
         <div ref="switcherRootRef" class="db-conn-switcher">

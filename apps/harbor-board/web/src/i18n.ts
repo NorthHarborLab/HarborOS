@@ -10,7 +10,7 @@ import type { EdgeKind, SectionColor, TaskPriority, TaskStatus } from "./types";
 export const BOARD_MESSAGES = {
   sidebarAriaLabel: {
     "zh-CN": "个人白板工作空间导航",
-    "en-US": "Harbor Board workspaces",
+    "en-US": "MistyBerry Board workspaces",
   },
   groupInbox: {
     "zh-CN": "默认空间",
@@ -340,8 +340,8 @@ export const BOARD_MESSAGES = {
     "en-US": "Remove task link",
   },
   notePlaceholder: {
-    "zh-CN": "记录灵感、约束或留给 Harbor Mind 的上下文备忘…",
-    "en-US": "Write brainstorming notes or semantic context for Harbor Mind…",
+    "zh-CN": "记录灵感、约束或留给 MistyBerry Mind 的上下文备忘…",
+    "en-US": "Write brainstorming notes or semantic context for MistyBerry Mind…",
   },
   noteEditTitle: {
     "zh-CN": "编辑便签",
@@ -360,9 +360,9 @@ export const BOARD_MESSAGES = {
     "en-US": "No Matching Tasks on Board",
   },
   emptyBoardDesc: {
-    "zh-CN": "点击右上角「新建任务」或直接在任意状态泳道内创建卡片，亦可由 Harbor Mind 自动归档。",
+    "zh-CN": "点击右上角「新建任务」或直接在任意状态泳道内创建卡片，亦可由 MistyBerry Mind 自动归档。",
     "en-US":
-      "Click New Task in the toolbar or add cards inside any status swimlane. Harbor Mind can also route tasks here.",
+      "Click New Task in the toolbar or add cards inside any status swimlane. MistyBerry Mind can also route tasks here.",
   },
   // List View
   colStatus: {
@@ -571,8 +571,8 @@ export const BOARD_MESSAGES = {
     "en-US": "Linked File / Repo Path",
   },
   fieldLinkedPathPlaceholder: {
-    "zh-CN": "例如：/srv/workspace/HarborOS/kernel/Harbor.Kernel",
-    "en-US": "e.g., /srv/workspace/HarborOS/kernel",
+    "zh-CN": "例如：/srv/workspace/MistyBerry/kernel/Harbor.Kernel",
+    "en-US": "e.g., /srv/workspace/MistyBerry/kernel",
   },
   fieldLinkedUrl: {
     "zh-CN": "关联参考网址（HTTP/HTTPS）",
@@ -637,22 +637,22 @@ export const BOARD_MESSAGES = {
     "en-US": "Workspace Name",
   },
   fieldWorkspaceNamePlaceholder: {
-    "zh-CN": "例如：HarborOS 内核研发 / 家庭服务器运维",
-    "en-US": "e.g., HarborOS Kernel R&D / Homelab Ops",
+    "zh-CN": "例如：MistyBerry 内核研发 / 家庭服务器运维",
+    "en-US": "e.g., MistyBerry Kernel R&D / Homelab Ops",
   },
   fieldWorkspaceDescription: {
-    "zh-CN": "主脑语义匹配描述（Harbor Mind 自动归类依据）",
-    "en-US": "Semantic Description (Used by Harbor Mind for Auto-Matching)",
+    "zh-CN": "主脑语义匹配描述（MistyBerry Mind 自动归类依据）",
+    "en-US": "Semantic Description (Used by MistyBerry Mind for Auto-Matching)",
   },
   fieldWorkspaceDescriptionPlaceholder: {
-    "zh-CN": "说明此空间负责的项目主题、关键词与适用范围，Harbor Mind 会结合描述和标签自动匹配最佳白板空间…",
+    "zh-CN": "说明此空间负责的项目主题、关键词与适用范围，MistyBerry Mind 会结合描述和标签自动匹配最佳白板空间…",
     "en-US":
-      "Describe the topics, projects, and scope of this workspace so Harbor Mind can match tasks automatically using description and tags…",
+      "Describe the topics, projects, and scope of this workspace so MistyBerry Mind can match tasks automatically using description and tags…",
   },
   workspaceSemanticHint: {
-    "zh-CN": "Harbor Mind 在通过 MCP 归档新任务时，会优先按工作空间名称、语义描述、标签与关联路径打分匹配。",
+    "zh-CN": "MistyBerry Mind 在通过 MCP 归档新任务时，会优先按工作空间名称、语义描述、标签与关联路径打分匹配。",
     "en-US":
-      "Harbor Mind scores workspace name, semantic description, tags, and linked path when routing tasks via MCP.",
+      "MistyBerry Mind scores workspace name, semantic description, tags, and linked path when routing tasks via MCP.",
   },
   fieldWorkspaceTags: {
     "zh-CN": "语义标签（逗号分隔）",
@@ -706,7 +706,7 @@ export const BOARD_MESSAGES = {
   },
   widgetEmptyFocus: {
     "zh-CN": "今日任务均已就绪，点击打开白板规划新事项",
-    "en-US": "All caught up! Open Harbor Board to plan next steps.",
+    "en-US": "All caught up! Open MistyBerry Board to plan next steps.",
   },
   widgetLoading: {
     "zh-CN": "正在同步待办摘要…",

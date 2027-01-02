@@ -26,8 +26,8 @@ const messages = {
     "en-US": "Failed to connect to desktop host",
   },
   readDenied: {
-    "zh-CN": "当前账号没有 Harbor Net 查看权限 (host.ports/read)",
-    "en-US": "This account does not have permission to view Harbor Net (host.ports/read)",
+    "zh-CN": "当前账号没有 MistyBerry Net 查看权限 (host.ports/read)",
+    "en-US": "This account does not have permission to view MistyBerry Net (host.ports/read)",
   },
   refreshFailed: {
     "zh-CN": "刷新监听端口列表失败",
@@ -47,11 +47,11 @@ const messages = {
   },
   prefillFwFailed: {
     "zh-CN": "唤起宿主机防火墙规则预填失败",
-    "en-US": "Failed to open Harbor FW rule prefill",
+    "en-US": "Failed to open MistyBerry FW rule prefill",
   },
   openGatewayFailed: {
     "zh-CN": "无法打开反向代理网关",
-    "en-US": "Failed to open Harbor Gateway",
+    "en-US": "Failed to open MistyBerry Gateway",
   },
   debugIntentFailed: {
     "zh-CN": "唤起「{0}」失败 (:{1})",
@@ -70,8 +70,8 @@ const messages = {
     "en-US": "Failed to terminate process on port :{0}",
   },
   elevateManualReason: {
-    "zh-CN": "Harbor Net：管理跨用户监听端口归属进程",
-    "en-US": "Harbor Net: Manage cross-user listening port processes",
+    "zh-CN": "MistyBerry Net：管理跨用户监听端口归属进程",
+    "en-US": "MistyBerry Net: Manage cross-user listening port processes",
   },
   elevateFailed: {
     "zh-CN": "Sudo 提权失败",

@@ -37,7 +37,7 @@ interface RuntimeStatus {
 }
 
 const t = createTranslator({
-  navAriaLabel: { "zh-CN": "开发者工作箱导航", "en-US": "Harbor DevKit navigation" },
+  navAriaLabel: { "zh-CN": "开发者工作箱导航", "en-US": "MistyBerry DevKit navigation" },
   tabSnippets: { "zh-CN": "代码片段", "en-US": "Snippets" },
   tabRuntime: { "zh-CN": "运行与能力", "en-US": "Runtime & SDK" },
   tabWorkspace: { "zh-CN": "工作区 SDK", "en-US": "Workspace SDK" },
@@ -120,8 +120,8 @@ const t = createTranslator({
     "en-US": "Send SDK System Notification",
   },
   notificationPayloadTitle: {
-    "zh-CN": "Harbor DevKit 通知",
-    "en-US": "Harbor DevKit Notification",
+    "zh-CN": "MistyBerry DevKit 通知",
+    "en-US": "MistyBerry DevKit Notification",
   },
   notificationPayloadBody: {
     "zh-CN": "来自独立全栈 .hpkg 后端的 SDK 通知测试",

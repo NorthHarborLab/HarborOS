@@ -155,7 +155,7 @@ function submit() {
           v-model="form.description"
           rows="2"
           maxlength="300"
-          placeholder="简要说明该逻辑桶的业务归属与用途，将在 Harbor File 与逻辑桶选择器中展示"
+          placeholder="简要说明该逻辑桶的业务归属与用途，将在 MistyBerry File 与逻辑桶选择器中展示"
           :disabled="busy"
         />
       </label>
@@ -193,7 +193,7 @@ function submit() {
       <div class="os-form-grid">
         <label class="os-check-row">
           <input v-model="form.allowBackupTarget" type="checkbox" :disabled="busy" />
-          <span>允许 Harbor Backup 选为备份目标</span>
+          <span>允许 MistyBerry Backup 选为备份目标</span>
         </label>
         <label class="os-check-row">
           <input v-model="form.enabled" type="checkbox" :disabled="busy" />

@@ -110,7 +110,7 @@ public sealed record HarborWidgetPopoverSize(
     int Height);
 
 /// <summary>
-/// 描述软件向 HarborOS 桌面注册的小组件清单条目
+/// 描述软件向 MistyBerry 桌面注册的小组件清单条目
 /// </summary>
 /// <param name="Id">软件内唯一小组件标识 (小写字母, 数字与连字符)</param>
 /// <param name="Name">默认语言下的小组件标题</param>
@@ -137,7 +137,7 @@ public sealed record HarborWidgetDefinition(
     IReadOnlyDictionary<string, HarborPackageLocalizedText>? Locales = null);
 
 /// <summary>
-/// 描述软件向 Harbor File 注册的文件后缀或文件夹右键打开方式处理器
+/// 描述软件向 MistyBerry File 注册的文件后缀或文件夹右键打开方式处理器
 /// </summary>
 /// <param name="Id">软件内唯一处理器动作标识 (小写字母, 数字与连字符)</param>
 /// <param name="Name">默认语言下的右键菜单动作名称</param>
@@ -187,7 +187,7 @@ public sealed record HarborAppServiceDefinition(
 /// <param name="Locales">可选多语言名称与描述映射字典 (键为 zh-CN, en-US 等 BCP-47 语言标签)</param>
 /// <param name="AptDependencies">可选宿主机系统级 APT 软件包及最低版本依赖列表</param>
 /// <param name="Widgets">可选向桌面注册的小组件声明列表</param>
-/// <param name="FileHandlers">可选向 Harbor File 注册的文件扩展名与文件夹右键打开方式列表</param>
+/// <param name="FileHandlers">可选向 MistyBerry File 注册的文件扩展名与文件夹右键打开方式列表</param>
 /// <param name="Intents">可选桌面意图声明列表</param>
 /// <param name="Commands">可选桌面命令声明列表</param>
 /// <param name="Backup">可选备份路径与钩子声明</param>

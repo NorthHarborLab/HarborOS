@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@harbor/desktop-sdk':
-        specifier: file:vendor/harbor-desktop-sdk-1.5.0.tgz
-        version: file:vendor/harbor-desktop-sdk-1.5.0.tgz(vue@3.5.48(typescript@5.9.3))
+        specifier: file:vendor/harbor-desktop-sdk-1.6.2.tgz
+        version: file:vendor/harbor-desktop-sdk-1.6.2.tgz(vue@3.5.48(typescript@5.9.3))
       lucide-vue-next:
         specifier: ^0.577.0
         version: 0.577.0(vue@3.5.48(typescript@5.9.3))
@@ -274,9 +274,9 @@ packages:
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@harbor/desktop-sdk@file:vendor/harbor-desktop-sdk-1.5.0.tgz':
-    resolution: {integrity: sha512-I/HY+LwxrVLmkwoehzUXStzE7W1xsZP3aYBIMqubtlK9UmNqTjw4tuZi7G01BwcGI9T7jdM4ko93j8KYiOxz6w==, tarball: file:vendor/harbor-desktop-sdk-1.5.0.tgz}
-    version: 1.5.0
+  '@harbor/desktop-sdk@file:vendor/harbor-desktop-sdk-1.6.2.tgz':
+    resolution: {integrity: sha512-QWC2fsvXq7kX1GPS12u/KRTcD73WEx3Gmsf1SEXPgf/VSMPJ7EWnSfouFIvo4THj1kdOwI+OhOD33Dt/G6M9Cw==, tarball: file:vendor/harbor-desktop-sdk-1.6.2.tgz}
+    version: 1.6.2
     hasBin: true
     peerDependencies:
       vue: ^3.5.34
@@ -1533,7 +1533,7 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
-  '@harbor/desktop-sdk@file:vendor/harbor-desktop-sdk-1.5.0.tgz(vue@3.5.48(typescript@5.9.3))':
+  '@harbor/desktop-sdk@file:vendor/harbor-desktop-sdk-1.6.2.tgz(vue@3.5.48(typescript@5.9.3))':
     dependencies:
       ajv: 8.20.0
       jsonc-parser: 3.3.1

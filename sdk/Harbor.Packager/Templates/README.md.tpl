@@ -14,7 +14,7 @@ dotnet restore server/Server.csproj -r linux-x64
 
 ## Local Development
 
-Run the backend either on a Unix domain socket (for `harbor-packager dev .` with a running HarborOS kernel) or on a strict loopback HTTP port for standalone debugging:
+Run the backend either on a Unix domain socket (for `harbor-packager dev .` with a running MistyBerry kernel) or on a strict loopback HTTP port for standalone debugging:
 
 ```bash
 # Option A: Kernel-bridged UDS development

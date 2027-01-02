@@ -1,12 +1,12 @@
 # 桌面应用与系统软件包
 
-发布请遵循 [HarborOS 软件包生命周期](../docs/packaging.md)。前端开发工具和系统安装器处理不同产物，二者不能互换。
+发布请遵循 [MistyBerry 软件包生命周期](../docs/packaging.md)。前端开发工具和系统安装器处理不同产物，二者不能互换。
 
 | 场景 | 输入 | 产物或入口 |
 | --- | --- | --- |
 | 独立应用前端开发 | 应用 `web/package.json`、锁文件和 SDK 制品 | Vite 前端资源，通常位于 `web/dist/` |
 | 旧桌面工具与示例 | `desktop-package.jsonc` | 旧工具生成的 `desktop-package.json` 或前端 ZIP，仅用于相应工具链 |
-| HarborOS 正式安装 | 应用根 `manifest.json`、前端资源和可选原生后端 | 发布者签名的 `.hpkg`，由内核校验及激活 |
+| MistyBerry 正式安装 | 应用根 `manifest.json`、前端资源和可选原生后端 | 发布者签名的 `.hpkg`，由内核校验及激活 |
 
 ## 开发与验证
 

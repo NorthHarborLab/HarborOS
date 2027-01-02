@@ -244,7 +244,7 @@ export function describePreviewDisabledReason(
     return "当前账号缺少本地端口预览权限 (host.ports/preview)";
   }
   if (row.isHarborPort) {
-    return "Harbor 自身核心服务端口受隔离保护，禁止通过 :8082 预览代理";
+    return "MistyBerry 自身核心服务端口受隔离保护，禁止通过 :8082 预览代理";
   }
   if (row.protocol !== "tcp") {
     return "仅 TCP 监听服务支持 HTTP Web 预览";
@@ -263,7 +263,7 @@ export function describeTerminateDisabledReason(
     return "当前账号缺少终止端口进程权限 (host.ports/manage)";
   }
   if (row.isHarborPort) {
-    return "承载 Harbor 自身核心服务的进程受防自杀保护，禁止终止";
+    return "承载 MistyBerry 自身核心服务的进程受防自杀保护，禁止终止";
   }
   if (row.isProtected) {
     return "核心系统守护进程受保护黑名单限制，禁止终止";

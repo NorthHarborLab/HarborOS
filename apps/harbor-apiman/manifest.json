@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "harbor-apiman",
-  "name": "Harbor ApiMan",
+  "name": "MistyBerry ApiMan",
   "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "icon": "harbor:api-client",
   "webEntry": "index.html",
   "defaultSize": { "width": 1180, "height": 760 },
@@ -53,7 +53,7 @@
     }
   }],
   "locales": {
-    "zh-CN": { "name": "Harbor ApiMan", "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件" },
-    "en-US": { "name": "Harbor ApiMan", "description": "Manage collections and environments, debug HTTP, SSE and WebSocket connections, and import or export .http files" }
+    "zh-CN": { "name": "MistyBerry ApiMan", "description": "管理接口集合与环境变量，调试 HTTP、SSE 和 WebSocket，导入导出 .http 文件" },
+    "en-US": { "name": "MistyBerry ApiMan", "description": "Manage collections and environments, debug HTTP, SSE and WebSocket connections, and import or export .http files" }
   }
 }

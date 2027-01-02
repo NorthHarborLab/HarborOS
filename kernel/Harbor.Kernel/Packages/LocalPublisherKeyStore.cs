@@ -13,7 +13,7 @@ public sealed class LocalPublisherKeyStore
     /// <summary>
     /// 本机内置发布者显示名称
     /// </summary>
-    public const string BuiltinPublisherName = "HarborOS Local Publisher";
+    public const string BuiltinPublisherName = "MistyBerry Local Publisher";
 
     /// <summary>
     /// 获取本机发布者公钥 16 位十六进制指纹

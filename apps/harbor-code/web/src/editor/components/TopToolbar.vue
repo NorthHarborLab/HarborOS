@@ -133,7 +133,7 @@ const aiDisabled = computed(
 </script>
 
 <template>
-  <header class="cs-toolbar" role="toolbar" aria-label="Harbor Code 上下文工具栏">
+  <header class="cs-toolbar" role="toolbar" aria-label="MistyBerry Code 上下文工具栏">
     <div class="cs-toolbar-group cs-toolbar-left">
       <div v-if="!embedded" class="cs-workspace-picker">
         <select
@@ -397,11 +397,11 @@ const aiDisabled = computed(
         type="button"
         class="button cs-toolbar-btn"
         :disabled="!props.currentRootPath"
-        title="在 Harbor Agent 中打开当前项目路径"
+        title="在 MistyBerry Agent 中打开当前项目路径"
         @click="emit('open-ai')"
       >
         <Bot :size="14" />
-        <span>Harbor Agent</span>
+        <span>MistyBerry Agent</span>
       </button>
     </div>
   </header>

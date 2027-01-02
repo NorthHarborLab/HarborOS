@@ -1740,7 +1740,7 @@ export function buildAiActionPrompts(
   switch (action.actionKind) {
     case "fix-diagnostic": {
       systemPrompt =
-        `你是 Harbor Code 内置的精准代码修复引擎。请仅针对给定的“待替换目标代码片段”修复编译/静态检查诊断问题。` +
+        `你是 MistyBerry Code 内置的精准代码修复引擎。请仅针对给定的“待替换目标代码片段”修复编译/静态检查诊断问题。` +
         `严格保留原有缩进与上下文接口签名，只输出替换该目标片段的完整代码本身（可使用单个代码块包裹，严禁输出多余解释文字）。` +
         csharpRuleReminder;
       userPrompt = [
@@ -1754,7 +1754,7 @@ export function buildAiActionPrompts(
 
     case "explain-diagnostic": {
       systemPrompt =
-        "你是 Harbor Code 资深编译与架构诊断助手。请使用清晰简洁的简体中文 Markdown 解释该错误或警告的成因、触发机制以及推荐的修复方式。";
+        "你是 MistyBerry Code 资深编译与架构诊断助手。请使用清晰简洁的简体中文 Markdown 解释该错误或警告的成因、触发机制以及推荐的修复方式。";
       userPrompt = [
         `文件: ${action.relativePath} (${action.languageId})`,
         `诊断信息:\n${diagText}`,
@@ -1767,7 +1767,7 @@ export function buildAiActionPrompts(
       const group = action.declaration?.languageGroup;
       if (group === "csharp") {
         systemPrompt = [
-          "你是 HarborOS C# 文档注释生成引擎。必须 100% 严格遵守 HarborOS C# 中文 XML 文档注释门禁标准：",
+          "你是 MistyBerry C# 文档注释生成引擎。必须 100% 严格遵守 MistyBerry C# 中文 XML 文档注释门禁标准：",
           "1. 只输出 `///` 开头的 XML 文档注释行，严禁重复输出特性（如 `[Fact]`、`[JsonSerializable]`）或方法/类型声明本体（编辑器会自动将你的注释插入到全部特性之前）。",
           "2. `<summary>` 必须严格采用起始标签、中文正文、结束标签各占一行的三行格式：",
           "   /// <summary>",
@@ -1795,8 +1795,8 @@ export function buildAiActionPrompts(
       const group = action.declaration?.languageGroup;
       if (group === "csharp") {
         systemPrompt =
-          "你是 HarborOS C# 单元测试专家。请使用简体中文说明并基于 xUnit (`[Fact]` / `[Theory]`) 生成高质量、覆盖正常路径与边界异常的单元测试代码。" +
-          "所有生成的 C# 测试类与测试方法必须遵守 HarborOS 门禁：在 `[Fact]` 特性上方提供三行格式中文 `<summary>` XML 注释（英文半角标点、末尾不加句号），且所有控制流使用显式 `{}` 花括号。";
+          "你是 MistyBerry C# 单元测试专家。请使用简体中文说明并基于 xUnit (`[Fact]` / `[Theory]`) 生成高质量、覆盖正常路径与边界异常的单元测试代码。" +
+          "所有生成的 C# 测试类与测试方法必须遵守 MistyBerry 门禁：在 `[Fact]` 特性上方提供三行格式中文 `<summary>` XML 注释（英文半角标点、末尾不加句号），且所有控制流使用显式 `{}` 花括号。";
       } else if (group === "python") {
         systemPrompt =
           "你是 Python 单元测试专家。请基于 `pytest` 生成覆盖核心逻辑与边界情况的简体中文说明与可直接运行的测试代码。";
@@ -1814,7 +1814,7 @@ export function buildAiActionPrompts(
 
     case "refactor-selection": {
       systemPrompt =
-        `你是 Harbor Code 精准代码重构引擎。请严格按照用户的重构指令重写“选中的目标代码”。` +
+        `你是 MistyBerry Code 精准代码重构引擎。请严格按照用户的重构指令重写“选中的目标代码”。` +
         `保持与周围上下文一致的缩进和类型安全，只输出替换选中区域的最终代码本身（不要附加解释段落）。` +
         csharpRuleReminder;
       userPrompt = [
@@ -1828,7 +1828,7 @@ export function buildAiActionPrompts(
 
     case "explain-selection": {
       systemPrompt =
-        "你是 Harbor Code 资深源码走读助手。请使用结构清晰的简体中文 Markdown 解释选中代码的核心职责、执行流程、关键边界条件及潜在改进点。";
+        "你是 MistyBerry Code 资深源码走读助手。请使用结构清晰的简体中文 Markdown 解释选中代码的核心职责、执行流程、关键边界条件及潜在改进点。";
       userPrompt = [
         `文件: ${action.relativePath} (${action.languageId})`,
         `选中代码 (第 ${action.targetRange.startLineNumber}-${action.targetRange.endLineNumber} 行):\n\`\`\`${action.languageId}\n${action.beforeText}\n\`\`\``,
@@ -2174,7 +2174,7 @@ export function createDefaultIdeAiInvoker(client: MinimalDesktopAiHostClient): I
       // Fall through to appBackend stateless completion (custom / codex / agy CLI engines)
     }
 
-    // Path 2: Harbor Code appBackend stateless engine discovery + completion
+    // Path 2: MistyBerry Code appBackend stateless engine discovery + completion
     let chosenEngine = "custom";
     let chosenModel = "default";
 
@@ -2230,8 +2230,8 @@ export function createDefaultIdeAiInvoker(client: MinimalDesktopAiHostClient): I
         typeof body?.message === "string"
           ? body.message
           : t(
-              "Harbor AI 调用失败，请检查系统 AI 模型或本机 CLI 引擎配置",
-              "Harbor AI failed. Check the model or local CLI configuration.",
+              "MistyBerry AI 调用失败，请检查系统 AI 模型或本机 CLI 引擎配置",
+              "MistyBerry AI failed. Check the model or local CLI configuration.",
             );
       throw new Error(msg);
     }
@@ -2546,7 +2546,7 @@ export function bindIdeActionsAndAi(
     );
   }
 
-  // Provider 1: Unified Alt+Enter CodeActionProvider (Upper: LSP Quick Fixes / Refactorings; Lower: ✨ Harbor AI)
+  // Provider 1: Unified Alt+Enter CodeActionProvider (Upper: LSP Quick Fixes / Refactorings; Lower: ✨ MistyBerry AI)
   disposables.push(
     api.languages.registerCodeActionProvider("*", {
       async provideCodeActions(model, range, context, token) {
@@ -2678,7 +2678,7 @@ export function bindIdeActionsAndAi(
           }
         }
 
-        // Lower section: context-aware ✨ Harbor AI Smart Actions (zero AI network calls here!)
+        // Lower section: context-aware ✨ MistyBerry AI Smart Actions (zero AI network calls here!)
         if (matchesKind("harbor.ai")) {
           const allModelMarkers = api.editor.getModelMarkers({ resource: model.uri });
           const mergedMarkers = context.markers.length > 0 ? context.markers : allModelMarkers;
@@ -2951,7 +2951,7 @@ export function bindIdeActionsAndAi(
   // Provider 4: DocumentFormattingEditProvider (LSP textDocument/formatting + Prettier fallback)
   disposables.push(
     api.languages.registerDocumentFormattingEditProvider(selector, {
-      displayName: "Harbor Code Formatter",
+      displayName: "MistyBerry Code Formatter",
       async provideDocumentFormattingEdits(model, fmtOptions, token) {
         const source = capture(model, token);
         if (!source || !checkEditable()) return [];
@@ -2975,11 +2975,11 @@ export function bindIdeActionsAndAi(
   );
 
   // Keybindings & Editor Actions (IDEA / Rider shortcuts)
-  // 1) Alt+Enter -> Unified Quick Fix + ✨ Harbor AI Smart Actions
+  // 1) Alt+Enter -> Unified Quick Fix + ✨ MistyBerry AI Smart Actions
   disposables.push(
     editor.addAction({
       id: `harbor.ide.altEnterQuickFix.${instanceId}`,
-      label: t("快速修复与 Harbor AI 动作 (Alt+Enter)", "Quick Fix and Harbor AI (Alt+Enter)"),
+      label: t("快速修复与 MistyBerry AI 动作 (Alt+Enter)", "Quick Fix and MistyBerry AI (Alt+Enter)"),
       keybindings: [api.KeyMod.Alt | api.KeyCode.Enter],
       contextMenuGroupId: "1_modification",
       contextMenuOrder: 1.1,

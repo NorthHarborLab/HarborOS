@@ -104,7 +104,7 @@ function stopCibaTimers(): void {
 
 onBeforeUnmount(stopCibaTimers);
 const title = computed(() => {
-  if (auth.phase === "bootstrap") return "初始化 HarborOS";
+  if (auth.phase === "bootstrap") return "初始化 MistyBerry";
   if (auth.phase === "change-password") return "设置新密码";
   if (auth.phase === "bind-mfa") return "绑定身份验证器";
   if (auth.phase === "verify-mfa") return "验证动态码";
@@ -209,8 +209,8 @@ async function submitMfa(): Promise<void> {
   <main class="login-screen" :class="`login-screen--${appearance}`">
     <section class="auth-panel" aria-labelledby="login-title">
       <div class="brand">
-        <img src="/login-assets/harbor-mark.png" alt="" width="38" height="38" />
-        <strong>HarborOS</strong>
+        <img src="/login-assets/mistyberry-mark.png" alt="" width="38" height="38" />
+        <strong>MistyBerry</strong>
         <button
           class="icon-button"
           type="button"

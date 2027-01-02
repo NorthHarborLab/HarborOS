@@ -715,14 +715,14 @@ onBeforeUnmount(() => {
       <aside
         class="hp-nav-rail"
         :class="{ collapsed: navCollapsed }"
-        aria-label="Harbor Apt 功能导航"
+        aria-label="MistyBerry Apt 功能导航"
         data-testid="host-packages-nav-rail"
       >
         <nav
           class="hp-nav-list"
           role="tablist"
           aria-orientation="vertical"
-          aria-label="Harbor Apt 视图切换"
+          aria-label="MistyBerry Apt 视图切换"
         >
           <button
             type="button"

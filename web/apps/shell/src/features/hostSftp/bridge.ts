@@ -63,7 +63,7 @@ export function createHostSftpBridge(options: {
       }));
       hosts.unshift({
         id: localId,
-        name: "HarborOS",
+        name: "MistyBerry",
         host: "local",
         port: 0,
         username: me.username,
@@ -163,7 +163,7 @@ export function createHostSftpBridge(options: {
       const job: DesktopSftpTransferJob = {
         id: "local-" + Date.now() + "-" + jobs.size,
         hostId,
-        hostName: "HarborOS",
+        hostName: "MistyBerry",
         direction,
         localPath,
         remotePath,

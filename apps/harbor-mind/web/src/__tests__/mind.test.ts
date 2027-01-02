@@ -11,7 +11,7 @@ const orbVueSource = readFileSync(
   "utf8",
 );
 
-describe("Harbor Mind Conversation workspace", () => {
+describe("MistyBerry Mind Conversation workspace", () => {
   it("compiles App.vue and VoiceRibbon.vue with zero template Chinese literals or inline alerts", () => {
     const appParsed = parse(appVueSource);
     const orbParsed = parse(orbVueSource);

@@ -104,7 +104,7 @@ onBeforeUnmount(() => {
   <DevWorkbenchApp v-if="mode === 'window'" />
   <section v-else-if="mode === 'widget'" class="agent-widget">
     <header>
-      <strong>Harbor Agent</strong>
+      <strong>MistyBerry Agent</strong>
       <button @click="client.widgets.openApp({ commandId: 'new-session' })">
         {{ english ? "+ New session" : "+ 新建会话" }}
       </button>

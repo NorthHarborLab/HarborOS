@@ -15,7 +15,7 @@ public enum HostDiskSafetyState
     Unknown = 0,
 
     /// <summary>
-    /// 承载宿主机根卷, 引导卷, 活动交换区或 Harbor 核心数据目录, 严禁破坏
+    /// 承载宿主机根卷, 引导卷, 活动交换区或 MistyBerry 核心数据目录, 严禁破坏
     /// </summary>
     Protected = 1,
 

@@ -42,15 +42,15 @@ export function executorKindLabel(kind: ConfiguredTaskExecutorKind): string {
 export function ownerAppLabel(row: ScheduledTaskRecord): string {
   switch (row.ownerAppId) {
     case "host-backup":
-      return "Harbor Backup";
+      return "MistyBerry Backup";
     case "host-gateway":
-      return "Harbor Gateway";
+      return "MistyBerry Gateway";
     case "host-logs":
       return t("appHostLogs");
     case "host-ladder":
       return t("appHostLadder");
     case "local-files":
-      return "Harbor File";
+      return "MistyBerry File";
     case "object-storage":
       return t("appObjectStorage");
     case "system-audit":

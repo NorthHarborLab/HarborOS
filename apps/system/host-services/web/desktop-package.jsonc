@@ -2,7 +2,7 @@
   "id": "host-services",
   "packageName": "@harbor/host-services",
   "menuId": "host.service",
-  "name": "Harbor Services",
+  "name": "MistyBerry Services",
   "description": "监控并管理宿主机 systemd 系统服务、实时 CPU/内存占用排序、开机自启状态排序、单元配置与 journalctl 日志",
   "icon": "harbor:host-services",
   "version": "1.3.4",

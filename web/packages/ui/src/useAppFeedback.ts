@@ -71,7 +71,7 @@ function requireFeedback(input?: AppFeedbackClientLike): DesktopFeedbackBinding 
   const resolved = unwrapClient(input);
   if (!resolved) {
     throw new Error(
-      "Harbor desktop client is not initialized; pass client to useAppFeedback(client) or initialize createAppClient() / useHarborDesktop() first.",
+      "MistyBerry desktop client is not initialized; pass client to useAppFeedback(client) or initialize createAppClient() / useHarborDesktop() first.",
     );
   }
   return resolved;

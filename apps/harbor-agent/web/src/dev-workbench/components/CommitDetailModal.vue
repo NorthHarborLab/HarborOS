@@ -139,7 +139,7 @@ const syntheticTarget = computed<SelectedDiffTarget | null>(() => {
               <button
                 type="button"
                 class="table-row-action"
-                :aria-description="`在 Harbor Code 中打开当前工作区的 ${filePath}`"
+                :aria-description="`在 MistyBerry Code 中打开当前工作区的 ${filePath}`"
                 @click.stop="emit('edit-file', filePath)"
               >
                 编辑

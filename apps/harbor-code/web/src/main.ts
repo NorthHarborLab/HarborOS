@@ -9,7 +9,7 @@ async function mount(): Promise<void> {
     const preview = startDesktopPreview({
       enabled: import.meta.env.DEV,
       appId: "code-studio",
-      appName: "Harbor Code",
+      appName: "MistyBerry Code",
       permissions: [
         "dev.editor/read",
         "dev.editor/write",

@@ -1,8 +1,8 @@
-# Harbor Ladder 宿主服务
+# MistyBerry Ladder 宿主服务
 
 ## 故障边界
 
-Ladder 控制面通过签名的 `.hpkg` 安装。转发内核由宿主的 `harbor-ladder.service` 托管，启用开机启动，异常退出后由 systemd 重启。它和独立流量采集器都不依赖 HarborOS 管理进程。宿主仍在运行、网络可达时，关闭桌面或管理服务不影响已确认配置、内核测速或内核内的故障切换。管理进程恢复前不能修改或确认配置、刷新订阅及在线查看日志。待确认变更仍由独立定时器在 30 秒后回滚。
+Ladder 控制面通过签名的 `.hpkg` 安装。转发内核由宿主的 `harbor-ladder.service` 托管，启用开机启动，异常退出后由 systemd 重启。它和独立流量采集器都不依赖 MistyBerry 管理进程。宿主仍在运行、网络可达时，关闭桌面或管理服务不影响已确认配置、内核测速或内核内的故障切换。管理进程恢复前不能修改或确认配置、刷新订阅及在线查看日志。待确认变更仍由独立定时器在 30 秒后回滚。
 
 宿主停机、系统内核故障、物理断网或代理服务本身故障都会中断转发。应用锁定只约束进入代理的流量。应用直接访问未接管网段，以及代理服务退出后宿主恢复普通路由的流量，都超出这条策略的范围。
 
@@ -28,7 +28,7 @@ Ladder 1.6.0 的「虚拟网卡」使用已有的 `host.network` 能力和当前
 
 首次发布新的地理数据版本时，启动准备程序从应用数据目录读入指定版本，校验两个摘要后在 `/var/lib/harbor-ladder-core` 按摘要保存副本。后续启动优先使用该副本。服务运行时的文件在 `/var/cache/harbor-ladder` 下。不得清理当前版本或回滚版本引用的数据。
 
-在安装 Harbor Ladder 1.4.5 前，按上方的 `install-harbor-ladder-stats.sh` 命令更新独立采集器。沿用已有时区，安装脚本只重启采集服务。用 `systemctl is-active harbor-ladder-stats.service` 确认运行状态。回退时可恢复备份的采集器并重启该服务，保留累计值文件。
+在安装 MistyBerry Ladder 1.4.5 前，按上方的 `install-harbor-ladder-stats.sh` 命令更新独立采集器。沿用已有时区，安装脚本只重启采集服务。用 `systemctl is-active harbor-ladder-stats.service` 确认运行状态。回退时可恢复备份的采集器并重启该服务，保留累计值文件。
 
 采集器每秒读取兼容控制接口的双向累计字节数。日、月按指定时区切换。运行文件位于 `/run/harbor-ladder-stats/`，持久化检查点位于 `/var/lib/harbor-ladder-stats/`。两处目录只允许服务账号访问。不会保存目标域名、目标地址或单条连接日志。
 
@@ -42,7 +42,7 @@ Ladder 1.6.0 的「虚拟网卡」使用已有的 `host.network` 能力和当前
 
 在设置中选择本机的 GeoIP 和 GeoSite 版本。规则集页面只配置具体分类和出口。更换本机版本时，若已启动代理，先核对整个草稿，再发布并在倒计时内确认。首次安装需先发布一个有效版本。
 
-管理员从已验签的 Harbor Ladder 1.4.1 或更高版本安装后台工作进程。下例中 `stage` 指对应签名包的已核验目录。升级或回退应用时同步更换后台工作进程，卸载或降级到不支持此功能的版本前执行 `sudo systemctl disable --now harbor-ladder-geo-update.timer`。
+管理员从已验签的 MistyBerry Ladder 1.4.1 或更高版本安装后台工作进程。下例中 `stage` 指对应签名包的已核验目录。升级或回退应用时同步更换后台工作进程，卸载或降级到不支持此功能的版本前执行 `sudo systemctl disable --now harbor-ladder-geo-update.timer`。
 
 ```bash
 sudo bash deploy/systemd/install-harbor-ladder-geo-update.sh "$stage/server/linux-x64"
@@ -56,7 +56,7 @@ sudo journalctl -u harbor-ladder-geo-update.service -n 10
 
 ## 订阅和 DNS 缓存
 
-同一订阅内，唯一原名标识节点。地址轮换时沿用节点 ID、别名和分流引用。原名重复时优先精确匹配链接或端点，避免将锁定的应用绑到不确定的节点。别名修改不产生新策略版本。定时更新订阅继续使用 HarborOS 的独立任务，仅修改草稿。
+同一订阅内，唯一原名标识节点。地址轮换时沿用节点 ID、别名和分流引用。原名重复时优先精确匹配链接或端点，避免将锁定的应用绑到不确定的节点。别名修改不产生新策略版本。定时更新订阅继续使用 MistyBerry 的独立任务，仅修改草稿。
 
 DNS 管理中，本地缓存为应用进程内的 A 和 AAAA 查询结果，节点归属查询共享该缓存。支持逐条删除及清空。内核缓存命中页在打开期间观察 Mihomo 的命中事件，显示可观察的剩余寿命。当前 Mihomo 仅支持整库清空，执行该操作须提权，不清除 Fake-IP 映射。
 

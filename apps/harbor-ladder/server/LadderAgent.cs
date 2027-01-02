@@ -151,7 +151,7 @@ internal static class LadderAgent
             throw new LadderException(400, "ladder_action", "未知分流操作或无效标识");
         }
 
-        var message = installed ? "" : "请先安装 Harbor Ladder 内核和控制服务";
+        var message = installed ? "" : "请先安装 MistyBerry Ladder 内核和控制服务";
         var connections = new List<LadderConnection>();
         JsonNode? snapshot = null;
         var delays = new Dictionary<string, int>();

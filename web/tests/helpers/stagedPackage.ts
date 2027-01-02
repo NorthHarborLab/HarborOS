@@ -27,7 +27,7 @@ export async function openStagedPackage(page: Page, id: string, windowMode = fal
     ...(id === "ai-invocations" ? { aiManagement: "invocations" } : {}),
   };
   await page.route("**/desktop-config.json", (route) =>
-    json(route, { osName: "HarborOS", packageOrigin, devPreviewOrigin: "http://127.0.0.1:18083" }),
+    json(route, { osName: "MistyBerry", packageOrigin, devPreviewOrigin: "http://127.0.0.1:18083" }),
   );
   await page.route("**/api/auth/me", (route) =>
     json(route, { ...primary, isAdmin: false, allowedAppIds: [id] }),

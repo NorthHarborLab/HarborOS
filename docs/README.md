@@ -1,4 +1,4 @@
-# HarborOS 工程文档
+# MistyBerry 工程文档
 
 先读 [AGENT.md](../AGENT.md) 了解七项核心架构铁律与强制门禁。代理另读 [AGENTS.md](../AGENTS.md)。开发与运维从[工程手册](engineering.md)进入，项目介绍见[中文](../README.md)和[英文](../README.en.md)首页。
 
@@ -21,12 +21,12 @@
 | 开发或验收相册 | [相册使用与研发进度](harbor-photos.md) · [整理与受控检索](adr/0008-photo-workflows.md) · [私密相册](adr/0009-photo-privacy.md) · [本地搜图](adr/0010-photo-semantic.md) · [模型下载](adr/0013-photo-model-download.md) · [原件写回](adr/0011-photo-writeback.md) · [手机备份](../apps/harbor-photos/mobile/README.md) | [相册浏览、归类和共享](testing.md#相册浏览归类和共享) |
 | 开发、签名、升级应用 | [软件包生命周期](packaging.md) | 实际包集合、能力差异、无网报告与验签 |
 | 规划 AI 能力与核对进度 | [七阶段开发计划](ai-roadmap.md) | [当前交付核对](ai-roadmap.md#当前交付核对) · [第六阶段](ai-roadmap.md#第六阶段的引擎接入) · [第七阶段](ai-roadmap.md#第七阶段的编程助手与团队) · [离线联测](testing.md#新引擎离线联测) |
-| 选择编程助手或 API 直连 | [Harbor Agent](../apps/harbor-agent/README.md#选择会话引擎) · [模型轮次](sdk.md#harbor-agent-模型轮次) | [交互验收](testing.md#harbor-agent-工作区交互验收) |
+| 选择编程助手或 API 直连 | [MistyBerry Agent](../apps/harbor-agent/README.md#选择会话引擎) · [模型轮次](sdk.md#mistyberry-agent-模型轮次) | [交互验收](testing.md#mistyberry-agent-工作区交互验收) |
 | 管理 AI 引擎与跨平台同步 | [AI 配置](../apps/system/ai-settings/web/README.md) · [Runtime 命令](../apps/system/ai-runtime/management.md) | [升级与回退](deployment.md#ai-配置-120-升级与回退) · [权限边界](adr/0057-ai-settings-management.md) · [验收](testing.md#ai-配置的本机管理) |
 | 使用 Agent 验证开发页面 | [操作步骤](../apps/harbor-agent/README.md#验证开发页面) · [审阅与隔离](adr/0061-agent-browser-verification.md) | [升级顺序与权限](deployment.md#agent-开发页面验证升级) · [本机部署记录](ai-roadmap.md#第五阶段的本机部署记录) |
 | 分批更新系统和五个应用 | [顺序与依赖](deployment.md#内核桌面和五个应用的分批升级) | [归档摘要和验证范围](testing.md#五个应用的本地源验收) |
 | 多浏览器协作 | [配对和安装扩展](../apps/harbor-browser/README.md#连接扩展) · [主脑选择器](../apps/harbor-mind/README.md#0113-选择浏览器) | [连接边界](adr/0071-browser-connect.md) · [升级](deployment.md#升级到-browser-0214-与-mind-0113) |
-| 安装或验证 Harbor Browser | [浏览器运行条件](../apps/harbor-browser/README.md) · [隔离与接管](adr/0038-harbor-browser-sandbox-and-mind-governance.md) | [升级流程](deployment.md#浏览器双引擎与主脑升级) · [界面对照](../apps/harbor-browser/design-qa.md) · [联测与验收](testing.md#harbor-browser-与主脑协作验收) · [文件选择和会话授权](adr/0067-browser-desktop-portal.md) · [桌面环境和会话诊断](adr/0070-browser-desktop-diagnostics.md) |
+| 安装或验证 MistyBerry Browser | [浏览器运行条件](../apps/harbor-browser/README.md) · [隔离与接管](adr/0038-harbor-browser-sandbox-and-mind-governance.md) | [升级流程](deployment.md#浏览器双引擎与主脑升级) · [界面对照](../apps/harbor-browser/design-qa.md) · [联测与验收](testing.md#mistyberry-browser-与主脑协作验收) · [文件选择和会话授权](adr/0067-browser-desktop-portal.md) · [桌面环境和会话诊断](adr/0070-browser-desktop-diagnostics.md) |
 | 订阅或发布软件仓库 | [JSON 包源与优化计划](software-repositories.md) · [包源决策](adr/0016-store-json-index.md) | [元数据、图标、地址与签名安装](testing.md#软件中心-json-包源) |
 | 修改授权、代理或高危操作 | [安全开发与评审](security.md) | 失败与撤销路径、审计及敏感数据隔离 |
 | 发起审阅、准备里程碑 | [测试与验收矩阵](testing.md) | [贡献指南](../CONTRIBUTING.md)、[变更日志](../CHANGELOG.md) |

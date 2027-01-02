@@ -473,23 +473,23 @@ describe("Remote host 2-column form validation and DTO mapping", () => {
 
 describe("Cross-app Intent handling & custom local terminal cwd presentation", () => {
   it("formats local terminal tab title as '本地 · <DirName>' when custom cwd is provided and forwards cwd to createTicket payload", () => {
-    expect(normalizeTerminalCwd("/home/hope/development/HarborWorkbench///")).toBe(
-      "/home/hope/development/HarborWorkbench",
+    expect(normalizeTerminalCwd("/home/hope/development/MistyBerry///")).toBe(
+      "/home/hope/development/MistyBerry",
     );
     expect(normalizeTerminalCwd("/")).toBe("/");
-    expect(extractCwdDisplayName("/home/hope/development/HarborWorkbench")).toBe("HarborWorkbench");
+    expect(extractCwdDisplayName("/home/hope/development/MistyBerry")).toBe("MistyBerry");
     expect(extractCwdDisplayName("/")).toBe("/");
 
     const customMeta = buildLocalUserTabPresentation({
-      customCwd: "/home/hope/development/HarborWorkbench/",
+      customCwd: "/home/hope/development/MistyBerry/",
       localUsername: "hope",
       localHomePath: "/home/hope",
     });
     expect(customMeta).toEqual({
-      title: "本地 · HarborWorkbench",
-      subtitle: "/home/hope/development/HarborWorkbench",
-      tooltip: "本地 · HarborWorkbench (/home/hope/development/HarborWorkbench)",
-      cwd: "/home/hope/development/HarborWorkbench",
+      title: "本地 · MistyBerry",
+      subtitle: "/home/hope/development/MistyBerry",
+      tooltip: "本地 · MistyBerry (/home/hope/development/MistyBerry)",
+      cwd: "/home/hope/development/MistyBerry",
     });
 
     const defaultMeta = buildLocalUserTabPresentation({
@@ -511,7 +511,7 @@ describe("Cross-app Intent handling & custom local terminal cwd presentation", (
     expect(localTicketInput).toEqual({
       targetKind: "local",
       sudo: false,
-      cwd: "/home/hope/development/HarborWorkbench",
+      cwd: "/home/hope/development/MistyBerry",
       shell: "/bin/bash",
       cols: 120,
       rows: 34,
@@ -521,11 +521,11 @@ describe("Cross-app Intent handling & custom local terminal cwd presentation", (
   it("parses open-local-cwd and open-remote-host intents and matches remote host by id", () => {
     const cwdParams = encodeAppIntent({
       intent: "open-local-cwd",
-      cwd: "/home/hope/development/HarborWorkbench",
+      cwd: "/home/hope/development/MistyBerry",
     });
     expect(parseHostTerminalIntent(cwdParams)).toEqual({
       intent: "open-local-cwd",
-      cwd: "/home/hope/development/HarborWorkbench",
+      cwd: "/home/hope/development/MistyBerry",
     });
 
     const remoteParams = encodeAppIntent({
@@ -643,7 +643,7 @@ describe("Windows 11 Fluent Design CSS & Vue token hygiene", () => {
   });
 });
 
-describe("Harbor Terminal 会话标签", () => {
+describe("MistyBerry Terminal 会话标签", () => {
   it("默认显示总览，重复连接同一主机也会建立独立标签", () => {
     const manager = useTerminalTabs();
     expect(manager.tabs.value).toEqual([]);

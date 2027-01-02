@@ -13,7 +13,7 @@
 | Harbor.Packager | Harbor.AppSdk、Harbor.Crypto | 脚手架、构建签名归档与验证 |
 | apps 下的独立应用 | 仅消费版本化 SDK 制品，测试可引用本应用工程 | 私有业务与数据，禁止编译期引用内核、SDK 或 Shell 源码 |
 
-[根解决方案](../HarborOS.slnx)和 [Web 工作区](../web/pnpm-workspace.yaml)分别管理内核侧工程和桌面工程。后者的 `apps/*` 相对 `web/` 解析。禁止在它们中登记仓库根目录的独立应用。审阅还要检查传递依赖、相对路径、符号链接、路径别名和打包后的引用。
+[根解决方案](../MistyBerry.slnx)和 [Web 工作区](../web/pnpm-workspace.yaml)分别管理内核侧工程和桌面工程。后者的 `apps/*` 相对 `web/` 解析。禁止在它们中登记仓库根目录的独立应用。审阅还要检查传递依赖、相对路径、符号链接、路径别名和打包后的引用。
 
 ## 运行时路径
 
@@ -26,7 +26,7 @@ flowchart LR
     P -->|"应用套接字"| App["应用后端"]
     App -->|"内核 SDK 套接字"| S["KernelSdkSocketHost"]
     S -->|"核验能力与服务清单"| P
-    P <-->|"专用 Unix 套接字"| R["Harbor AI Runtime"]
+    P <-->|"专用 Unix 套接字"| R["MistyBerry AI Runtime"]
     K --> B["Harbor.HostBridge"]
     S --> B
     B -->|"宿主机套接字"| H["Harbor.HostAgent"]

@@ -1,4 +1,4 @@
-# Harbor File
+# MistyBerry File
 
 浏览、管理与在线预览编辑宿主机本地文件，左侧保持“常用位置 + 下方独立滚动目录树”分层导航，提供独立的“磁盘与挂载（设备与驱动器）”卡片视图，并支持大文件与文件夹分片断点上传（含拖拽目录上传）、单文件与目录/多选流式 ZIP 下载、在线压缩/解压/浏览归档内容、图片/音乐/视频流式预览、Sudo 提权模式、35+ 语义文件图标、代码语法高亮与结构化树预览、POSIX 权限设置、目录大小递归统计、独立 SQLite 本地文件索引以及跨桌面应用双向 Intent 联动。归属 Storage 服务，以独立工程构建，通过固定 SDK 与 Shell 通信。
 
@@ -14,7 +14,7 @@
 | 能力声明    | `storageManagement: "local-files"`、`bucketStorage: "full"`             |
 | SDK 制品    | [harbor-desktop-sdk-1.0.226.tgz](vendor/harbor-desktop-sdk-1.0.226.tgz) |
 
-Harbor File 同时支持浏览宿主机本机目录与已授权的云端逻辑桶（`bucket://<bucketKey>/<folderId?>`）：左侧「云端存储桶」与「磁盘与挂载」视图可直接挂载和切换逻辑桶，支持 Range 206 音视频流式预览、文本在线编辑、8 MiB 原生分片续传、单文件/多选即时流式 ZIP 下载、可控短期分享链接、远端对象只读缓存状态查看与一键清空，以及跨卷剪贴板粘贴触发服务端 `local <-> bucket` 后台流式直传。
+MistyBerry File 同时支持浏览宿主机本机目录与已授权的云端逻辑桶（`bucket://<bucketKey>/<folderId?>`）：左侧「云端存储桶」与「磁盘与挂载」视图可直接挂载和切换逻辑桶，支持 Range 206 音视频流式预览、文本在线编辑、8 MiB 原生分片续传、单文件/多选即时流式 ZIP 下载、可控短期分享链接、远端对象只读缓存状态查看与一键清空，以及跨卷剪贴板粘贴触发服务端 `local <-> bucket` 后台流式直传。
 
 [本机文件接口](../../../docs/database.md)为音视频提供默认 15 分钟的签名预览票据。播放器用 HTTP Range 请求所需片段，下载使用独立票据。
 
@@ -54,8 +54,8 @@ Sudo 模式、与服务进程身份不同的宿主机账号及符号链接暂不
 ## 跨应用 Intent 联动
 
 - **发出 Intent（打开方式联动）**：
-  - 右键单个文件夹可针对该目录打开外部应用。右键文件区空白处或地址栏可对当前目录操作，提供 **`在此打开终端`**（唤起 `host-terminal` `{ intent: "open-local-cwd", cwd }`）、**`Harbor Code`**（唤起 `code-studio` `{ intent: "open-workspace", rootPath }`）、**`Harbor Agent`**（唤起 `dev-workbench` `{ intent: "open-project-path", rootPath }`）与 **`远程传输`**（唤起 `host-terminal` `{ intent: "open-remote-files", localPath }`）。
-  - 文件列表行操作、右键菜单与在线预览工具栏：对文件夹支持 **`用编辑器打开`** 与 **`在此打开终端`**；对文本/代码文件支持 **`用编辑器打开`**（唤起 `code-studio` `{ intent: "open-workspace", rootPath, filePath }`）；对 `.db` / `.sqlite` / `.sqlite3` 文件支持 **`Harbor DB`**（唤起 `db-studio` `{ intent: "open-sqlite-file", filePath }`）。
+  - 右键单个文件夹可针对该目录打开外部应用。右键文件区空白处或地址栏可对当前目录操作，提供 **`在此打开终端`**（唤起 `host-terminal` `{ intent: "open-local-cwd", cwd }`）、**`MistyBerry Code`**（唤起 `code-studio` `{ intent: "open-workspace", rootPath }`）、**`MistyBerry Agent`**（唤起 `dev-workbench` `{ intent: "open-project-path", rootPath }`）与 **`远程传输`**（唤起 `host-terminal` `{ intent: "open-remote-files", localPath }`）。
+  - 文件列表行操作、右键菜单与在线预览工具栏：对文件夹支持 **`用编辑器打开`** 与 **`在此打开终端`**；对文本/代码文件支持 **`用编辑器打开`**（唤起 `code-studio` `{ intent: "open-workspace", rootPath, filePath }`）；对 `.db` / `.sqlite` / `.sqlite3` 文件支持 **`MistyBerry DB`**（唤起 `db-studio` `{ intent: "open-sqlite-file", filePath }`）。
 - **接收 Intent**：
   - 在启动上下文与 `client.onWindowOpened` 解析 `parseAppIntent(params)` 中的 `reveal-path`（`{ path }`），自动切回文件浏览视图并进入目标路径；若目标为文件路径或读取目录返回非目录错误，自动回退至其父目录并高亮选中目标文件。
 

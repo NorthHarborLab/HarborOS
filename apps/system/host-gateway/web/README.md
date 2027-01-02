@@ -1,4 +1,4 @@
-# Harbor Gateway
+# MistyBerry Gateway
 
 网关管理以独立软件包运行。[桌面适配器](src/gatewayBackendClient.ts) 通过 `appBackend.request` 调用[应用后端](../server/Program.cs)。Vite 仅替换应用对 SDK 根入口的导入。SDK 的主题、组件、窗口与提权接口继续使用原有实现。
 

@@ -15,7 +15,7 @@ namespace Harbor.Kernel.Packages;
 internal sealed record BoardMcpDispatchBinding(long Account, string Method, string SubPath);
 
 /// <summary>
-/// 经内核服务总线向 Harbor Board 个人白板分发受控工作空间与任务 MCP 工具调用并执行严格白名单投影
+/// 经内核服务总线向 MistyBerry Board 个人白板分发受控工作空间与任务 MCP 工具调用并执行严格白名单投影
 /// </summary>
 public sealed partial class KernelSdkSocketHost
 {
@@ -25,7 +25,7 @@ public sealed partial class KernelSdkSocketHost
     private const string BoardProviderAppId = "harbor-board";
 
     /// <summary>
-    /// Harbor Board 清单声明的跨应用受控任务服务标识
+    /// MistyBerry Board 清单声明的跨应用受控任务服务标识
     /// </summary>
     private const string BoardMcpServiceId = "board-mcp";
 
@@ -605,34 +605,34 @@ public sealed partial class KernelSdkSocketHost
             throw proxy.Response.StatusCode switch
             {
                 401 or 403 => new UnauthorizedAccessException(),
-                404 => new KeyNotFoundException("Harbor Board target resource was not found."),
-                400 or 409 => new ArgumentException("Harbor Board MCP service rejected the request."),
-                502 or 503 or 504 => new HttpRequestException("Harbor Board MCP service is unavailable."),
-                _ => new InvalidOperationException("Harbor Board MCP service failed."),
+                404 => new KeyNotFoundException("MistyBerry Board target resource was not found."),
+                400 or 409 => new ArgumentException("MistyBerry Board MCP service rejected the request."),
+                502 or 503 or 504 => new HttpRequestException("MistyBerry Board MCP service is unavailable."),
+                _ => new InvalidOperationException("MistyBerry Board MCP service failed."),
             };
         }
 
         if (reply.Overflowed || reply.BufferedLength <= 0 || reply.BufferedLength > MaxBoardMcpResponseBytes)
         {
-            throw new InvalidDataException("Harbor Board MCP response size is invalid.");
+            throw new InvalidDataException("MistyBerry Board MCP response size is invalid.");
         }
 
         JsonObject responseObj;
         try
         {
             responseObj = JsonNode.Parse(reply.ToArray()) as JsonObject
-                ?? throw new InvalidDataException("Harbor Board MCP response must be a JSON object.");
+                ?? throw new InvalidDataException("MistyBerry Board MCP response must be a JSON object.");
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("Harbor Board MCP response is not valid JSON.", ex);
+            throw new InvalidDataException("MistyBerry Board MCP response is not valid JSON.", ex);
         }
 
         var projected = ProjectBoardMcpResponse(responseObj);
         var projectedText = projected.ToJsonString();
         if (Encoding.UTF8.GetByteCount(projectedText) > MaxBoardMcpResponseBytes)
         {
-            throw new InvalidDataException("Projected Harbor Board MCP response exceeds 256 KiB.");
+            throw new InvalidDataException("Projected MistyBerry Board MCP response exceeds 256 KiB.");
         }
 
         return projectedText;

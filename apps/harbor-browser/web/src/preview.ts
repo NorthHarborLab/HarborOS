@@ -46,15 +46,15 @@ export function createBrowserPreviewHandlers(): Partial<
       profileKind: "anonymous",
       status: "running",
       activeTabId: "tab-1",
-      currentUrl: "https://harbor-os.example/docs/security",
-      title: "HarborOS Zero-Trust Browser Architecture",
+      currentUrl: "https://mistyberry.example/docs/security",
+      title: "MistyBerry Zero-Trust Browser Architecture",
       canGoBack: false,
       canGoForward: false,
       tabs: [
         {
           id: "tab-1",
-          title: "HarborOS Zero-Trust Browser Architecture",
-          url: "https://harbor-os.example/docs/security",
+          title: "MistyBerry Zero-Trust Browser Architecture",
+          url: "https://mistyberry.example/docs/security",
           active: true,
         },
         {
@@ -78,8 +78,8 @@ export function createBrowserPreviewHandlers(): Partial<
   const bookmarks: BrowserBookmark[] = [
     {
       id: "bm-1",
-      title: "HarborOS Security Specs",
-      url: "https://harbor-os.example/docs/security",
+      title: "MistyBerry Security Specs",
+      url: "https://mistyberry.example/docs/security",
       createdAt: nowIso,
     },
     {
@@ -100,7 +100,7 @@ export function createBrowserPreviewHandlers(): Partial<
           fileName: "harbor-architecture-whitepaper.pdf",
           sizeBytes: 1_842_176,
           mimeType: "application/pdf",
-          sourceUrl: "https://harbor-os.example/assets/whitepaper.pdf",
+          sourceUrl: "https://mistyberry.example/assets/whitepaper.pdf",
           sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
           status: "quarantined",
           createdAt: nowIso,

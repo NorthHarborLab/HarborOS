@@ -3,7 +3,7 @@ using Harbor.Crypto;
 namespace Harbor.Packager;
 
 /// <summary>
-/// HarborOS 全栈软件脚手架, 清单 Schema 导出, 合规检查与打包签名 CLI 入口
+/// MistyBerry 全栈软件脚手架, 清单 Schema 导出, 合规检查与打包签名 CLI 入口
 /// </summary>
 public static class Program
 {

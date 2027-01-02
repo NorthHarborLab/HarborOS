@@ -397,9 +397,9 @@ export const userManagementMessages = {
     "en-US": "Close",
   },
   creatingAccountDesc: {
-    "zh-CN": "HarborOS 系统账号：通过 OS 级软件开关控制该账号允许访问的应用与 Sudo 提权权限。",
+    "zh-CN": "MistyBerry 系统账号：通过 OS 级软件开关控制该账号允许访问的应用与 Sudo 提权权限。",
     "en-US":
-      "HarborOS system account: OS-level app switches control allowed apps and Sudo elevation.",
+      "MistyBerry system account: OS-level app switches control allowed apps and Sudo elevation.",
   },
   basicSectionTitle: {
     "zh-CN": "基本资料",

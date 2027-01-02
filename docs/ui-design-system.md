@@ -1,6 +1,6 @@
-# HarborOS Desktop UI 视觉设计规范（Windows 11 Fluent Design）
+# MistyBerry Desktop UI 视觉设计规范（Windows 11 Fluent Design）
 
-本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `HarborOS` / `HarborOS Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
+本规范以 **Windows 11 Fluent Design System（WinUI 3）** 为视觉基线，定义 `MistyBerry` / `MistyBerry Desktop` 的字体排版、明暗双模颜色 Token（含暗色中性炭黑规范）、按钮交互状态、模块磁贴与图标体系、圆角与海拔层次以及动画效果规范（Fluent Motion）。
 
 > **强制适用声明**：本规范由 [AGENT.md](../AGENT.md) 强制引用，并收录于 [文档索引](README.md)。后续每次新增或修改桌面 Shell、共享 UI 包、`@harbor/desktop-sdk`、`apps/system/` 系统应用或任意 `apps/harbor-*` 全栈 `.hpkg` 界面时，必须遵循本规范；架构边界、安全与工程门禁仍以 [AGENT.md](../AGENT.md) 和 [engineering.md](engineering.md) 为准。
 
@@ -63,7 +63,7 @@
 - **渲染约束**：保留 `font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;`，不引入粗暴的全局伪粗体。
 - **等宽使用边界**：实体 ID、版本摘要（SHA-256）、密钥/证书指纹、配置键、路由路径、时间序列与 JSON 编辑器使用 `var(--font-mono)`；普通标题、按钮、表单 label 统一使用 `var(--font-sans)`。
 
-### 3.2 字阶表（WinUI 3 Type Ramp 与 Harbor 场景映射）
+### 3.2 字阶表（WinUI 3 Type Ramp 与 MistyBerry 场景映射）
 
 | 层级 | 字号 | 行高 | 字重 | 字距 | 适用场景 |
 | --- | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@
 
 > 响应式 `@media` 样式覆写同样必须遵守上述上限，禁止在小屏或宽屏断点中将标题重新放大至 `24px–32px`。
 
-> **禁止重复双标题（No Redundant Double Header，强制）**：通过 `WindowFrame` 渲染的桌面应用已在窗口标题栏展示 `[icon] <Title>`。应用内部页面**严禁**再渲染重复窗口标题的顶部 `<h1>` 应用名称横幅（如再写一行 `个人中心` / `Harbor Info` / `备忘列表`）；应改为紧凑的 `40px–44px` 上下文工具栏，仅承载副标题、标签页、搜索、操作按钮、日期或刷新控件。
+> **禁止重复双标题（No Redundant Double Header，强制）**：通过 `WindowFrame` 渲染的桌面应用已在窗口标题栏展示 `[icon] <Title>`。应用内部页面**严禁**再渲染重复窗口标题的顶部 `<h1>` 应用名称横幅（如再写一行 `个人中心` / `MistyBerry Info` / `备忘列表`）；应改为紧凑的 `40px–44px` 上下文工具栏，仅承载副标题、标签页、搜索、操作按钮、日期或刷新控件。
 
 ---
 
@@ -271,12 +271,12 @@ button > svg,
 | --- | --- | --- | --- | --- |
 | **1. 基础工具与软件中心** | `#60B7FF` | `#0067C0` | 计算器、日历、备忘列表、软件中心（`harbor-store`）、锁屏 | `calculator`、`calendar-days`、`list-todo`、`package`、`lock-keyhole` |
 | **2. 用户与安全** | `#4CC9C0` | `#0F766E` | 用户管理、密钥管理、系统设置（安全策略） | `users`、`shield-check`、`key-round` |
-| **3. 系统运维与网络** | `#8EA4B8` | `#475569` | Harbor Resources、Harbor Disks、Harbor Services、Harbor Apt、Harbor FW、Harbor Net、Harbor Gateway、Harbor Terminal、Harbor Backup、系统日志 | `activity`、`server-cog`、`package-check`、`shield-alert`、`terminal`、`hard-drive` |
+| **3. 系统运维与网络** | `#8EA4B8` | `#475569` | MistyBerry Resources、MistyBerry Disks、MistyBerry Services、MistyBerry Apt、MistyBerry FW、MistyBerry Net、MistyBerry Gateway、MistyBerry Terminal、MistyBerry Backup、系统日志 | `activity`、`server-cog`、`package-check`、`shield-alert`、`terminal`、`hard-drive` |
 | **4. 审计与任务** | `#FFBE6B` | `#C86D14` | 系统审计、任务管理 | `user-round-search`、`clipboard-check`、`clock` |
-| **5. AI 服务** | `#C084FC` | `#7C3AED` | AI 配置、AI 测试、调用与用量、Harbor Agent | `flask-conical`、`chart-no-axes-combined`、`brain-circuit`、`bot` |
-| **6. 文件与存储** | `#52D1B8` | `#118A7E` | Harbor File（本机文件）、对象存储 | `folder`、`hard-drive`、`database` |
+| **5. AI 服务** | `#C084FC` | `#7C3AED` | AI 配置、AI 测试、调用与用量、MistyBerry Agent | `flask-conical`、`chart-no-axes-combined`、`brain-circuit`、`bot` |
+| **6. 文件与存储** | `#52D1B8` | `#118A7E` | MistyBerry File（本机文件）、对象存储 | `folder`、`hard-drive`、`database` |
 | **7. 消息通知** | `#5CC6FF` | `#1978C8` | 通知中心、通知配置 | `bell`、`radio-tower`、`mail` |
-| **8. 官方全栈套件** | `#F28EB0` | `#BE346E` | Harbor Code、Harbor Docker、Harbor DB、Harbor ApiMan、Harbor Ladder、Harbor DevKit | `code-xml`、`container`、`database`、`globe`、`network`、`box` |
+| **8. 官方全栈套件** | `#F28EB0` | `#BE346E` | MistyBerry Code、MistyBerry Docker、MistyBerry DB、MistyBerry ApiMan、MistyBerry Ladder、MistyBerry DevKit | `code-xml`、`container`、`database`、`globe`、`network`、`box` |
 
 ### 6.3 任务栏与开始菜单模块按钮交互态（Windows 11 特征）
 

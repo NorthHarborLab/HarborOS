@@ -93,7 +93,7 @@ internal sealed partial class MindCortexService
             {
                 var result = await BrowserCallAsync(client, "browser.takeover", new JsonObject
                 {
-                    ["sessionId"] = item.Id, ["reason"] = "Harbor Mind"
+                    ["sessionId"] = item.Id, ["reason"] = "MistyBerry Mind"
                 }, ct);
                 if (result["sessionId"]?.ToString() != item.Id || result["takeoverActive"]?.GetValue<bool>() != true)
                 {

@@ -54,8 +54,8 @@ internal sealed partial class SelkiesContainer(
     /// <returns>可向用户显示的镜像检查错误</returns>
     private static BrowserApiException InspectionFailed(int status) => status is 401 or 403
         ? new(403, "selkies_docker_denied",
-            "Docker 访问被拒绝，请在软件中心检查 Harbor Browser 的 host.docker 权限",
-            "Docker access denied. Check the host.docker permission for Harbor Browser in Software Center")
+            "Docker 访问被拒绝，请在软件中心检查 MistyBerry Browser 的 host.docker 权限",
+            "Docker access denied. Check the host.docker permission for MistyBerry Browser in Software Center")
         : new(503, "selkies_docker_unavailable",
             "无法查询本地镜像，请检查宿主机的 Docker 服务和 HostAgent",
             "Cannot inspect the local image. Check Docker and HostAgent on the host");
@@ -111,8 +111,8 @@ internal sealed partial class SelkiesContainer(
         catch (IOException)
         {
             throw new BrowserApiException(503, "selkies_policy_unavailable",
-                "无法读取容器隔离策略，请重新安装 Harbor Browser",
-                "Cannot read the container policy. Reinstall Harbor Browser");
+                "无法读取容器隔离策略，请重新安装 MistyBerry Browser",
+                "Cannot read the container policy. Reinstall MistyBerry Browser");
         }
         catch (Exception error) when (error is JsonException or HttpRequestException)
         {

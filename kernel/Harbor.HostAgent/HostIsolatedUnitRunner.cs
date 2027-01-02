@@ -208,7 +208,7 @@ public sealed class HostIsolatedUnitRunner
             IsSameOrUnderDirectory(fullRoot, "/run/harbor") ||
             IsSameOrUnderDirectory(fullRoot, "/opt/harbor"))
         {
-            throw new ArgumentException("Bridge root directory must stay outside Harbor core protected directories.", nameof(bridgeRootDirectory));
+            throw new ArgumentException("Bridge root directory must stay outside MistyBerry core protected directories.", nameof(bridgeRootDirectory));
         }
 
         _bridgeRootDirectory = fullRoot;

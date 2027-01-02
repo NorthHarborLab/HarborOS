@@ -180,7 +180,7 @@ function deliver(editor: boolean) {
           检查文件
         </button>
         <button class="button" type="button" :disabled="!confirmed" @click="deliver(true)">
-          <FileCode :size="14" />在 Harbor Code 打开
+          <FileCode :size="14" />在 MistyBerry Code 打开
         </button>
       </div>
       <div v-if="file" class="dw-source-path dw-delivery-version">

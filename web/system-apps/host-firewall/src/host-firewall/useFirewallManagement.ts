@@ -681,7 +681,7 @@ export function useFirewallManagement() {
         editorOpen.value = false;
         deletingRule.value = undefined;
         previewModalOpen.value = false;
-        notify("权限刷新失败，请重新打开 Harbor FW", "error");
+        notify("权限刷新失败，请重新打开 MistyBerry FW", "error");
       });
     });
     stopWindowOpened = client.onWindowOpened((params) => {

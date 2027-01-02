@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace Harbor.Code.Server;
 
 /// <summary>
-/// Harbor Code 独立全栈软件后端入口 (对接共享工作区, 文件锁, 全文检索, 解决方案, Git, LSP/DAP 调试与运行流)
+/// MistyBerry Code 独立全栈软件后端入口 (对接共享工作区, 文件锁, 全文检索, 解决方案, Git, LSP/DAP 调试与运行流)
 /// </summary>
 internal static class Program
 {
@@ -75,7 +75,7 @@ internal static class Program
         {
             if (ctx.Features.Get<HarborCallerIdentity>() is null)
             {
-                await Results.Json(new CodeErrorDto("caller_required", Localize(ctx, "请从桌面打开 Harbor Code", "Open Harbor Code from the desktop")), json.CodeErrorDto, statusCode: 401).ExecuteAsync(ctx);
+                await Results.Json(new CodeErrorDto("caller_required", Localize(ctx, "请从桌面打开 MistyBerry Code", "Open MistyBerry Code from the desktop")), json.CodeErrorDto, statusCode: 401).ExecuteAsync(ctx);
                 return;
             }
 

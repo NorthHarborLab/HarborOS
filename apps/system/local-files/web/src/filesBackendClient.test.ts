@@ -26,7 +26,7 @@ const sdk = vi.hoisted(() => ({
 
 vi.mock("@harbor/desktop-sdk", () => ({ createDesktopClient: () => sdk }));
 
-describe("Harbor File backend", () => {
+describe("MistyBerry File backend", () => {
   it("sends only the bytes in the chunk view and encodes session ids", async () => {
     const api = createFilesHostClient().storageAdmin;
     await api.localUploadPart("a/b", 3, new Uint8Array([1, 0, 255, 3]).subarray(1, 3));

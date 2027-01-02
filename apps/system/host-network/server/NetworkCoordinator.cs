@@ -1227,8 +1227,8 @@ internal sealed class NetworkCoordinator
             throw new NetworkError(
                 StatusCodes.Status404NotFound,
                 "client_private_key_unavailable",
-                "该对端未托管客户端私钥, 仅支持对由 Harbor 自动生成密钥的客户端导出完整配置或二维码",
-                "Client private key is not managed by Harbor for this peer");
+                "该对端未托管客户端私钥, 仅支持对由 MistyBerry 自动生成密钥的客户端导出完整配置或二维码",
+                "Client private key is not managed by MistyBerry for this peer");
         }
 
         var clientPriv = await _vault.DecryptAsync(peer.EncryptedClientPrivateKey, BuildPeerClientKeyAad(peer.Id), ct).ConfigureAwait(false);

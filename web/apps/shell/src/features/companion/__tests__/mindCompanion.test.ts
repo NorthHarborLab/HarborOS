@@ -16,7 +16,7 @@ const overlaySource = readFileSync(
 
 const mindManifest: AppManifest = {
   id: "harbor-mind",
-  name: "Harbor Mind",
+  name: "MistyBerry Mind",
   description: "Silicon Symbiosis Mastermind",
   icon: "harbor:harbor-mind",
   version: "0.1.0",
@@ -28,7 +28,7 @@ const mindManifest: AppManifest = {
   minSize: { width: 760, height: 520 },
 };
 
-describe("Harbor Mind Scheme C Shell Spatial Companion & Media Policy", () => {
+describe("MistyBerry Mind Scheme C Shell Spatial Companion & Media Policy", () => {
   it("grants microphone, autoplay and speech recognition exclusively to authorized installed harbor-mind origin", () => {
     const granted = ["pkg.harbor-mind/use"];
     const deniedPolicy = "microphone 'none'; autoplay 'none'; on-device-speech-recognition 'none'";

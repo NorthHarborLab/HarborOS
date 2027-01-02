@@ -957,7 +957,7 @@ async function refreshAll(): Promise<void> {
       }
     }, t("正在刷新连接与对象…"));
   } catch (error) {
-    await feedback.notifyError(error, t("刷新 Harbor DB 状态失败"));
+    await feedback.notifyError(error, t("刷新 MistyBerry DB 状态失败"));
   } finally {
     refreshBusy.value = false;
   }
@@ -2311,7 +2311,7 @@ onBeforeUnmount(() => {
     </template>
 
     <section v-else class="db-empty-gate" role="status">
-      {{ t("正在连接 Harbor 桌面工作台…") }}
+      {{ t("正在连接 MistyBerry 桌面工作台…") }}
     </section>
 
     <AppLoadingOverlay :visible="loading.visible.value" :text="loading.text.value" />

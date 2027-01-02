@@ -2,7 +2,7 @@
   "id": "code-studio",
   "packageName": "@harbor/code-studio",
   "menuId": "dev.editor",
-  "name": "Harbor Code",
+  "name": "MistyBerry Code",
   "description": "基于 Monaco 内核的多标签代码编辑、全局多核搜索替换与 Git HEAD 差异对比工作区",
   "icon": "harbor:code-studio",
   "version": "1.17.16",

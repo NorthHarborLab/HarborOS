@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
           <strong class="os-stage-title">{{
             activeTab === "providers" ? "存储供应商" : "逻辑桶与权限"
           }}</strong>
-          <span class="os-stage-meta">在 Harbor File 中挂载逻辑桶即可浏览文件</span>
+          <span class="os-stage-meta">在 MistyBerry File 中挂载逻辑桶即可浏览文件</span>
         </div>
       </header>
 

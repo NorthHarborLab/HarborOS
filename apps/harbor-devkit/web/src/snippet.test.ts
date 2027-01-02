@@ -44,7 +44,7 @@ describe("snippet helpers", () => {
     ).toEqual({
       filePath: "/home/demo/check.ts",
       title: "check.ts",
-      content: "// Imported from Harbor File: /home/demo/check.ts\n",
+      content: "// Imported from MistyBerry File: /home/demo/check.ts\n",
     });
   });
 });

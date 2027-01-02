@@ -1,4 +1,4 @@
-# Harbor Disks
+# MistyBerry Disks
 
 独立桌面应用 `@harbor/host-disks`，通过本地固定版本的 Desktop SDK 管理主机块设备、MD RAID、LUKS2 和 SMART。入口为 [src/main.ts](src/main.ts)，[src/App.vue](src/App.vue) 订阅桌面主题和 `host.disk/read` 权限。各视图按拓扑返回的权限开放操作，写入前检查 Sudo。
 
