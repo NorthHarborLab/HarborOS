@@ -29,6 +29,7 @@ export interface BrowserProfile {
   kind: BrowserProfileKind;
   upstreamProxyUrl: string | null;
   sealed: boolean;
+  personalDefault?: boolean;
   createdAt: string;
 }
 
@@ -96,7 +97,58 @@ export interface BrowserDownloadsSnapshot {
   limitBytes: number;
 }
 
+export const desktopZones = [
+  "Asia/Shanghai",
+  "Asia/Hong_Kong",
+  "Asia/Taipei",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Europe/London",
+  "Europe/Berlin",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Australia/Sydney",
+  "UTC",
+];
+
+export interface DesktopOptions {
+  locale: string;
+  timeZone: string;
+  cpuMilli: number;
+  memoryMiB: number;
+  shmMiB: number;
+  webStore?: boolean;
+}
+
+export interface DesktopProbe {
+  chrome: string;
+  webGl: boolean;
+  h264: boolean;
+  efficient: boolean | null;
+}
+
+export interface SessionDiagnostics {
+  network: {
+    route: "host" | "http" | "socks5" | null;
+    rule: "public" | "intranet" | null;
+    connected: number;
+    connectMs: number | null;
+    systemDns: number;
+    fallbackDns: number;
+    literals: number;
+    dnsErrors: number;
+    blocked: number;
+    timeouts: number;
+    connectErrors: number;
+  };
+  desktop?: DesktopOptions | null;
+  resources?: { usageBytes: number; limitBytes: number; throttled: number | null } | null;
+}
+
 export interface BrowserStateSnapshot {
+  desktop?: DesktopOptions;
   engine?: BrowserEngine;
   profiles: BrowserProfile[];
   sessions: BrowserSession[];

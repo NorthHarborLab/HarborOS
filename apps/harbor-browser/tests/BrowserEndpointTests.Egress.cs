@@ -45,6 +45,8 @@ public sealed partial class BrowserEndpointTests
             Queries.Add(host);
             IReadOnlyList<IPAddress> addresses = host switch
             {
+                "timeout.test" => [IPAddress.Parse("8.8.4.4")],
+                "refused.test" => [IPAddress.Parse("1.0.0.1")],
                 "public.test" => [IPAddress.Parse("8.8.8.8")],
                 "mixed.test" => [IPAddress.Parse("8.8.8.8"), IPAddress.Parse("::ffff:169.254.169.254")],
                 "proxy.test" => [IPAddress.Parse("1.1.1.1")],
@@ -66,6 +68,14 @@ public sealed partial class BrowserEndpointTests
             IPAddress validatedAddress, int port, string? upstreamProxyUrl, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (validatedAddress.Equals(IPAddress.Parse("8.8.4.4")))
+            {
+                throw new SocketException((int)SocketError.TimedOut);
+            }
+            if (validatedAddress.Equals(IPAddress.Parse("1.0.0.1")))
+            {
+                throw new IOException();
+            }
             Destination = validatedAddress;
             Proxy = upstreamProxyUrl;
             return Task.FromResult(Stream.Null);
@@ -80,6 +90,9 @@ public sealed partial class BrowserEndpointTests
     /// <param name="allowed">是否预期建立隧道</param>
     /// <returns>限定十秒的沙箱出站链路验证任务</returns>
     [Theory]
+    [InlineData("missing.test", null, false)]
+    [InlineData("timeout.test", null, false)]
+    [InlineData("refused.test", null, false)]
     [InlineData("mixed.test", null, false)]
     [InlineData("public.test", "http://private.test:8080", false)]
     [InlineData("public.test", "http://proxy.test:8080", true)]
@@ -103,14 +116,31 @@ public sealed partial class BrowserEndpointTests
         using var reader = new StreamReader(stream);
         var response = await reader.ReadToEndAsync(ct);
         Assert.Equal(upstream is null ? [host] : new[] { host, new Uri(upstream).Host }, connector.Queries);
+        var metrics = proxy.Snapshot;
+        Assert.Equal(connector.Queries.Count, metrics.SystemDns);
         if (allowed)
         {
+            Assert.Equal(1, metrics.Connected);
+            Assert.Equal(upstream is null ? "host" : "http", metrics.Route);
+            Assert.Equal("public", metrics.Rule);
             Assert.StartsWith("HTTP/1.1 200", response);
             Assert.Equal(IPAddress.Parse("8.8.8.8"), connector.Destination);
             Assert.Equal(upstream is null ? null : "http://1.1.1.1:8080/", connector.Proxy);
         }
+        else if (host is "timeout.test" or "refused.test")
+        {
+            Assert.StartsWith("HTTP/1.1 502", response);
+            Assert.Equal(host == "timeout.test" ? 1 : 0, metrics.Timeouts);
+            Assert.Equal(host == "refused.test" ? 1 : 0, metrics.ConnectErrors);
+        }
+        else if (host == "missing.test")
+        {
+            Assert.Equal(1, metrics.DnsErrors);
+            Assert.Equal(0, metrics.Blocked);
+        }
         else
         {
+            Assert.Equal(1, metrics.Blocked);
             Assert.StartsWith("HTTP/1.1 403", response);
             Assert.Contains("ssrf_blocked_address", response);
             Assert.Null(connector.Destination);

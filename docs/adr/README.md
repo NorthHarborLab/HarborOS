@@ -75,6 +75,8 @@
 - [0067 浏览器会话授权与桌面文件选择](0067-browser-desktop-portal.md)
 - [0068 新增原生 ACP 编程引擎](0068-native-acp-engines.md)
 - [0069 编程助手审阅与目标协作](0069-agent-harness.md)
+- [0070 浏览器桌面环境和会话诊断](0070-browser-desktop-diagnostics.md)
+- [0071 浏览器扩展与多设备协作](0071-browser-connect.md)
 
 ## 新建记录
 

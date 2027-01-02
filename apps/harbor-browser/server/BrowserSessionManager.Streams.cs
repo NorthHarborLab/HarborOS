@@ -139,6 +139,11 @@ internal sealed partial class BrowserSessionManager
     private sealed class Session
     {
         /// <summary>
+        /// 仅协作容器持有的扩展状态端点, 关窗时立即终止监听
+        /// </summary>
+        public System.Net.Sockets.Socket? ConnectListener { get; set; }
+
+        /// <summary>
         /// 同步状态替换和广播入队, 持锁期间不等待网络或控制器命令
         /// </summary>
         private readonly Lock _sync = new();

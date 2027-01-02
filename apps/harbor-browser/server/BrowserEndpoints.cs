@@ -78,9 +78,10 @@ internal static class BrowserEndpoints
     /// </summary>
     /// <param name="ctx">前台构建请求</param>
     /// <param name="sessions">本机镜像准备与授权服务</param>
+    /// <param name="preference">前台可选桌面配置, 引擎固定为容器</param>
     /// <param name="ct">客户端断开信号</param>
     /// <returns>构建和响应写入任务</returns>
-    private static async Task BuildAsync(HttpContext ctx, BrowserSessionManager sessions, CancellationToken ct)
+    private static async Task BuildAsync(HttpContext ctx, BrowserSessionManager sessions, EnginePreference? preference, CancellationToken ct)
     {
         ctx.Response.ContentType = "application/json; charset=utf-8";
         try
@@ -90,7 +91,7 @@ internal static class BrowserEndpoints
                 // 先发送合法的 JSON 前导空白, 避免代理在首次下载期间等待响应头超时
                 await ctx.Response.WriteAsync(" ", ct);
                 await ctx.Response.Body.FlushAsync(ct);
-            }, ct);
+            }, preference?.Desktop, ct);
             await System.Text.Json.JsonSerializer.SerializeAsync(ctx.Response.Body, result, BrowserJsonContext.Default.EnginePreference, ct);
         }
         catch (BrowserApiException ex) when (ctx.Response.HasStarted)
@@ -144,6 +145,8 @@ internal static class BrowserEndpoints
             sessions.ScoutAsync(ctx.GetHarborCaller(), body, ct))
             .WithMetadata(new ScoutBodyLimit());
 
+        app.MapGet("/mcp-service/targets", (HttpContext ctx) => sessions.ListTargets(ctx));
+        app.MapGet("/_stream/connect", (HttpContext ctx) => sessions.ConnectAsync(ctx));
         app.MapGet("/state", (HttpContext ctx, CancellationToken ct) =>
             sessions.GetStateAsync(ctx.GetHarborCaller(), English(ctx), ct));
         var engine = app.MapGroup("/engine");
@@ -159,7 +162,17 @@ internal static class BrowserEndpoints
             sessions.ConfigureEngineAsync(ctx.GetHarborCaller(), body, ct));
         engine.MapGet("/image", (HttpContext ctx, CancellationToken ct) =>
             sessions.ImageStateAsync(ctx.GetHarborCaller(), ct));
-        engine.MapPost("/build", (HttpContext ctx, CancellationToken ct) => BuildAsync(ctx, sessions, ct));
+        engine.MapPost("/check", (HttpContext ctx, CancellationToken ct) =>
+            sessions.ProbeImageAsync(ctx.GetHarborCaller(), ct));
+        engine.MapPost("/build", (HttpContext ctx, EnginePreference? body, CancellationToken ct) => BuildAsync(ctx, sessions, body, ct));
+        app.MapPost("/profiles/personal", (HttpContext ctx, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers.ContainsKey("X-Harbor-Browser-Mcp"))
+            {
+                throw new BrowserApiException(403, "access_denied", "仅允许前台用户操作", "Foreground users only");
+            }
+            return store.PersonalProfileAsync(ctx.GetHarborCaller().AccountId, English(ctx), ct);
+        });
         app.MapPost("/profiles", (HttpContext ctx, BrowserCreateProfileRequest body, CancellationToken ct) =>
             store.CreateProfileAsync(ctx.GetHarborCaller().AccountId, body, ct));
         app.MapDelete("/profiles/{id}", (HttpContext ctx, string id, CancellationToken ct) =>
@@ -209,6 +222,11 @@ internal static class BrowserEndpoints
                 throw new BrowserApiException(403, "access_denied", "仅允许前台用户操作", "Foreground users only");
             }
             return next(context);
+        });
+        interactive.MapGet("/diagnostics", (HttpContext ctx, string id, CancellationToken ct) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            return sessions.DiagnosticsAsync(ctx.GetHarborCaller(), id, ct);
         });
         interactive.MapPost("/picker/{request}/grant", (HttpContext ctx, string id, string request, BrowserUploadRequest body, CancellationToken ct) =>
             sessions.StagePickedAsync(ctx.GetHarborCaller(), id, request, body, null, ct));

@@ -15,6 +15,7 @@ namespace Harbor.Browser.Server;
 /// <param name="SealedArchiveName">加密封存文件名 (未封存时为空)</param>
 /// <param name="CreatedAtMs">创建 UTC 毫秒时间戳</param>
 /// <param name="CollaborationArchiveName">单独封存的协作环境文件名</param>
+/// <param name="PersonalDefault">手动浏览专属的默认仓标志</param>
 internal sealed record StoredBrowserProfile(
     string Id,
     long AccountId,
@@ -23,7 +24,7 @@ internal sealed record StoredBrowserProfile(
     string? UpstreamProxyUrl,
     string? SealedArchiveName,
     long CreatedAtMs,
-    string? CollaborationArchiveName = null);
+    string? CollaborationArchiveName = null, bool PersonalDefault = false);
 
 /// <summary>
 /// 通过 Harbor.Sqlite 写门控管理账号级隔离的浏览器会话仓, 书签及代理配置
@@ -94,6 +95,31 @@ internal sealed partial class BrowserStore
     }
 
     /// <summary>
+    /// 首次手动打开时按账号创建独立个人仓, 并发请求通过唯一索引收敛到同一记录
+    /// </summary>
+    /// <param name="account">已校验的桌面账号</param>
+    /// <param name="english">首次创建时是否使用英文名称</param>
+    /// <param name="ct">请求取消信号</param>
+    /// <returns>当前账号的个人默认仓, 不自动复用其他登录仓</returns>
+    public async Task<BrowserProfileDto> PersonalProfileAsync(long account, bool english, CancellationToken ct)
+    {
+        await _db.ExecuteWriteAsync("""
+            INSERT INTO browser_profiles (id, account_id, name, kind, created_at_ms, updated_at_ms, personal_default)
+            VALUES ($id, $account, $name, 'authenticated', $now, $now, 1)
+            ON CONFLICT(account_id) WHERE personal_default = 1 DO NOTHING
+            """, p =>
+            {
+                p.AddWithValue("$id", "prf_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)));
+                p.AddWithValue("$account", account);
+                p.AddWithValue("$name", english ? "Personal browsing" : "个人浏览");
+                p.AddWithValue("$now", NowMs());
+            }, ct);
+        var profile = (await QueryStoredProfilesAsync(account, ct)).SingleOrDefault(item => item.PersonalDefault)
+            ?? throw new BrowserApiException(409, "profile_changed", "会话仓已变更，请刷新", "Profiles changed. Refresh and try again");
+        return ToProfileDto(profile);
+    }
+
+    /// <summary>
     /// 按账号与会话仓标识精确查询单条内部会话仓记录
     /// </summary>
     /// <param name="accountId">已认证账号标识</param>
@@ -112,7 +138,7 @@ internal sealed partial class BrowserStore
 
         return _db.QuerySingleOrDefaultAsync(
             """
-            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name
+            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name, personal_default
             FROM browser_profiles
             WHERE id = $id AND account_id = $account;
             """,
@@ -470,7 +496,7 @@ internal sealed partial class BrowserStore
         CancellationToken cancellationToken) =>
         _db.QueryListAsync(
             """
-            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name
+            SELECT id, account_id, name, kind, upstream_proxy_url, sealed_archive_name, created_at_ms, collaboration_archive_name, personal_default
             FROM browser_profiles
             WHERE account_id = $account
             ORDER BY created_at_ms ASC;
@@ -493,7 +519,7 @@ internal sealed partial class BrowserStore
             row.GetNullableString(4),
             row.GetNullableString(5),
             row.GetInt64(6),
-            row.GetNullableString(7));
+            row.GetNullableString(7), row.GetInt64(8) == 1);
 
     /// <summary>
     /// 将内部会话仓记录转换为对外 DTO
@@ -507,7 +533,7 @@ internal sealed partial class BrowserStore
             stored.Kind,
             stored.UpstreamProxyUrl,
             Sealed: !string.IsNullOrWhiteSpace(stored.SealedArchiveName),
-            FormatIso(stored.CreatedAtMs));
+            FormatIso(stored.CreatedAtMs), stored.PersonalDefault);
 
     /// <summary>
     /// 校验并规范化会话仓模式名称

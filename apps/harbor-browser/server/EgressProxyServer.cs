@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -38,7 +39,8 @@ internal interface IEgressUpstreamConnector
 /// <summary>
 /// 使用操作系统套接字直接连接已验证 IPAddress 并支持串联 Harbor Ladder HTTP/SOCKS5 出口代理的默认传输实现
 /// </summary>
-internal sealed class SocketEgressUpstreamConnector : IEgressUpstreamConnector
+/// <param name="onFallback">仅通知本会话执行了一次虚拟地址补查, 不传递查询内容</param>
+internal sealed class SocketEgressUpstreamConnector(Action? onFallback = null) : IEgressUpstreamConnector
 {
     /// <summary>
     /// 一次确定全部候选地址, 仅对纯虚拟映射补查实际地址, 字面量 IP 原样返回
@@ -55,9 +57,12 @@ internal sealed class SocketEgressUpstreamConnector : IEgressUpstreamConnector
         }
 
         var addresses = await Dns.GetHostAddressesAsync(clean, cancellationToken).ConfigureAwait(false);
-        return VirtualDns.RequiresLookup(clean, addresses)
-            ? await VirtualDns.ResolveAsync(clean, cancellationToken).ConfigureAwait(false)
-            : addresses;
+        if (!VirtualDns.RequiresLookup(clean, addresses))
+        {
+            return addresses;
+        }
+        onFallback?.Invoke();
+        return await VirtualDns.ResolveAsync(clean, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -267,6 +272,80 @@ internal sealed class EgressProxyServer : IAsyncDisposable
     private const int MaxHeaderBytes = 32 * 1024;
 
     /// <summary>
+    /// 会话内独立的不可变聚合样本, 不包含目标字符串
+    /// </summary>
+    private EgressSnapshot _snapshot = new();
+
+    /// <summary>
+    /// 多条并发隧道的计数更新锁, 不在锁内执行网络操作
+    /// </summary>
+    private readonly Lock _stats = new();
+
+    /// <summary>
+    /// 返回最近一次完整计数, 不触发网络请求
+    /// </summary>
+    internal EgressSnapshot Snapshot
+    {
+        get
+        {
+            lock (_stats)
+            {
+                return _snapshot;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 原子更新会话计数
+    /// </summary>
+    /// <param name="change">基于已有快照的更新函数</param>
+    private void Record(Func<EgressSnapshot, EgressSnapshot> change)
+    {
+        lock (_stats)
+        {
+            _snapshot = change(_snapshot);
+        }
+    }
+
+    /// <summary>
+    /// 为两种代理协议统一统计建连结果, 截止时间只作用于建连握手
+    /// </summary>
+    /// <param name="ip">已放行且固定的目标</param>
+    /// <param name="port">经过校验的端口</param>
+    /// <param name="proxy">可选的已核验上游</param>
+    /// <param name="ct">会话结束或内网授权撤销信号</param>
+    /// <returns>建立完成的流</returns>
+    private async Task<Stream> ConnectAsync(IPAddress ip, int port, string? proxy, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            var stream = await _connector.ConnectValidatedAsync(ip, port, proxy, deadline.Token).ConfigureAwait(false);
+            var elapsed = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var route = proxy is null ? "host" : new Uri(proxy).Scheme;
+            var scope = IpSecurityGuard.ClassifyAddress(ip, out _) == IpAccessClassification.IntranetRestricted
+                ? "intranet" : "public";
+            Record(s => s with { Connected = s.Connected + 1, Route = route, Rule = scope, ConnectMs = elapsed });
+            return stream;
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested &&
+            error is OperationCanceledException or SocketException or IOException or TimeoutException)
+        {
+            if (deadline.IsCancellationRequested || error is TimeoutException or SocketException { SocketErrorCode: SocketError.TimedOut })
+            {
+                Record(s => s with { Timeouts = s.Timeouts + 1 });
+            }
+            else
+            {
+                Record(s => s with { ConnectErrors = s.ConnectErrors + 1 });
+            }
+            throw new IOException("Upstream connect failed", error);
+        }
+    }
+
+    /// <summary>
     /// 流式隧道复制共享缓冲区大小 (32 KiB)
     /// </summary>
     private const int PumpBufferBytes = 32 * 1024;
@@ -417,7 +496,8 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         _upstreamProxyUrl = upstreamProxyUrl;
         _store = store;
         _sdk = sdk;
-        _connector = connector ?? new SocketEgressUpstreamConnector();
+        _connector = connector ?? new SocketEgressUpstreamConnector(() =>
+            Record(s => s with { FallbackDns = s.FallbackDns + 1 }));
         Scout = scout;
         if (scout is not null)
         {
@@ -582,7 +662,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         Stream upstreamStream;
         try
         {
-            upstreamStream = await _connector.ConnectValidatedAsync(allowedIp, port, proxy, cancellationToken)
+            upstreamStream = await ConnectAsync(allowedIp, port, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is SocketException or IOException)
@@ -631,6 +711,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         if (!IpSecurityGuard.TryValidateHttpUrl(rawUrl, out var uri) ||
             !string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
         {
+            RecordRejection("unsupported_scheme");
             var blockedAudit = IpSecurityGuard.SanitizeUrlForAudit(rawUrl);
             await TryAuditEgressAsync("egress.scheme_blocked", blockedAudit, "denied", cancellationToken).ConfigureAwait(false);
             await WriteProxyResponseAsync(
@@ -661,7 +742,7 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         Stream upstreamStream;
         try
         {
-            upstreamStream = await _connector.ConnectValidatedAsync(allowedIp, uri.Port, proxy, cancellationToken)
+            upstreamStream = await ConnectAsync(allowedIp, uri.Port, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is SocketException or IOException)
@@ -765,7 +846,12 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         string host, int port, string target, CancellationToken ct)
     {
         var (address, code) = await ResolveAndAuthorizeTargetAsync(host, port, target, ct);
-        if (address is null || string.IsNullOrEmpty(_upstreamProxyUrl))
+        if (address is null)
+        {
+            RecordRejection(code);
+            return (null, null, code);
+        }
+        if (string.IsNullOrEmpty(_upstreamProxyUrl))
         {
             return (address, null, code);
         }
@@ -774,9 +860,26 @@ internal sealed class EgressProxyServer : IAsyncDisposable
         var (proxyIp, proxyCode) = await ResolveAndAuthorizeTargetAsync(proxy.IdnHost, proxy.Port, "upstream-proxy", ct);
         if (proxyIp is null)
         {
+            RecordRejection(proxyCode);
             return (null, null, proxyCode);
         }
         return (address, new UriBuilder(proxy.Scheme, proxyIp.ToString(), proxy.Port).Uri.AbsoluteUri, code);
+    }
+
+    /// <summary>
+    /// 仅按解析与策略归类一次拒绝, 不记录目标或原始异常
+    /// </summary>
+    /// <param name="code">出站门禁结果</param>
+    private void RecordRejection(string code)
+    {
+        if (code is "dns_resolution_failed" or "dns_empty_records")
+        {
+            Record(s => s with { DnsErrors = s.DnsErrors + 1 });
+        }
+        else
+        {
+            Record(s => s with { Blocked = s.Blocked + 1 });
+        }
     }
 
     /// <summary>
@@ -806,6 +909,14 @@ internal sealed class EgressProxyServer : IAsyncDisposable
             return (null, "ssrf_blocked_localhost");
         }
 
+        if (IPAddress.TryParse(cleanHost, out _))
+        {
+            Record(s => s with { Literals = s.Literals + 1 });
+        }
+        else
+        {
+            Record(s => s with { SystemDns = s.SystemDns + 1 });
+        }
         IReadOnlyList<IPAddress> candidates;
         try
         {

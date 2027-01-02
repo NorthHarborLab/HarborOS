@@ -5,6 +5,15 @@ using Harbor.AppSdk;
 namespace Harbor.Browser.Server;
 
 /// <summary>
+/// 仅允许返回临时空白标签的媒体能力和软件包版本, 禁止转发容器日志
+/// </summary>
+/// <param name="Chrome">镜像内 Chrome 的软件包版本</param>
+/// <param name="WebGl">能否创建 WebGL 上下文</param>
+/// <param name="H264">浏览器是否报告支持指定的 AVC 格式</param>
+/// <param name="Efficient">浏览器对该格式的低功耗解码估计, 不等价于硬件加速确认</param>
+public sealed record DesktopProbe(string Chrome, bool WebGl, bool H264, bool? Efficient);
+
+/// <summary>
 /// 仅向内核代理提交签名包中的固定构建材料, 将通过桌面验收的镜像发布到本地
 /// </summary>
 /// <param name="send">当前前台身份的 Docker 请求</param>
@@ -94,24 +103,34 @@ internal sealed class SelkiesImageBuilder(
     }
 
     /// <summary>
+    /// 自检错误不包含 Docker 日志或本地资源信息
+    /// </summary>
+    /// <returns>供桌面显示的双语自检错误</returns>
+    private static BrowserApiException CheckFailed() => new(503, "selkies_check_failed",
+        "容器自检失败，请检查 Docker、Chrome 沙箱、字体、区域、音频和桌面环境",
+        "Container check failed. Check Docker, the Chrome sandbox, fonts, locales, audio and desktop environment");
+
+    /// <summary>
     /// 用临时内存目录在无网容器内检查音频和真实 Chrome 截图, 退出后按完整编号回收
     /// </summary>
     /// <param name="image">本次构建返回的镜像编号</param>
     /// <param name="script">随包签名的自检脚本</param>
     /// <param name="ct">请求取消信号</param>
-    /// <returns>完成临时桌面验收的任务</returns>
-    internal async Task CheckAsync(string image, string script, CancellationToken ct)
+    /// <param name="report">是否仅从无用户数据的临时容器提取能力摘要</param>
+    /// <returns>可选的空白标签能力探测结果</returns>
+    internal async Task<DesktopProbe?> CheckAsync(string image, string script, CancellationToken ct, bool report = false)
     {
         var command = JsonSerializer.Serialize(new[] { "/bin/bash", "-ec", script }, BrowserJsonContext.Default.StringArray);
         var security = await SelkiesContainer.SecurityAsync(ct);
+        var logs = report ? """{"Type":"local","Config":{"max-size":"1m","max-file":"1","compress":"false"}}""" : """{"Type":"none"}""";
         var body = $$"""
             {
-              "Image":"{{image}}","User":"65534:65534","Entrypoint":{{command}},"Cmd":[],
+              "Image":"{{image}}","User":"65534:65534","Entrypoint":{{command}},"Cmd":[],"Tty":true,
               "HostConfig":{
                 "NetworkMode":"none","ReadonlyRootfs":true,"CapDrop":["ALL"],"Init":true,"SecurityOpt":{{security}},
                 "Tmpfs":{"/tmp":"rw,nosuid,nodev,noexec,size=256m,mode=1777","/sandbox":"rw,nosuid,nodev,noexec,size=256m,mode=1777"},
                 "ShmSize":536870912,"Memory":2147483648,"MemorySwap":2147483648,
-                "NanoCpus":2500000000,"PidsLimit":768,"LogConfig":{"Type":"none"}
+                "NanoCpus":2500000000,"PidsLimit":768,"LogConfig":{{logs}}
               }
             }
             """;
@@ -119,13 +138,13 @@ internal sealed class SelkiesImageBuilder(
         var created = await send(new("POST", "/v1.45/containers/create", body), CancellationToken.None);
         if (created.StatusCode != 201)
         {
-            throw Failed();
+            throw CheckFailed();
         }
         using var doc = JsonDocument.Parse(created.Body);
         if (!doc.RootElement.TryGetProperty("Id", out var value) || value.ValueKind != JsonValueKind.String ||
             value.GetString() is not { Length: 64 } id || id.Any(c => !char.IsAsciiHexDigitLower(c)))
         {
-            throw Failed();
+            throw CheckFailed();
         }
         var path = "/v1.45/containers/" + id;
         try
@@ -135,25 +154,45 @@ internal sealed class SelkiesImageBuilder(
             var started = await send(new("POST", path + "/start"), deadline.Token);
             if (started.StatusCode != 204)
             {
-                throw Failed();
+                throw CheckFailed();
             }
             using var result = await stream(new("POST", path + "/wait?condition=not-running", TimeoutSeconds: 125), deadline.Token);
             result.EnsureSuccessStatusCode();
             using var status = JsonDocument.Parse(await result.Content.ReadAsStringAsync(deadline.Token));
             if (!status.RootElement.TryGetProperty("StatusCode", out var code) || !code.TryGetInt32(out var exit) || exit != 0)
             {
-                throw new BrowserApiException(503, "selkies_check_failed",
-                    "容器自检失败，请检查 Chrome 沙箱、音频服务和桌面启动环境",
-                    "Container check failed. Check the Chrome sandbox, audio and desktop environment");
+                throw CheckFailed();
             }
+            if (!report)
+            {
+                return null;
+            }
+            var receipt = await send(new("GET", path + "/logs?stdout=1&tail=1"), deadline.Token);
+            return receipt.StatusCode == 200 ? ParseProbe(receipt.Body) : throw CheckFailed();
         }
         finally
         {
             var removed = await send(new("DELETE", path + "?force=true&v=true"), CancellationToken.None);
             if (removed.StatusCode is not (204 or 404))
             {
-                throw Failed();
+                throw CheckFailed();
             }
         }
+    }
+
+    /// <summary>
+    /// 只解析固定格式的一行回执, 失败时不在错误消息中包含原文
+    /// </summary>
+    /// <param name="body">无网临时容器最后一行标准输出</param>
+    /// <returns>经格式检查的版本号与能力标志</returns>
+    internal static DesktopProbe ParseProbe(string body)
+    {
+        if (body.Length > 96 || body.Trim().Split('/') is not ["HB_PROBE", var version, var gl, var video, var efficient] ||
+            version.Length is 0 or > 40 || version.Any(c => !char.IsAsciiDigit(c) && c is not ('.' or '-')) ||
+            gl is not ("yes" or "no") || video is not ("yes" or "no") || efficient is not ("yes" or "no" or "unknown"))
+        {
+            throw new BrowserApiException(503, "selkies_probe_invalid", "未能读取桌面自检结果", "Could not read the desktop check result");
+        }
+        return new DesktopProbe(version, gl == "yes", video == "yes", efficient == "unknown" ? null : efficient == "yes");
     }
 }

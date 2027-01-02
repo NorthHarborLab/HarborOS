@@ -90,6 +90,10 @@ internal static class MindEndpoints
         MindCompanionEndpoints.Map(app, store, cortex);
         MindWorkshopEndpoints.Map(app, store, cortex);
         MindGrowth.Map(app, store, cortex);
+        app.MapGet("/browser/targets", (HttpContext ctx, CancellationToken ct) =>
+            cortex.BrowserTargetsAsync(ctx.GetHarborCaller().TraceId, ct));
+        app.MapPost("/browser/action", (HttpContext ctx, MindBrowserAction body, CancellationToken ct) =>
+            cortex.BrowserActionAsync(ctx.GetHarborCaller().TraceId, body, ct));
         app.MapGet("/operations", async (HttpContext ctx, CancellationToken ct) =>
         {
             var account = ctx.GetHarborCaller().AccountId;

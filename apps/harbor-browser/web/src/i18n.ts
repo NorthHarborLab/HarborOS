@@ -7,6 +7,114 @@ import {
 import { computed, type ComputedRef } from "vue";
 
 export const BROWSER_MESSAGES = {
+  personalDefault: {
+    "zh-CN": "默认个人仓 · 保留登录",
+    "en-US": "Personal · Saved",
+  },
+  resumeDefault: { "zh-CN": "返回个人浏览", "en-US": "Resume personal browsing" },
+  connectName: { "zh-CN": "连接扩展", "en-US": "Connect extension" },
+  pairName: { "zh-CN": "设备名称", "en-US": "Device name" },
+  pairToken: { "zh-CN": "粘贴扩展配对码", "en-US": "Paste pairing code" },
+  pairHelp: {
+    "zh-CN":
+      "下载并解压，在本机 Chrome 扩展程序页开启开发者模式，选择「加载已解压的扩展程序」。点击 Harbor Connect 获取配对码。Docker 已内置，无需配对。",
+    "en-US":
+      "Unzip the download. In Chrome Extensions, enable Developer mode and load the unpacked folder. Get a code from Harbor Connect. Docker connects automatically.",
+  },
+  pairWarning: {
+    "zh-CN":
+      "仅在可信桌面配对。共享页面可能包含隐私信息。请在另一个 Chrome 窗口打开目标网页，保持此窗口在线。",
+    "en-US":
+      "Pair only on a trusted desktop. Shared pages may contain private data. Open the target in a separate Chrome window and keep this one open.",
+  },
+  pairDownload: { "zh-CN": "下载 Chrome 扩展", "en-US": "Download Chrome extension" },
+  pairStart: { "zh-CN": "连接", "en-US": "Connect" },
+  pairStop: { "zh-CN": "断开", "en-US": "Disconnect" },
+  pairWaiting: { "zh-CN": "正在配对…", "en-US": "Pairing…" },
+  pairReady: {
+    "zh-CN": "已连接，请在目标页点击扩展并授权共享",
+    "en-US": "Connected. Use the extension on the target page to share it.",
+  },
+  pairRead: { "zh-CN": "共享中 · 只读", "en-US": "Sharing · Read only" },
+  pairScroll: { "zh-CN": "共享中 · 可滚动", "en-US": "Sharing · Scroll allowed" },
+  pairFailed: {
+    "zh-CN": "扩展连接已关闭或配对码失效，请在同一 Chrome 中重新配对。",
+    "en-US": "Disconnected or code expired. Pair again in the same Chrome profile.",
+  },
+  webStoreTitle: {
+    "zh-CN": "允许在新容器中安装其他 Chrome 扩展",
+    "en-US": "Allow other Chrome extensions in new containers",
+  },
+  webStoreHint: {
+    "zh-CN":
+      "重新授权后，可在容器的 Chrome 应用商店安装多个扩展。扩展可能读取登录信息或修改网页，请只安装可信扩展。",
+    "en-US":
+      "Reauthorize and install extensions through the Chrome Web Store. Extensions may access signed-in pages or change content. Use trusted extensions only.",
+  },
+  desktopTitle: {
+    "zh-CN": "新容器的地区与资源上限",
+    "en-US": "Region and limits for new containers",
+  },
+  langZhCN: { "zh-CN": "简体中文（中国）", "en-US": "Chinese (Simplified, China)" },
+  langZhTW: { "zh-CN": "繁體中文（台灣）", "en-US": "Chinese (Traditional, Taiwan)" },
+  langEnUS: { "zh-CN": "英语（美国）", "en-US": "English (US)" },
+  langEnGB: { "zh-CN": "英语（英国）", "en-US": "English (UK)" },
+  cpuAndShm: { "zh-CN": "CPU 核数 · 共享内存", "en-US": "Cores · Shared memory" },
+  desktopLocale: { "zh-CN": "语言与地区", "en-US": "Language and region" },
+  desktopZone: { "zh-CN": "时区", "en-US": "Time zone" },
+  desktopCpu: { "zh-CN": "CPU 核数", "en-US": "CPU cores" },
+  desktopMemory: { "zh-CN": "内存", "en-US": "Memory" },
+  desktopShm: { "zh-CN": "共享内存", "en-US": "Shared memory" },
+  desktopHint: {
+    "zh-CN":
+      "每个新会话单独计算上限，共享内存计入总内存。保存需要重新授权，运行中的会话保持原设置。",
+    "en-US":
+      "Limits apply per new session. Shared memory counts toward the memory limit. Saving requires authorization and leaves running sessions unchanged.",
+  },
+  applyDesktop: { "zh-CN": "保存并授权", "en-US": "Save and authorize" },
+  probeImage: { "zh-CN": "运行镜像自检", "en-US": "Test image" },
+  probeBusy: { "zh-CN": "自检中…", "en-US": "Testing…" },
+  probeElevation: {
+    "zh-CN": "启动一次性无网容器，检查字体、音频、Chrome 和媒体能力。不会读取会话仓。",
+    "en-US":
+      "Test fonts, audio, Chrome and media support in a disposable offline container without access to profiles.",
+  },
+  probeFailed: { "zh-CN": "镜像自检失败", "en-US": "Image test failed" },
+  probeReport: {
+    "zh-CN":
+      "Chrome {chrome} · 字体、地区、音频与截图通过 · WebGL {gl} · H.264 {h264} · 低功耗解码预估 {efficient}。结果来自无网空白页，不能确认硬件加速。",
+    "en-US":
+      "Chrome {chrome} · Fonts, locales, audio and screenshot passed · WebGL {gl} · H.264 {h264} · Power-efficient decode estimate {efficient}. This offline blank-tab test cannot confirm hardware acceleration.",
+  },
+  available: { "zh-CN": "可用", "en-US": "available" },
+  unavailable: { "zh-CN": "不可用", "en-US": "unavailable" },
+  yesHint: { "zh-CN": "是", "en-US": "yes" },
+  noHint: { "zh-CN": "否", "en-US": "no" },
+  diagnostics: { "zh-CN": "会话快照", "en-US": "Session snapshot" },
+  refreshDiagnostics: { "zh-CN": "刷新会话快照", "en-US": "Refresh session snapshot" },
+  cpuThrottled: { "zh-CN": "CPU 限流周期", "en-US": "Throttled periods" },
+  memoryHigh: {
+    "zh-CN": "内存用量含缓存，已达上限的 85% 以上。",
+    "en-US": "Memory including cache is at least 85% of the limit.",
+  },
+  lastRoute: { "zh-CN": "上次建连", "en-US": "Last connection" },
+  hostRoute: { "zh-CN": "宿主机分流", "en-US": "Host routing" },
+  publicTarget: { "zh-CN": "公网", "en-US": "Public" },
+  intranetTarget: { "zh-CN": "内网", "en-US": "LAN" },
+  connectCount: { "zh-CN": "建连次数 · 最近耗时", "en-US": "Connections · Latest" },
+  dnsCounts: { "zh-CN": "系统 DNS / 补查 / IP", "en-US": "DNS / Fallback / IP" },
+  dnsAndPolicy: { "zh-CN": "解析失败 / 策略拒绝", "en-US": "DNS errors / Blocked" },
+  failedConnect: { "zh-CN": "超时 / 其他建连失败", "en-US": "Timeouts / Other failures" },
+  networkHint: {
+    "zh-CN":
+      "仅统计本会话的代理建连，含后台请求。虚拟地址会触发 DNS 补查。最终出口和规则请在分流应用中核对。",
+    "en-US":
+      "Session proxy totals include background traffic. Virtual addresses trigger DNS fallback. Check final routes and rules in your routing app.",
+  },
+  snapshotMissing: {
+    "zh-CN": "快照暂不可用，请刷新重试。",
+    "en-US": "Snapshot unavailable. Refresh to try again.",
+  },
   networkScope: {
     "zh-CN":
       "允许「{name}」的所有网页访问内网？授权覆盖全部可用内网地址和端口，仅限当前会话，关闭浏览器后失效。回环地址、云元数据及高风险端口仍受限。",

@@ -3,6 +3,9 @@ import type { DesktopAppBackend } from "@harbor/desktop-sdk";
 import type {
   BrowserBookmark,
   BrowserEngine,
+  DesktopOptions,
+  DesktopProbe,
+  SessionDiagnostics,
   BrowserDownload,
   BrowserDownloadStatus,
   BrowserDownloadsSnapshot,
@@ -62,6 +65,7 @@ export function normalizeProfile(raw: unknown): BrowserProfile | null {
     name: asString(record.name, id),
     kind,
     upstreamProxyUrl: asNullableString(record.upstreamProxyUrl),
+    personalDefault: kind === "authenticated" && record.personalDefault === true,
     sealed: asBoolean(record.sealed ?? record.isSealed, kind === "authenticated"),
     createdAt: asString(record.createdAt, ""),
   };
@@ -224,6 +228,7 @@ export function normalizeBrowserState(raw: unknown): BrowserStateSnapshot {
   const profiles = (Array.isArray(record?.profiles) ? record.profiles : [])
     .map((entry) => normalizeProfile(entry))
     .filter((entry): entry is BrowserProfile => entry !== null);
+  const desktop = asRecord(record?.desktop);
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
 
   const sessions = (Array.isArray(record?.sessions) ? record.sessions : [])
@@ -249,6 +254,16 @@ export function normalizeBrowserState(raw: unknown): BrowserStateSnapshot {
     profiles,
     sessions,
     bookmarks,
+    desktop: desktop
+      ? {
+          locale: asString(desktop.locale, "zh-CN"),
+          timeZone: asString(desktop.timeZone, "Asia/Shanghai"),
+          cpuMilli: asNumber(desktop.cpuMilli, 4000),
+          memoryMiB: asNumber(desktop.memoryMiB, 4096),
+          shmMiB: asNumber(desktop.shmMiB, 1024),
+          webStore: asBoolean(desktop.webStore),
+        }
+      : undefined,
     engine: record?.engine === "selkies" ? "selkies" : "native",
     runtimeAvailable: asBoolean(record?.runtimeAvailable, true),
     browserBinary: asNullableString(record?.browserBinary),
@@ -263,8 +278,11 @@ export type BrowserBackendTransport = Pick<
 
 export interface BrowserApiClient {
   imageState(): Promise<{ image: string; ready: boolean }>;
-  buildImage(): Promise<void>;
-  setEngine(engine: BrowserEngine): Promise<void>;
+  buildImage(desktop: DesktopOptions): Promise<void>;
+  setEngine(engine: BrowserEngine, desktop?: DesktopOptions): Promise<void>;
+  probeImage(): Promise<DesktopProbe>;
+  personalProfile(): Promise<BrowserProfile>;
+  diagnostics(id: string): Promise<SessionDiagnostics>;
   getState(): Promise<BrowserStateSnapshot>;
   scout(command?: ScoutCommand): Promise<ScoutState>;
   shareToScout(command: Extract<ScoutCommand, { action: "share" }>): Promise<void>;
@@ -304,16 +322,27 @@ export function createBrowserApi(backend: BrowserBackendTransport): BrowserApiCl
     async imageState() {
       return backend.getJson<{ image: string; ready: boolean }>("/engine/image");
     },
-    async buildImage() {
+    async probeImage() {
+      return backend.postJson<DesktopProbe>("/engine/check", {}, { timeoutMs: 135000 });
+    },
+    async diagnostics(id) {
+      return backend.getJson<SessionDiagnostics>(`/sessions/${encodeURIComponent(id)}/diagnostics`);
+    },
+    async personalProfile() {
+      const profile = normalizeProfile(await backend.postJson<unknown>("/profiles/personal", {}));
+      if (!profile?.personalDefault) throw new Error("Invalid personal profile");
+      return profile;
+    },
+    async buildImage(desktop) {
       const result = await backend.postJson<{ engine?: string; message?: string }>(
         "/engine/build",
-        {},
+        { engine: "selkies", desktop },
         { timeoutMs: 930000 },
       );
       if (result.engine !== "selkies") throw new Error(result.message);
     },
-    async setEngine(engine) {
-      await backend.postJson("/engine", { engine });
+    async setEngine(engine, desktop) {
+      await backend.postJson("/engine", { engine, desktop });
     },
     async getState() {
       const raw = await backend.getJson<unknown>("/state");

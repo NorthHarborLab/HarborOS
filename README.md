@@ -86,14 +86,14 @@
 
 | 应用 | 核心功能 |
 | --- | --- |
-| **[Harbor Mind](apps/harbor-mind/README.md)** | [主脑 0.1.12](apps/harbor-mind/README.md#0112-浏览器指令) 支持在文字对话中打开网页、滚动与人工接管。提供成长与资料、七日趋势、战绩反馈和提醒审批。支持独立审议、微应用、历史复盘、闲时演练和 [Ark 离线交接](sdk/Harbor.Ark/README.md)。支持按项目确认、纠错和遗忘记忆。经独立复核的只读流程可手动启用，每次仍需核权。可按[本地策略](docs/sdk.md#候选路由)调整只读卡片顺序，支持文字与语音对话。左侧显示相册、个人白板的 MCP 调用状态，右侧跟随流式回复滚动。波形固定在对话区背景，适配深浅主题。支持 API、隔离 CLI 和离线模式。 |
+| **[Harbor Mind](apps/harbor-mind/README.md)** | [主脑 0.1.13](apps/harbor-mind/README.md#0113-选择浏览器) 可从输入框旁选择浏览器设备。[浏览器指令](apps/harbor-mind/README.md#0112-浏览器指令) 支持在文字对话中打开网页、滚动与人工接管。提供成长与资料、七日趋势、战绩反馈和提醒审批。支持独立审议、微应用、历史复盘、闲时演练和 [Ark 离线交接](sdk/Harbor.Ark/README.md)。支持按项目确认、纠错和遗忘记忆。经独立复核的只读流程可手动启用，每次仍需核权。可按[本地策略](docs/sdk.md#候选路由)调整只读卡片顺序，支持文字与语音对话。左侧显示相册、个人白板的 MCP 调用状态，右侧跟随流式回复滚动。波形固定在对话区背景，适配深浅主题。支持 API、隔离 CLI 和离线模式。 |
 | **Harbor Code** | 独立全栈代码工作台：Monaco 多标签编辑、共享工作区文件锁、全文检索、LSP/语言支持与 Git 集成 |
 | **Harbor Agent** | AI 编程工作台，对接系统 AI 路由与 CLI 工具，在共享工作区审阅变更、管理 Git 和终端，并通过 Harbor Browser [验证开发页面](apps/harbor-agent/README.md#验证开发页面)。参见[升级顺序与权限](docs/deployment.md#agent-开发页面验证升级) |
 | **Harbor Board** | 个人白板与任务画布：多工作空间、双向状态绑定泳道（拖拽自动流转状态）、任务图片附件、开始/截止/提醒时间管理、依赖连线、桌面小组件与受控 MCP 任务服务 |
 | **Harbor Docker** | 容器与 Compose 管理：容器/镜像/网络/数据卷全生命周期控制、实时日志流与交互式 Exec 终端 |
 | **[Harbor DB](apps/harbor-db/README.md)** | 多引擎数据库开发工作台（2.1.0）：管理 SQLite、PostgreSQL、MySQL 与 Redis，采用分区活动栏与文件夹树形资源管理器、后端连接池与大表秒开、可视化设计器、单元格原地直编 SQL 提交、词条式 22 类组合筛选与表头直接排序、PG 大小写敏感智能补全与 EXPLAIN、结构/数据同步、7 格式流式导入导出、个人密钥双模录入及键值编辑 |
 | **Harbor ApiMan** | 接口调试工作台：集合与环境变量管理，支持 HTTP、SSE 与 WebSocket 调试及 `.http` 导入导出 |
-| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.2.12 手动打开默认使用[个人浏览](apps/harbor-browser/README.md#浏览模式)，主脑只可操作协作会话，两种模式分开保存登录资料。[管理窗口](apps/harbor-browser/README.md#管理窗口)使用可收起的左侧菜单，浏览时整个管理窗口折叠为小条，拖动 Chrome 顶栏或使用原生按钮可控制桌面窗口，支持会话内网授权、两种上传来源、原生收藏同步和鼠标侧键导航，[悬浮菜单栏](apps/harbor-browser/README.md#悬浮菜单栏)可拖出浏览器，可在选择引擎时构建缺少的镜像。支持容器会话声音，在受控 HTTP 下支持 H.264 视频和[实时性能面板](apps/harbor-browser/README.md#实时性能)。桌面和主脑按账号配置新建会话，默认使用系统沙箱。一次授权即可启用 [Docker + Selkies](apps/harbor-browser/README.md#selkies)。在桌面操作远程 Chrome，人工接管期间主脑无法观察或操作网页。探索舱和 Agent 的[开发页面验证](apps/harbor-browser/README.md#开发页面验证)始终使用系统沙箱。 |
+| **[Harbor Browser](apps/harbor-browser/README.md)** | 0.2.14 支持[本机 Chrome 与容器扩展](apps/harbor-browser/README.md#连接扩展)。手动打开默认使用带加密封存的[个人浏览](apps/harbor-browser/README.md#浏览模式)，主脑只可操作协作会话，两种模式分开保存登录资料。[管理窗口](apps/harbor-browser/README.md#管理窗口)使用可收起的左侧菜单，浏览时整个管理窗口折叠为小条，拖动 Chrome 顶栏或使用原生按钮可控制桌面窗口，支持会话内网授权、两种上传来源、原生收藏同步和鼠标侧键导航，[悬浮菜单栏](apps/harbor-browser/README.md#悬浮菜单栏)可拖出浏览器，可在选择引擎时构建缺少的镜像、[调整容器资源并自检](apps/harbor-browser/README.md#桌面环境与自检)。支持容器会话声音，在受控 HTTP 下支持 H.264 视频和[实时性能面板](apps/harbor-browser/README.md#实时性能)。桌面和主脑按账号配置新建会话，默认使用系统沙箱。一次授权即可启用 [Docker + Selkies](apps/harbor-browser/README.md#selkies)。在桌面操作远程 Chrome，人工接管期间主脑无法观察或操作网页。探索舱和 Agent 的[开发页面验证](apps/harbor-browser/README.md#开发页面验证)始终使用系统沙箱。 |
 | **Harbor Ladder** | 宿主机应用分流编排：策略规则集、节点订阅、DNS 探测与受控 TUN 代理编排 |
 | **[Harbor Photos](docs/harbor-photos.md)** | 按日、月、年浏览多个授权目录的照片和视频。媒体分析和目录扫描可分别设置并发数。支持后台缩略图与本机人物、场景、地点分类，手动和条件相册，可向指定账号动态共享手动相册。文件管理的“相册”库聚合各来源。支持离线隐私检查、独立口令加密、中文搜图、单张 JPEG 元数据写回和 Android 定时投递。搜图模型可按需下载或离线导入。 |
 | **Harbor DevKit** | 官方全栈 SDK 示例包：演示私有数据持久化、桌面小组件、文件关联与系统能力桥接 |

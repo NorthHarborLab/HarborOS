@@ -3,7 +3,7 @@
   "id": "harbor-browser",
   "name": "Harbor Browser",
   "description": "面向人机同屏协同与主脑受控自动化的零信任沙箱浏览器，支持断网出站代理守卫、隐私幕布与加密会话仓",
-  "version": "0.2.12",
+  "version": "0.2.14",
   "icon": "harbor:harbor-browser",
   "webEntry": "index.html",
   "defaultSize": { "width": 1240, "height": 800 },

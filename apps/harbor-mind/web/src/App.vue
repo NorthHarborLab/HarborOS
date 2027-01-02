@@ -92,6 +92,7 @@ import MindOperations from "./components/MindOperations.vue";
 
 import MindCompanion from "./components/MindCompanion.vue";
 import MindGrowth from "./components/MindGrowth.vue";
+import BrowserTargets from "./components/BrowserTargets.vue";
 import MindWorkshop from "./components/MindWorkshop.vue";
 
 type ActiveTab =
@@ -1315,6 +1316,7 @@ onBeforeUnmount(() => {
             />
 
             <div class="mind-composer-actions">
+              <BrowserTargets :key="activeConversation?.conversationId" :backend="fullClient.appBackend" :feedback="feedback" />
               <button
                 type="button"
                 class="mind-mic"

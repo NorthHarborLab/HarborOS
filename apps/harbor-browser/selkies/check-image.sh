@@ -2,6 +2,23 @@
 set -euo pipefail
 umask 007
 export PULSE_SERVER=unix:/tmp/runtime/sound HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime
+# Validate the actual fontconfig choices, including glyph coverage, under the same locale.
+echo 'Checking fonts and installed locales'
+for locale in zh_CN zh_TW en_GB en_US; do
+  [[ $(LC_ALL="$locale.UTF-8" locale charmap 2>/dev/null) == UTF-8 ]]
+done
+family() { fc-match -f '%{family[0]}' "$1"; }
+sans=$(family sans-serif:lang=en)
+serif=$(family serif:lang=en)
+mono=$(family monospace:lang=en)
+[[ -n "$sans" && -n "$serif" && -n "$mono" && "$sans" != "$serif" && "$sans" != "$mono" && "$serif" != "$mono" ]]
+[[ $(family sans-serif:lang=zh-cn:charset=4e2d) == 'Noto Sans CJK SC' ]]
+[[ $(family serif:lang=zh-cn:charset=4e2d) == 'Noto Serif CJK SC' ]]
+[[ $(family emoji:charset=1f600) == 'Noto Color Emoji' ]]
+[[ $(family 'Noto Sans Symbols2') == 'Noto Sans Symbols2' ]]
+echo "Fonts: $sans / $serif / $mono / CJK / Emoji / Symbols"
+export HB_CHROME_VERSION=$(dpkg-query -W -f='${Version}' google-chrome-stable)
+[[ "$HB_CHROME_VERSION" =~ ^[0-9]+(\.[0-9]+){3}-[0-9]+$ ]]
 mkdir -p /sandbox/{profile,downloads,uploads}
 # A closed, private socket marks the session as present. No outbound connection is served.
 perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Type=>SOCK_STREAM,Local=>"/sandbox/egress-proxy.sock") or die $!'
@@ -66,4 +83,32 @@ print "Chrome CDP attached\n";
 my $shot=call("Page.captureScreenshot",'{"format":"png"}',$sid);
 die "No PNG frame" unless $shot =~ /"data":"iVBORw0KGgo/;
 print "Chrome PNG received\n";
+# This runs only in the disposable offline about:blank tab. Report capabilities, never identifiers.
+my $js=<<'JS';
+(async () => {
+  const gl = !!document.createElement('canvas').getContext('webgl');
+  const video = {contentType:'video/mp4; codecs="avc1.42E01E"', width:1280,height:720,bitrate:2500000,framerate:30};
+  const h264 = !!document.createElement('video').canPlayType(video.contentType);
+  let efficient = 'unknown';
+  try {
+    const result = await navigator.mediaCapabilities.decodingInfo({type:'file', video});
+    if (result.supported) efficient = result.powerEfficient ? 'yes' : 'no';
+  } catch {}
+  return [gl ? 'yes' : 'no', h264 ? 'yes' : 'no', efficient].join('/');
+})()
+JS
+$js =~ s/\n/ /g;
+$js =~ s/"/\\"/g;
+my $probe=call('Runtime.evaluate',qq({"expression":"$js","awaitPromise":true,"returnByValue":true}),$sid);
+my ($flags)=$probe =~ m{"value":"((?:yes|no)/(?:yes|no)/(?:yes|no|unknown))"};
+die 'No media probe result' unless $flags;
+print "HB_PROBE/$ENV{HB_CHROME_VERSION}/$flags\n";
 PERL
+# The native host is invoked only by the signed, policy-installed extension.
+for i in {1..200}; do
+  if [[ -f /tmp/harbor-connect-ready ]]; then exit 0; fi
+  kill -0 "$desktop" || exit 1
+  sleep 0.1
+done
+echo 'Harbor Connect did not start' >&2
+exit 1

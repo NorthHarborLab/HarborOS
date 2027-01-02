@@ -24,7 +24,10 @@ import { createBrowserApi } from "./api";
 import { buildViewportStreamMessage } from "./viewportProtocol";
 import { useBrowserWindow } from "./useBrowserWindow";
 import BrowserManager from "./components/BrowserManager.vue";
+import { useConnect } from "./connect";
 import BrowserLauncher from "./components/BrowserLauncher.vue";
+import DesktopSettings from "./components/DesktopSettings.vue";
+import SessionDiagnostics from "./components/SessionDiagnostics.vue";
 import BrowserMenuBar from "./components/BrowserMenuBar.vue";
 import ScoutPod from "./components/ScoutPod.vue";
 import BrowserFilePicker from "./components/BrowserFilePicker.vue";
@@ -38,9 +41,12 @@ import {
   resolveCoBrowseMode,
   validateUpstreamProxyUrl,
 } from "./security";
+import { desktopZones } from "./types";
 import type {
   BrowserBookmark,
   BrowserEngine,
+  DesktopOptions,
+  DesktopProbe,
   BrowserDownload,
   BrowserDownloadsSnapshot,
   BrowserLaunchIntent,
@@ -60,6 +66,9 @@ const appLoading = useAppLoading({ delayMs: 100 });
 const formatters = useDesktopFormatters();
 const enumDictionaries = createBrowserEnumDictionaries();
 const api = createBrowserApi(client.appBackend);
+const { pairName, pairToken, pairState, pair, unpair } = useConnect(client.appBackend, () =>
+  feedback.tip.error(t("pairFailed")),
+);
 
 const shareOnly = computed(() => params?.value?.intent === "mobile-share");
 const activeSection = ref<BrowserSectionId>("sessions");
@@ -100,14 +109,45 @@ const sessions = ref<BrowserSession[]>([]);
 const bookmarks = ref<BrowserBookmark[]>([]);
 const runtimeAvailable = ref(true);
 const engine = ref<BrowserEngine>("native");
+function suggestedDesktop(): DesktopOptions {
+  const zone = formatters.resolvedTimeZone.value;
+  return {
+    locale: formatters.locale.value === "en-US" ? "en-US" : "zh-CN",
+    timeZone: desktopZones.includes(zone) ? zone : "UTC",
+    cpuMilli: 4000,
+    memoryMiB: 4096,
+    shmMiB: 1024,
+    webStore: false,
+  };
+}
+const desktop = ref<DesktopOptions>(suggestedDesktop());
+const probe = ref<DesktopProbe>();
+const checking = ref(false);
 const savingEngine = ref(false);
 const buildingImage = ref(false);
 const desktopImage = ref<{ image: string; ready: boolean }>();
 
 async function checkImage() {
+  probe.value = undefined;
   const result = await api.imageState();
   desktopImage.value = result;
   return result;
+}
+
+async function probeImage() {
+  if (savingEngine.value) return;
+  savingEngine.value = true;
+  probe.value = undefined;
+  try {
+    if (!(await client.sudo.requestElevation(t("probeElevation"))).elevated) return;
+    checking.value = true;
+    probe.value = await api.probeImage();
+  } catch (error) {
+    await feedback.notifyError(error, t("probeFailed"));
+  } finally {
+    checking.value = false;
+    savingEngine.value = false;
+  }
 }
 
 async function inspectImage() {
@@ -136,7 +176,11 @@ async function selectEngine(event: Event): Promise<void> {
   select.value = engine.value;
 }
 
-async function saveEngine(value: BrowserEngine, retrying = false): Promise<boolean> {
+async function saveEngine(
+  value: BrowserEngine,
+  retrying = false,
+  options = desktop.value,
+): Promise<boolean> {
   if (savingEngine.value) return false;
   savingEngine.value = true;
   try {
@@ -160,11 +204,12 @@ async function saveEngine(value: BrowserEngine, retrying = false): Promise<boole
       if (!status.elevated) return false;
       if (!local.ready) {
         buildingImage.value = true;
-        await api.buildImage();
+        await api.buildImage({ ...options });
         desktopImage.value = { ...local, ready: true };
       } else {
-        await api.setEngine(value);
+        await api.setEngine(value, { ...options });
       }
+      desktop.value = { ...options };
     } else {
       await api.setEngine(value);
     }
@@ -381,6 +426,7 @@ async function refreshState(notifySuccess = false): Promise<void> {
       sessions.value = snapshot.sessions;
       bookmarks.value = snapshot.bookmarks;
       engine.value = snapshot.engine ?? "native";
+      desktop.value = snapshot.desktop ?? suggestedDesktop();
       runtimeAvailable.value = snapshot.runtimeAvailable;
       browserBinary.value = snapshot.browserBinary;
       xvfbAvailable.value = snapshot.xvfbAvailable;
@@ -483,7 +529,7 @@ async function launchWithApproval(input: LaunchSessionInput) {
 }
 
 async function launchFromManager(
-  profile: BrowserProfile | undefined,
+  profile: BrowserProfile | undefined | null,
   address: string,
   mode: BrowserMode,
 ) {
@@ -495,7 +541,11 @@ async function launchFromManager(
   }
   opening.value = true;
   try {
-    await startSession(profile, url || undefined, mode);
+    if (profile === null && mode === "personal") {
+      await openDefault(url || undefined);
+    } else {
+      await startSession(profile ?? undefined, url || undefined, mode);
+    }
   } finally {
     opening.value = false;
   }
@@ -512,6 +562,26 @@ function navigateSection(section: BrowserSectionId) {
   if (section === "live") {
     if (activeSession.value) void expand();
   } else activeSection.value = section;
+}
+
+async function openDefault(initialUrl?: string) {
+  try {
+    let profile = profiles.value.find((item) => item.personalDefault);
+    if (!profile) {
+      const created = await api.personalProfile();
+      profiles.value = [...profiles.value.filter((item) => item.id !== created.id), created];
+      profile = created;
+    }
+    const active = sessions.value.find(
+      (item) => item.mode === "personal" && item.profileId === profile.id,
+    );
+    if (active) {
+      await resumeSession(active.id);
+      if (initialUrl) await openUrlInActiveOrNewSession(initialUrl);
+    } else await startSession(profile, initialUrl);
+  } catch (error) {
+    await feedback.notifyError(error, t("loadStateFailed"));
+  }
 }
 
 async function quickLaunchAnonymousSession(initialUrl?: string): Promise<void> {
@@ -560,7 +630,8 @@ async function openUrlInActiveOrNewSession(rawUrl: string, external = false): Pr
     return;
   }
   if (!activeSession.value || ((external || managing.value) && !isPersonal.value)) {
-    await quickLaunchAnonymousSession(normalized);
+    if (external) await quickLaunchAnonymousSession(normalized);
+    else await openDefault(normalized);
     return;
   }
   await expand();
@@ -1177,7 +1248,7 @@ async function runCommand(cmdId: string) {
       await expand();
       void runToolbarAction("new-tab");
     } else {
-      void quickLaunchAnonymousSession();
+      await openDefault();
     }
   } else if (cmdId === "new-anonymous-session") {
     void quickLaunchAnonymousSession();
@@ -1548,7 +1619,13 @@ onBeforeUnmount(() => {
         @session-updated="streamSession"
         @stream-error="(err) => feedback.tip.error(err.message || t('loadStateFailed'))"
         @auto-takeover="toggleHumanTakeover(true)"
-      />
+      >
+        <SessionDiagnostics
+          :key="activeSession.id"
+          :session="activeSession"
+          :load="api.diagnostics"
+        />
+      </BrowserViewportCanvas>
       <div v-if="activeCoBrowseMode === 'mind-active'" role="status" class="mind-active-label">
         <AppIcon name="lucide:bot" :size="16" />
         {{ t("coBrowseMindActive") }}
@@ -1651,6 +1728,59 @@ onBeforeUnmount(() => {
         @close="confirmCloseSession"
         @launch="launchFromManager"
       >
+        <template #connect>
+          <details class="connect-box">
+            <summary>
+              <AppIcon name="lucide:plug" :size="16" />{{ t("connectName") }}
+              <span v-if="pairState !== 'off'"> · {{ pairName }}</span>
+              <AppIcon name="lucide:chevron-down" :size="16" />
+            </summary>
+            <div class="connect-panel">
+              <small>{{ t("pairWarning") }}</small>
+              <template v-if="pairState === 'off'">
+                <a class="connect-download" href="./harbor-connect.zip" download>{{
+                  t("pairDownload")
+                }}</a>
+                <small>{{ t("pairHelp") }}</small>
+                <form class="connect-tools" @submit.prevent="pair">
+                  <input
+                    v-model.trim="pairName"
+                    class="fluent-input"
+                    maxlength="40"
+                    :placeholder="t('pairName')"
+                    :aria-label="t('pairName')"
+                    required
+                  />
+                  <input
+                    v-model.trim="pairToken"
+                    type="password"
+                    class="fluent-input"
+                    autocomplete="off"
+                    maxlength="80"
+                    :placeholder="t('pairToken')"
+                    :aria-label="t('pairToken')"
+                    required
+                  />
+                  <button type="submit" class="button primary">{{ t("pairStart") }}</button>
+                </form>
+              </template>
+              <div v-else class="image-actions">
+                <span role="status">{{
+                  t(
+                    pairState === "read"
+                      ? "pairRead"
+                      : pairState === "scroll"
+                        ? "pairScroll"
+                        : pairState === "waiting"
+                          ? "pairWaiting"
+                          : "pairReady",
+                  )
+                }}</span>
+                <button type="button" class="button" @click="unpair">{{ t("pairStop") }}</button>
+              </div>
+            </div>
+          </details>
+        </template>
         <div class="security-card">
           <label for="browser-engine" class="security-card__title">{{ t("engineLabel") }}</label>
           <select
@@ -1664,6 +1794,12 @@ onBeforeUnmount(() => {
             <option value="selkies">{{ t("selkiesEngine") }}</option>
           </select>
           <small>{{ t("engineHint") }}</small>
+          <DesktopSettings
+            v-if="engine === 'selkies'"
+            :options="desktop"
+            :disabled="savingEngine"
+            @apply="saveEngine('selkies', false, $event)"
+          />
           <div class="image-actions">
             <button type="button" class="button" :disabled="savingEngine" @click="inspectImage">
               <AppIcon name="lucide:package-search" :size="14" />
@@ -1679,6 +1815,17 @@ onBeforeUnmount(() => {
             >
               {{ t(desktopImage?.ready === false ? "buildImage" : "engineReauthorize") }}
             </button>
+            <button
+              v-if="desktopImage?.ready"
+              type="button"
+              class="button"
+              :disabled="savingEngine"
+              @click="probeImage"
+            >
+              <AppIcon name="lucide:monitor-check" :size="14" />{{
+                t(checking ? "probeBusy" : "probeImage")
+              }}
+            </button>
             <small v-if="desktopImage" role="status">
               {{ desktopImage.image }} ·
               {{
@@ -1692,6 +1839,17 @@ onBeforeUnmount(() => {
               }}
             </small>
           </div>
+          <small v-if="probe && desktopImage?.ready" role="status">
+            {{
+              t("probeReport", {
+                chrome: probe.chrome,
+                gl: t(probe.webGl ? "available" : "unavailable"),
+                h264: t(probe.h264 ? "available" : "unavailable"),
+                efficient:
+                  probe.efficient == null ? "—" : t(probe.efficient ? "yesHint" : "noHint"),
+              })
+            }}
+          </small>
         </div>
         <div class="context-row">
           <small class="profile-status"

@@ -15,7 +15,7 @@ const emit = defineEmits<{
   refresh: [];
   resume: [id: string];
   close: [session: BrowserSession];
-  launch: [profile: BrowserProfile | undefined, url: string, mode: BrowserMode];
+  launch: [profile: BrowserProfile | null | undefined, url: string, mode: BrowserMode];
 }>();
 const format = useDesktopFormatters();
 const settings = ref<HTMLDetailsElement>();
@@ -25,20 +25,35 @@ function showSettings() {
   settings.value.scrollIntoView({ block: "nearest" });
   settings.value.querySelector("select")?.focus({ preventScroll: true });
 }
-const selected = ref("");
+const selected = ref("@personal");
 const mode = ref<BrowserMode>("personal");
 const address = ref("");
 const available = computed(() =>
   props.profiles.filter(
     (item) =>
+      !item.personalDefault &&
       !props.sessions.some(
         (session) => session.profileId === item.id && session.mode === mode.value,
       ),
   ),
 );
 const profile = computed(() => available.value.find((entry) => entry.id === selected.value));
-watch(profile, (current) => {
-  if (!current) selected.value = "";
+const persistent = computed(() => mode.value === "personal" && selected.value === "@personal");
+const runningDefault = computed(
+  () =>
+    persistent.value &&
+    props.sessions.some(
+      (session) =>
+        session.mode === "personal" &&
+        props.profiles.some((p) => p.personalDefault && p.id === session.profileId),
+    ),
+);
+watch(mode, (value) => {
+  selected.value = value === "personal" ? "@personal" : "";
+});
+watch(profile, (current, previous) => {
+  if (previous && !current && selected.value === previous.id)
+    selected.value = mode.value === "personal" ? "@personal" : "";
 });
 watch(
   () => props.current,
@@ -50,7 +65,8 @@ watch(
   },
 );
 function open() {
-  if (!props.busy) emit("launch", profile.value, address.value.trim(), mode.value);
+  if (!props.busy)
+    emit("launch", persistent.value ? null : profile.value, address.value.trim(), mode.value);
 }
 </script>
 <template>
@@ -84,6 +100,7 @@ function open() {
         <label>
           <span>{{ t("launchProfile") }}</span>
           <select v-model="selected" class="fluent-select" :disabled="busy">
+            <option v-if="mode === 'personal'" value="@personal">{{ t("personalDefault") }}</option>
             <option value="">{{ t("newAnonymous") }}</option>
             <option v-for="entry in available" :key="entry.id" :value="entry.id">
               {{ entry.name }}
@@ -104,17 +121,25 @@ function open() {
           />
         </label>
         <button class="button primary launcher-open" type="submit" :disabled="busy">
-          <AppIcon name="lucide:arrow-up-right" :size="16" />{{ t("openBrowser") }}
+          <AppIcon name="lucide:arrow-up-right" :size="16" />{{
+            t(runningDefault ? "resumeDefault" : "openBrowser")
+          }}
         </button>
       </div>
       <p class="launch-note">
-        <AppIcon :name="profile ? 'lucide:lock-keyhole' : 'lucide:shield-check'" :size="14" />
+        <AppIcon
+          :name="persistent || profile ? 'lucide:lock-keyhole' : 'lucide:shield-check'"
+          :size="14"
+        />
         <span
           >{{ t(mode === "personal" ? "personalModeHint" : "collaborationHint") }}
-          {{ t(profile?.kind === "authenticated" ? "personalHint" : "anonymousHint") }}</span
+          {{
+            t(persistent || profile?.kind === "authenticated" ? "personalHint" : "anonymousHint")
+          }}</span
         >
       </p>
     </form>
+    <slot name="connect" />
     <details ref="settings" class="launch-settings">
       <summary>
         <AppIcon name="lucide:settings-2" :size="16" />{{ t("navProfiles")

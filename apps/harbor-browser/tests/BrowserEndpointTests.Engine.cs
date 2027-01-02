@@ -15,6 +15,86 @@ namespace Harbor.Browser.Tests;
 public sealed partial class BrowserEndpointTests
 {
     /// <summary>
+    /// 手动浏览首次并发创建仅产生一个独立仓, 账号间隔离且默认协作仍匿名
+    /// </summary>
+    /// <returns>个人仓创建, 封存和删除重建验证任务</returns>
+    [Fact]
+    public async Task DefaultPersonalIsLazyPrivateAndReusable()
+    {
+        const string path = "/profiles/personal";
+        var anonymous = await ProfileAsync();
+        await RequestAsync(path, new(), 403, dispatch: true);
+        var previous = await RequestAsync("/profiles", new JsonObject { ["kind"] = "authenticated", ["name"] = "Personal browsing" });
+        var created = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => RequestAsync(path, new())));
+        var profile = Assert.Single(created.Select(x => x["id"]!.ToString()).Distinct());
+        Assert.All(created, item => Assert.True(item["personalDefault"]!.GetValue<bool>()));
+        Assert.NotEqual(previous["id"]!.ToString(), profile);
+        Assert.NotEqual(profile, (await RequestAsync(path, new(), caller: Other))["id"]!.ToString());
+        var id = await StartAsync(profile);
+        await RequestAsync("/sessions", new JsonObject { ["profileId"] = profile }, 409);
+        var diagnostics = "/sessions/" + id + "/diagnostics";
+        var snapshot = await RequestAsync(diagnostics);
+        Assert.Equal(0, snapshot["network"]!["connected"]!.GetValue<int>());
+        Assert.Null(snapshot["resources"]);
+        Assert.DoesNotContain("harbor.test", snapshot.ToJsonString());
+        await RequestAsync(diagnostics, status: 404, caller: Other);
+        await RequestAsync(diagnostics, status: 403, dispatch: true);
+        var observation = await RequestAsync("/mcp-service/observe", Observe("anon-ephemeral", ""), dispatch: true);
+        var other = "/sessions/" + observation["sessionId"]!.ToString();
+        Assert.Equal(anonymous, (await RequestAsync(other))["profileId"]!.ToString());
+        await RequestAsync(other, delete: true);
+        await RequestAsync("/sessions/" + id, delete: true);
+        await RequestAsync(diagnostics, status: 404);
+        var next = await RequestAsync(path, new());
+        Assert.True(next["sealed"]!.GetValue<bool>());
+        Assert.Equal(profile, next["id"]!.ToString());
+        await RequestAsync("/profiles/" + profile, delete: true);
+        Assert.NotEqual(profile, (await RequestAsync(path, new()))["id"]!.ToString());
+    }
+
+    /// <summary>
+    /// 只有提权前台可更改规格, 非法参数不能覆盖已有授权, 主脑与个人使用相同配置
+    /// </summary>
+    /// <returns>验证设置持久化和隔离约束的任务</returns>
+    [Fact]
+    public async Task DesktopPreferencesApplyToBothModes()
+    {
+        var elevated = Caller with { IsAdmin = true, SudoActive = true };
+        await RequestAsync("/engine/check", new(), 403);
+        await RequestAsync("/engine/check", new(), 403, elevated, dispatch: true);
+        var options = new JsonObject
+        {
+            ["locale"] = "en-GB", ["timeZone"] = "Europe/London",
+            ["cpuMilli"] = 2500, ["memoryMiB"] = 2048, ["shmMiB"] = 512, ["webStore"] = false,
+        };
+        var preference = new JsonObject { ["engine"] = "selkies", ["desktop"] = options };
+        await RequestAsync("/engine", preference, 403);
+        await RequestAsync("/engine", preference, caller: elevated);
+        foreach (var key in new[] { "cpuMilli", "memoryMiB", "shmMiB", "locale", "timeZone" })
+        {
+            var bad = preference.DeepClone().AsObject();
+            bad["desktop"]![key] = key is "locale" or "timeZone" ? "UTC\nPATH=/" : 2048;
+            if (key == "memoryMiB")
+            {
+                bad["desktop"]![key] = -1;
+            }
+            await RequestAsync("/engine", bad, 400, elevated);
+            await RequestAsync("/engine/build", bad, 400, elevated);
+        }
+        Assert.True(JsonNode.DeepEquals(options, (await RequestAsync("/state"))["desktop"]));
+        Assert.False(JsonNode.DeepEquals(options, (await RequestAsync("/state", caller: Other))["desktop"]));
+        var profile = await ProfileAsync();
+        await RequestAsync("/sessions", new JsonObject { ["profileId"] = profile });
+        var expected = new DesktopOptions("en-GB", "Europe/London", 2500, 2048, 512);
+        Assert.Equal(expected, _desktop.LastDesktop);
+        await RequestAsync("/engine", new JsonObject { ["engine"] = "native" });
+        await RequestAsync("/engine", new JsonObject { ["engine"] = "selkies" }, caller: elevated);
+        await RequestAsync("/mcp-service/observe", Observe(profile, ""), dispatch: true);
+        Assert.Equal(2, _desktop.Starts);
+        Assert.Equal(expected, _desktop.LastDesktop);
+    }
+
+    /// <summary>
     /// 控制管道结束后回收容器会话并允许复用原会话仓
     /// </summary>
     /// <returns>验证独立关闭和再次启动的任务</returns>
@@ -47,6 +127,11 @@ public sealed partial class BrowserEndpointTests
     /// </summary>
     private sealed class TestSelkies : ISelkiesRuntime
     {
+        /// <summary>
+        /// 记录上次交给启动器的实际桌面规格
+        /// </summary>
+        public DesktopOptions? LastDesktop { get; private set; }
+
         /// <summary>
         /// 模拟本地标签指向的镜像
         /// </summary>
@@ -108,6 +193,7 @@ public sealed partial class BrowserEndpointTests
         public Task StartAsync(SelkiesContainer container, SelkiesContainer.Template template,
             string bridge, int width, int height, CancellationToken ct)
         {
+            LastDesktop = template.Desktop;
             Starts++;
             Portal?.Bind(new UnixDomainSocketEndPoint(Path.Combine(bridge, "portal.sock")));
             Portal?.Listen(1);
