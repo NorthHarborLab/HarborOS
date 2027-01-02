@@ -145,6 +145,8 @@ flowchart TB
 
 ## Quick Start
 
+**Moving data from a previous installation?** Verify that you can restore your backup before installing MistyBerry from scratch. Use the [migration checklist](docs/deployment.md#旧实例数据迁移与验收) to check accounts, app data, folder permissions and scheduled tasks. The development startup script below replaces the local instance.
+
 ### Prerequisites
 
 - **OS**: Debian 12 / 13 or Ubuntu 22.04 / 24.04 (`linux-x64`)
